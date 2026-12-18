@@ -1,25 +1,37 @@
-namespace LibSignal.Protocol.Net.Protocol
+/** 
+* Copyright (C) 2016 smndtrl, langboost
+* 
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+* 
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+using System;
+using Google.Protobuf;
+using libsignal.ecc;
+using libsignal.util;
+
+namespace libsignal.protocol
 {
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Util;
-
-
-    public class SenderKeyMessage : CiphertextMessage
+    public partial class SenderKeyMessage : CiphertextMessage
     {
-
         private static readonly int SIGNATURE_LENGTH = 64;
 
-        private readonly int messageVersion;
-
-        private readonly int keyId;
-
-        private readonly int iteration;
-
+        private readonly uint messageVersion;
+        private readonly uint keyId;
+        private readonly uint iteration;
         private readonly byte[] ciphertext;
-
         private readonly byte[] serialized;
 
-        // throws InvalidMessageException, LegacyMessageException
         public SenderKeyMessage(byte[] serialized)
         {
             try
@@ -39,33 +51,36 @@ namespace LibSignal.Protocol.Net.Protocol
                     throw new InvalidMessageException("Unknown version: " + ByteUtil.highBitsToInt(version));
                 }
 
-                SignalProtos.SenderKeyMessage senderKeyMessage = SignalProtos.SenderKeyMessage.parseFrom(message);
+                SenderKeyMessage senderKeyMessage = SenderKeyMessage.Parser.ParseFrom(message);
 
-                if (!senderKeyMessage.hasId() || !senderKeyMessage.hasIteration() || !senderKeyMessage.hasCiphertext())
+                if (senderKeyMessage.IdOneofCase == IdOneofOneofCase.None ||
+                    senderKeyMessage.IterationOneofCase == IterationOneofOneofCase.None ||
+                    senderKeyMessage.CiphertextOneofCase == CiphertextOneofOneofCase.None)
                 {
                     throw new InvalidMessageException("Incomplete message.");
                 }
 
                 this.serialized = serialized;
-                this.messageVersion = ByteUtil.highBitsToInt(version);
-                this.keyId = senderKeyMessage.getId();
-                this.iteration = senderKeyMessage.getIteration();
-                this.ciphertext = senderKeyMessage.getCiphertext().toByteArray();
+                this.messageVersion = (uint)ByteUtil.highBitsToInt(version);
+                this.keyId = senderKeyMessage.Id;
+                this.iteration = senderKeyMessage.Iteration;
+                this.ciphertext = senderKeyMessage.Ciphertext.ToByteArray();
             }
-            catch (InvalidProtocolBufferException |
-
-            ParseException e) {
+            catch (/*InvalidProtocolBufferException | Parse*/Exception e)
+            {
                 throw new InvalidMessageException(e);
             }
         }
 
-        public SenderKeyMessage(int keyId, int iteration, byte[] ciphertext, ECPrivateKey signatureKey)
+        public SenderKeyMessage(uint keyId, uint iteration, byte[] ciphertext, ECPrivateKey signatureKey)
         {
-            byte[] version =
+            byte[] version = { ByteUtil.intsToByteHighAndLow((int)CURRENT_VERSION, (int)CURRENT_VERSION) };
+            byte[] message = new SenderKeyMessage
             {
-                ByteUtil.intsToByteHighAndLow(CURRENT_VERSION, CURRENT_VERSION)
-            };
-            byte[] message = SignalProtos.SenderKeyMessage.newBuilder().setId(keyId).setIteration(iteration).setCiphertext(ByteString.copyFrom(ciphertext)).build().toByteArray();
+                Id = keyId,
+                Iteration = iteration,
+                Ciphertext = ByteString.CopyFrom(ciphertext),
+            }.ToByteArray();
 
             byte[] signature = getSignature(signatureKey, ByteUtil.combine(version, message));
 
@@ -76,12 +91,12 @@ namespace LibSignal.Protocol.Net.Protocol
             this.ciphertext = ciphertext;
         }
 
-        public int getKeyId()
+        public uint getKeyId()
         {
             return keyId;
         }
 
-        public int getIteration()
+        public uint getIteration()
         {
             return iteration;
         }
@@ -91,9 +106,7 @@ namespace LibSignal.Protocol.Net.Protocol
             return ciphertext;
         }
 
-        // throws InvalidMessageException
         public void verifySignature(ECPublicKey signatureKey)
-
         {
             try
             {
@@ -119,7 +132,7 @@ namespace LibSignal.Protocol.Net.Protocol
             }
             catch (InvalidKeyException e)
             {
-                throw new AssertionError(e);
+                throw new Exception(e.Message);
             }
         }
 
@@ -128,11 +141,10 @@ namespace LibSignal.Protocol.Net.Protocol
             return serialized;
         }
 
-        public override int getType()
+
+        public override uint getType()
         {
             return CiphertextMessage.SENDERKEY_TYPE;
         }
     }
-
 }
-

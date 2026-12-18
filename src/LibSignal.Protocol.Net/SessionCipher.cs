@@ -1,18 +1,23 @@
-namespace LibSignal.Protocol.Net
+using System;
+using System.Collections.Generic;
+using libsignal.ecc;
+using libsignal.exceptions;
+using libsignal.protocol;
+using libsignal.ratchet;
+using libsignal.state;
+using libsignal.util;
+using Strilanc.Value;
+
+namespace libsignal
 {
-    using System;
-    using System.Collections.Generic;
-
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Protocol;
-    using LibSignal.Protocol.Net.Ratchet;
-    using LibSignal.Protocol.Net.State;
-    using LibSignal.Protocol.Net.Util;
-    using LibSignal.Protocol.Net.Util.Guava;
-
+    /// <summary>
+    /// The main entry point for Signal Protocol encrypt/decrypt operations.
+    /// 
+    /// Once a session has been established with <see cref="SessionBuilder"/>, this class can be used for all
+    /// encrypt/decrypt operations within that session.
+    /// </summary>
     public class SessionCipher
     {
-
         public static readonly object SESSION_LOCK = new object();
 
         private readonly SessionStore sessionStore;
@@ -21,7 +26,15 @@ namespace LibSignal.Protocol.Net
         private readonly PreKeyStore preKeyStore;
         private readonly SignalProtocolAddress remoteAddress;
 
-
+        /// <summary>
+        /// Construct a SessionCipher for encrypt/decrypt operations on a session.
+        /// In order to use SessionCipher, a session must have already been created and stored using <see cref="SessionBuilder"/>.
+        /// </summary>
+        /// <param name="sessionStore">The <see cref="SessionStore"/> that contains a session for this recipient.</param>
+        /// <param name="preKeyStore"></param>
+        /// <param name="signedPreKeyStore"></param>
+        /// <param name="identityKeyStore"></param>
+        /// <param name="remoteAddress">The remote address that messages will be encrypted to or decrypted from.</param>
         public SessionCipher(SessionStore sessionStore, PreKeyStore preKeyStore,
                              SignedPreKeyStore signedPreKeyStore, IdentityKeyStore identityKeyStore,
                              SignalProtocolAddress remoteAddress)
@@ -31,158 +44,212 @@ namespace LibSignal.Protocol.Net
             this.identityKeyStore = identityKeyStore;
             this.remoteAddress = remoteAddress;
             this.sessionBuilder = new SessionBuilder(sessionStore, preKeyStore, signedPreKeyStore,
-                                                       identityKeyStore, remoteAddress);
+                                                     identityKeyStore, remoteAddress);
         }
 
         public SessionCipher(SignalProtocolStore store, SignalProtocolAddress remoteAddress)
+            : this(store, store, store, store, remoteAddress)
         {
-            this(store, store, store, store, remoteAddress);
+
         }
 
-        // throws UntrustedIdentityException
+        /// <summary>
+        /// Encrypt a message.
+        /// </summary>
+        /// <param name="paddedMessage">The plaintext message bytes, optionally padded to a constant multiple.</param>
+        /// <returns>A ciphertext message encrypted to the recipient+device tuple.</returns>
         public CiphertextMessage encrypt(byte[] paddedMessage)
         {
-            synchronized(SESSION_LOCK) {
-                var sessionRecord = sessionStore.loadSession(remoteAddress);
-                var sessionState = sessionRecord.getSessionState();
-                var chainKey = sessionState.getSenderChainKey();
-                var messageKeys = chainKey.getMessageKeys();
-                var senderEphemeral = sessionState.getSenderRatchetKey();
-                var previousCounter = sessionState.getPreviousCounter();
-                var sessionVersion = sessionState.getSessionVersion();
+            lock (SESSION_LOCK)
+            {
+                SessionRecord sessionRecord = sessionStore.LoadSession(remoteAddress);
+                SessionState sessionState = sessionRecord.getSessionState();
+                ChainKey chainKey = sessionState.getSenderChainKey();
+                MessageKeys messageKeys = chainKey.getMessageKeys();
+                ECPublicKey senderEphemeral = sessionState.getSenderRatchetKey();
+                uint previousCounter = sessionState.getPreviousCounter();
+                uint sessionVersion = sessionState.getSessionVersion();
 
-                var ciphertextBody = getCiphertext(messageKeys, paddedMessage);
+                byte[] ciphertextBody = getCiphertext(messageKeys, paddedMessage);
                 CiphertextMessage ciphertextMessage = new SignalMessage(sessionVersion, messageKeys.getMacKey(),
-                                                                        senderEphemeral, chainKey.getIndex(),
-                                                                        previousCounter, ciphertextBody,
-                                                                        sessionState.getLocalIdentityKey(),
-                                                                        sessionState.getRemoteIdentityKey());
+                                                                         senderEphemeral, chainKey.getIndex(),
+                                                                         previousCounter, ciphertextBody,
+                                                                         sessionState.getLocalIdentityKey(),
+                                                                         sessionState.getRemoteIdentityKey());
 
                 if (sessionState.hasUnacknowledgedPreKeyMessage())
                 {
-                    var items = sessionState.getUnacknowledgedPreKeyMessageItems();
-                    var localRegistrationId = sessionState.getLocalRegistrationId();
+                    SessionState.UnacknowledgedPreKeyMessageItems items = sessionState.getUnacknowledgedPreKeyMessageItems();
+                    uint localRegistrationId = sessionState.GetLocalRegistrationId();
 
                     ciphertextMessage = new PreKeySignalMessage(sessionVersion, localRegistrationId, items.getPreKeyId(),
-                                                                items.getSignedPreKeyId(), items.getBaseKey(),
-                                                                sessionState.getLocalIdentityKey(),
-                                                                (SignalMessage)ciphertextMessage);
+                                                                 items.getSignedPreKeyId(), items.getBaseKey(),
+                                                                 sessionState.getLocalIdentityKey(),
+                                                                 (SignalMessage)ciphertextMessage);
                 }
 
                 sessionState.setSenderChainKey(chainKey.getNextChainKey());
 
-                if (!identityKeyStore.isTrustedIdentity(remoteAddress, sessionState.getRemoteIdentityKey(), IdentityKeyStore.Direction.SENDING))
+                if (!identityKeyStore.IsTrustedIdentity(remoteAddress, sessionState.getRemoteIdentityKey(), Direction.SENDING))
                 {
-                    throw new UntrustedIdentityException(remoteAddress.getName(), sessionState.getRemoteIdentityKey());
+                    throw new UntrustedIdentityException(remoteAddress.Name, sessionState.getRemoteIdentityKey());
                 }
 
-                identityKeyStore.saveIdentity(remoteAddress, sessionState.getRemoteIdentityKey());
-                sessionStore.storeSession(remoteAddress, sessionRecord);
+                identityKeyStore.SaveIdentity(remoteAddress, sessionState.getRemoteIdentityKey());
+
+                sessionStore.StoreSession(remoteAddress, sessionRecord);
                 return ciphertextMessage;
             }
         }
 
-        // throws DuplicateMessageException, LegacyMessageException, InvalidMessageException, InvalidKeyIdException, InvalidKeyException, UntrustedIdentityException
+        /// <summary>
+        /// Decrypt a message.
+        /// </summary>
+        /// <param name="ciphertext">The <see cref="PreKeySignalMessage"/> to decrypt.</param>
+        /// <returns>The plaintext.</returns>
+        /// <exception cref="InvalidMessageException">if the input is not valid ciphertext.</exception>
+        /// <exception cref="DuplicateMessageException">if the input is a message that has already been received.</exception>
+        /// <exception cref="LegacyMessageException">if the input is a message formatted by a protocol version that is
+        /// no longer supported.</exception>
+        /// <exception cref="InvalidKeyIdException">when there is no local <see cref="PreKeyRecord"/> that corresponds
+        /// to the PreKey ID in the message.</exception>
+        /// <exception cref="InvalidKeyException">when the message is formatted incorrectly.</exception>
+        /// <exception cref="UntrustedIdentityException">when the <see cref="IdentityKey"/> of the sender is untrusted.</exception>
         public byte[] decrypt(PreKeySignalMessage ciphertext)
-
         {
             return decrypt(ciphertext, new NullDecryptionCallback());
         }
 
-        // throws DuplicateMessageException, LegacyMessageException, InvalidMessageException, InvalidKeyIdException, InvalidKeyException, UntrustedIdentityException
+        /// <summary>
+        /// Decrypt a message.
+        /// </summary>
+        /// <param name="ciphertext">The <see cref="PreKeySignalMessage"/> to decrypt.</param>
+        /// <param name="callback">A callback that is triggered after decryption is complete, but before the updated
+        /// session state has been committed to the session DB. This allows some implementations to store the committed
+        /// plaintext to a DB first, in case they are concerned with a crash happening between the time the session
+        /// state is updated but before they're able to store the plaintext to disk.</param>
+        /// <returns>The plaintext.</returns>
+        /// <exception cref="InvalidMessageException">if the input is not valid ciphertext.</exception>
+        /// <exception cref="DuplicateMessageException">if the input is a message that has already been received.</exception>
+        /// <exception cref="LegacyMessageException">if the input is a message formatted by a protocol version that is
+        /// no longer supported.</exception>
+        /// <exception cref="InvalidKeyIdException">when there is no local <see cref="PreKeyRecord"/> that corresponds
+        /// 
+        /// <exception cref="InvalidKeyException">when the message is formatted incorrectly.</exception>
+        /// <exception cref="UntrustedIdentityException">when the <see cref="IdentityKey"/> of the sender is untrusted.</exception>
         public byte[] decrypt(PreKeySignalMessage ciphertext, DecryptionCallback callback)
-
         {
-            synchronized(SESSION_LOCK) {
-                var sessionRecord = sessionStore.loadSession(remoteAddress);
-                Optional<int> unsignedPreKeyId = sessionBuilder.process(sessionRecord, ciphertext);
-                var plaintext = decrypt(sessionRecord, ciphertext.getWhisperMessage());
+            lock (SESSION_LOCK)
+            {
+                SessionRecord sessionRecord = sessionStore.LoadSession(remoteAddress);
+                May<uint> unsignedPreKeyId = sessionBuilder.process(sessionRecord, ciphertext);
+                byte[] plaintext = decrypt(sessionRecord, ciphertext.getSignalMessage());
+
+                identityKeyStore.SaveIdentity(remoteAddress, sessionRecord.getSessionState().getRemoteIdentityKey());
 
                 callback.handlePlaintext(plaintext);
 
-                sessionStore.storeSession(remoteAddress, sessionRecord);
+                sessionStore.StoreSession(remoteAddress, sessionRecord);
 
-                if (unsignedPreKeyId.isPresent())
+                if (unsignedPreKeyId.HasValue)
                 {
-                    preKeyStore.removePreKey(unsignedPreKeyId.get());
+                    preKeyStore.RemovePreKey(unsignedPreKeyId.ForceGetValue());
                 }
 
                 return plaintext;
             }
         }
 
-        // throws InvalidMessageException, DuplicateMessageException, LegacyMessageException, NoSessionException, UntrustedIdentityException
+        /// <summary>
+        /// Decrypt a message.
+        /// </summary>
+        /// <param name="ciphertext">The <see cref="SignalMessage"/> to decrypt.</param>
+        /// <returns>The plaintext.</returns>
+        /// <exception cref="InvalidMessageException">if the input is not valid ciphertext.</exception>
+        /// <exception cref="DuplicateMessageException">if the input is a message that has already been received.</exception>
+        /// <exception cref="LegacyMessageException">if the input is a message formatted by a protocol version that is
+        /// no longer supported.</exception>
+        /// <exception cref="NoSessionException">if there is no established session for this contact.</exception>
         public byte[] decrypt(SignalMessage ciphertext)
-
         {
             return decrypt(ciphertext, new NullDecryptionCallback());
         }
 
-        // throws InvalidMessageException, DuplicateMessageException, LegacyMessageException, NoSessionException, UntrustedIdentityException
+        /// <summary>
+        /// Decrypt a message.
+        /// </summary>
+        /// <param name="ciphertext">The <see cref="SignalMessage"/> to decrypt.</param>
+        /// <param name="callback">A callback that is triggered after decryption is complete, but before the updated
+        /// session state has been committed to the session DB. This allows some implementations to store the committed
+        /// plaintext to a DB first, in case they are concerned with a crash happening between the time the session
+        /// state is updated but before they're able to store the plaintext to disk.</param>
+        /// <returns>The plaintext.</returns>
+        /// <exception cref="InvalidMessageException">if the input is not valid ciphertext.</exception>
+        /// <exception cref="DuplicateMessageException">if the input is a message that has already been received.</exception>
+        /// <exception cref="LegacyMessageException">if the input is a message formatted by a protocol version that is
+        /// no longer supported.</exception>
+        /// <exception cref="NoSessionException">if there is no established session for this contact.</exception>
         public byte[] decrypt(SignalMessage ciphertext, DecryptionCallback callback)
-
         {
-            synchronized(SESSION_LOCK) {
+            lock (SESSION_LOCK)
+            {
 
-                if (!sessionStore.containsSession(remoteAddress))
+                if (!sessionStore.ContainsSession(remoteAddress))
                 {
-                    throw new NoSessionException("No session for: " + remoteAddress);
+                    throw new NoSessionException($"No session for: {remoteAddress}");
                 }
 
-                var sessionRecord = sessionStore.loadSession(remoteAddress);
-                var plaintext = decrypt(sessionRecord, ciphertext);
+                SessionRecord sessionRecord = sessionStore.LoadSession(remoteAddress);
+                byte[] plaintext = decrypt(sessionRecord, ciphertext);
 
-                if (!identityKeyStore.isTrustedIdentity(remoteAddress, sessionRecord.getSessionState().getRemoteIdentityKey(), IdentityKeyStore.Direction.RECEIVING))
+                if (!identityKeyStore.IsTrustedIdentity(remoteAddress, sessionRecord.getSessionState().getRemoteIdentityKey(), Direction.RECEIVING))
                 {
-                    throw new UntrustedIdentityException(remoteAddress.getName(), sessionRecord.getSessionState().getRemoteIdentityKey());
+                    throw new UntrustedIdentityException(remoteAddress.Name, sessionRecord.getSessionState().getRemoteIdentityKey());
                 }
-
-                identityKeyStore.saveIdentity(remoteAddress, sessionRecord.getSessionState().getRemoteIdentityKey());
 
                 callback.handlePlaintext(plaintext);
 
-                sessionStore.storeSession(remoteAddress, sessionRecord);
+                sessionStore.StoreSession(remoteAddress, sessionRecord);
 
                 return plaintext;
             }
         }
 
-        // throws DuplicateMessageException, LegacyMessageException, InvalidMessageException
         private byte[] decrypt(SessionRecord sessionRecord, SignalMessage ciphertext)
-
         {
-            synchronized(SESSION_LOCK) {
-                Iterator<SessionState> previousStates = sessionRecord.getPreviousSessionStates().iterator();
-                List<Exception> exceptions = new LinkedList<>();
+            lock (SESSION_LOCK)
+            {
+                IEnumerator<SessionState> previousStates = sessionRecord.getPreviousSessionStates().GetEnumerator(); //iterator
+                LinkedList<Exception> exceptions = new LinkedList<Exception>();
 
                 try
                 {
-                    var sessionState = new SessionState(sessionRecord.getSessionState());
-                    var plaintext = decrypt(sessionState, ciphertext);
+                    SessionState sessionState = new SessionState(sessionRecord.getSessionState());
+                    byte[] plaintext = decrypt(sessionState, ciphertext);
 
                     sessionRecord.setState(sessionState);
                     return plaintext;
                 }
                 catch (InvalidMessageException e)
                 {
-                    exceptions.Add(e);
+                    exceptions.AddLast(e); // add (java default behavioir addlast)
                 }
 
-                while (previousStates.hasNext())
+                while (previousStates.MoveNext()) //hasNext();
                 {
                     try
                     {
-                        var promotedState = new SessionState(previousStates.next());
-                        var plaintext = decrypt(promotedState, ciphertext);
+                        SessionState promotedState = new SessionState(previousStates.Current); //.next()
+                        byte[] plaintext = decrypt(promotedState, ciphertext);
 
-                        previousStates.remove();
+                        sessionRecord.getPreviousSessionStates().Remove(previousStates.Current); // previousStates.remove()
                         sessionRecord.promoteState(promotedState);
 
                         return plaintext;
                     }
                     catch (InvalidMessageException e)
                     {
-                        exceptions.Add(e);
+                        exceptions.AddLast(e);
                     }
                 }
 
@@ -190,63 +257,64 @@ namespace LibSignal.Protocol.Net
             }
         }
 
-        //  throws InvalidMessageException, DuplicateMessageException, LegacyMessageException
         private byte[] decrypt(SessionState sessionState, SignalMessage ciphertextMessage)
-
         {
             if (!sessionState.hasSenderChain())
             {
                 throw new InvalidMessageException("Uninitialized session!");
             }
 
-            if (ciphertextMessage.getMessageVersion() != sessionState.getSessionVersion())
+            if (sessionState.getStructure().SenderChain.SenderRatchetKey.Length <= 0)
             {
-                throw new InvalidMessageException(String.Format("Message version %d, but session version %d",
-                                                                ciphertextMessage.getMessageVersion(),
-                                                                sessionState.getSessionVersion()));
+                throw new InvalidMessageException("SenderRatchetKey is empty!");
             }
 
-            var theirEphemeral = ciphertextMessage.getSenderRatchetKey();
-            var counter = ciphertextMessage.getCounter();
-            var chainKey = getOrCreateChainKey(sessionState, theirEphemeral);
-            var messageKeys = getOrCreateMessageKeys(sessionState, theirEphemeral,
+            if (ciphertextMessage.getMessageVersion() != sessionState.getSessionVersion())
+            {
+                throw new InvalidMessageException($"Message version {ciphertextMessage.getMessageVersion()}, but session version {sessionState.getSessionVersion()}");
+            }
+
+            ECPublicKey theirEphemeral = ciphertextMessage.getSenderRatchetKey();
+            uint counter = ciphertextMessage.getCounter();
+            ChainKey chainKey = getOrCreateChainKey(sessionState, theirEphemeral);
+            MessageKeys messageKeys = getOrCreateMessageKeys(sessionState, theirEphemeral,
                                                                       chainKey, counter);
 
             ciphertextMessage.verifyMac(sessionState.getRemoteIdentityKey(),
-                                        sessionState.getLocalIdentityKey(),
-                                        messageKeys.getMacKey());
+                                            sessionState.getLocalIdentityKey(),
+                                            messageKeys.getMacKey());
 
-            var plaintext = getPlaintext(messageKeys, ciphertextMessage.getBody());
+            byte[] plaintext = getPlaintext(messageKeys, ciphertextMessage.getBody());
 
             sessionState.clearUnacknowledgedPreKeyMessage();
 
             return plaintext;
         }
 
-        public int getRemoteRegistrationId()
+        public uint getRemoteRegistrationId()
         {
-            synchronized(SESSION_LOCK) {
-                var record = sessionStore.loadSession(remoteAddress);
+            lock (SESSION_LOCK)
+            {
+                SessionRecord record = sessionStore.LoadSession(remoteAddress);
                 return record.getSessionState().getRemoteRegistrationId();
             }
         }
 
-        public int getSessionVersion()
+        public uint getSessionVersion()
         {
-            synchronized(SESSION_LOCK) {
-                if (!sessionStore.containsSession(remoteAddress))
+            lock (SESSION_LOCK)
+            {
+                if (!sessionStore.ContainsSession(remoteAddress))
                 {
-                    throw new IllegalStateException(string.Format("No session for (%s)!", remoteAddress));
+                    throw new Exception($"No session for {remoteAddress}!"); // IllegalState
                 }
 
-                var record = sessionStore.loadSession(remoteAddress);
+                SessionRecord record = sessionStore.LoadSession(remoteAddress);
                 return record.getSessionState().getSessionVersion();
             }
         }
 
-        // throws InvalidMessageException
         private ChainKey getOrCreateChainKey(SessionState sessionState, ECPublicKey theirEphemeral)
-
         {
             try
             {
@@ -256,11 +324,11 @@ namespace LibSignal.Protocol.Net
                 }
                 else
                 {
-                    var rootKey = sessionState.getRootKey();
-                    var ourEphemeral = sessionState.getSenderRatchetKeyPair();
-                    var receiverChain = rootKey.createChain(theirEphemeral, ourEphemeral);
-                    var ourNewEphemeral = Curve.generateKeyPair();
-                    var senderChain = receiverChain.first().createChain(theirEphemeral, ourNewEphemeral);
+                    RootKey rootKey = sessionState.getRootKey();
+                    ECKeyPair ourEphemeral = sessionState.getSenderRatchetKeyPair();
+                    Pair<RootKey, ChainKey> receiverChain = rootKey.createChain(theirEphemeral, ourEphemeral);
+                    ECKeyPair ourNewEphemeral = Curve.generateKeyPair();
+                    Pair<RootKey, ChainKey> senderChain = receiverChain.first().createChain(theirEphemeral, ourNewEphemeral);
 
                     sessionState.setRootKey(senderChain.first());
                     sessionState.addReceiverChain(theirEphemeral, receiverChain.second());
@@ -276,11 +344,9 @@ namespace LibSignal.Protocol.Net
             }
         }
 
-        // throws InvalidMessageException, DuplicateMessageException
         private MessageKeys getOrCreateMessageKeys(SessionState sessionState,
-                                                     ECPublicKey theirEphemeral,
-                                                     ChainKey chainKey, int counter)
-
+                                                   ECPublicKey theirEphemeral,
+                                                   ChainKey chainKey, uint counter)
         {
             if (chainKey.getIndex() > counter)
             {
@@ -290,19 +356,20 @@ namespace LibSignal.Protocol.Net
                 }
                 else
                 {
-                    throw new DuplicateMessageException("Received message with old counter: " +
-                                                            chainKey.getIndex() + " , " + counter);
+                    throw new DuplicateMessageException($"Received message with old counter: {chainKey.getIndex()}  , {counter}");
                 }
             }
 
-            if (counter - chainKey.getIndex() > 2000)
+            //Avoiding a uint overflow
+            uint chainKeyIndex = chainKey.getIndex();
+            if ((counter > chainKeyIndex) && (counter - chainKeyIndex > 2000))
             {
                 throw new InvalidMessageException("Over 2000 messages into the future!");
             }
 
             while (chainKey.getIndex() < counter)
             {
-                var messageKeys = chainKey.getMessageKeys();
+                MessageKeys messageKeys = chainKey.getMessageKeys();
                 sessionState.setMessageKeys(theirEphemeral, messageKeys);
                 chainKey = chainKey.getNextChainKey();
             }
@@ -313,48 +380,18 @@ namespace LibSignal.Protocol.Net
 
         private byte[] getCiphertext(MessageKeys messageKeys, byte[] plaintext)
         {
-            try
-            {
-                Cipher cipher = getCipher(Cipher.ENCRYPT_MODE, messageKeys.getCipherKey(), messageKeys.getIv());
-                return cipher.doFinal(plaintext);
-            }
-            catch (IllegalBlockSizeException | BadPaddingException e) {
-                throw new AssertionError(e);
-            }
-            }
-
-            // throws InvalidMessageException
-            private byte[] getPlaintext(MessageKeys messageKeys, byte[] cipherText)
-
-            {
-                try
-                {
-                    Cipher cipher = getCipher(Cipher.DECRYPT_MODE, messageKeys.getCipherKey(), messageKeys.getIv());
-                    return cipher.doFinal(cipherText);
-                }
-                catch (IllegalBlockSizeException | BadPaddingException e) {
-                throw new InvalidMessageException(e);
-            }
+            return Encrypt.aesCbcPkcs5(plaintext, messageKeys.getCipherKey(), messageKeys.getIv());
         }
 
-        private Cipher getCipher(int mode, SecretKeySpec key, IvParameterSpec iv)
+        private byte[] getPlaintext(MessageKeys messageKeys, byte[] cipherText)
         {
-            try
-            {
-                Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-                cipher.init(mode, key, iv);
-                return cipher;
-            }
-            catch (NoSuchAlgorithmException | NoSuchPaddingException | java.security.InvalidKeyException |
-                   InvalidAlgorithmParameterException e)
-    {
-                throw new AssertionError(e);
-            }
-            }
+            return Decrypt.aesCbcPkcs5(cipherText, messageKeys.getCipherKey(), messageKeys.getIv());
+        }
 
-  private static class NullDecryptionCallback : DecryptionCallback
+        private class NullDecryptionCallback : DecryptionCallback
         {
-            public override void handlePlaintext(byte[] plaintext) { }
+
+            public void handlePlaintext(byte[] plaintext) { }
         }
     }
 }

@@ -1,74 +1,90 @@
-package org.whispersystems.libsignal.devices;
+﻿/** 
+ * Copyright (C) 2017 golf1052
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 
-import junit.framework.TestCase;
+using System;
+using System.Collections.Generic;
+using libsignal;
+using libsignal.devices;
+using libsignal.protocol;
+using libsignal.util;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-import org.whispersystems.libsignal.IdentityKey;
-import org.whispersystems.libsignal.IdentityKeyPair;
-import org.whispersystems.libsignal.InvalidMessageException;
-import org.whispersystems.libsignal.protocol.DeviceConsistencyMessage;
-import org.whispersystems.libsignal.util.KeyHelper;
+namespace signal_protocol_tests.devices
+{
+    [TestClass]
+    public class DeviceConsistencyTest
+    {
+        [TestMethod]
+        public void testDeviceConsistency()
+        {
+            IdentityKeyPair deviceOne = KeyHelper.generateIdentityKeyPair();
+            IdentityKeyPair deviceTwo = KeyHelper.generateIdentityKeyPair();
+            IdentityKeyPair deviceThree = KeyHelper.generateIdentityKeyPair();
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedList;
-import java.util.List;
+            List<IdentityKey> keyList = new List<IdentityKey>(new[]
+            {
+                deviceOne.getPublicKey(),
+                deviceTwo.getPublicKey(),
+                deviceThree.getPublicKey()
+            });
 
-public class DeviceConsistencyTest extends TestCase {
+            Random random = new Random();
 
-  public void testDeviceConsistency() throws InvalidMessageException {
-    final IdentityKeyPair deviceOne   = KeyHelper.generateIdentityKeyPair();
-    final IdentityKeyPair deviceTwo   = KeyHelper.generateIdentityKeyPair();
-    final IdentityKeyPair deviceThree = KeyHelper.generateIdentityKeyPair();
+            HelperMethods.Shuffle(keyList, random);
+            DeviceConsistencyCommitment deviceOneCommitment = new DeviceConsistencyCommitment(1, keyList);
 
-    List<IdentityKey> keyList = new LinkedList<IdentityKey>() {{
-      add(deviceOne.getPublicKey());
-      add(deviceTwo.getPublicKey());
-      add(deviceThree.getPublicKey());
-    }};
+            HelperMethods.Shuffle(keyList, random);
+            DeviceConsistencyCommitment deviceTwoCommitment = new DeviceConsistencyCommitment(1, keyList);
 
-    Collections.shuffle(keyList);
-    DeviceConsistencyCommitment deviceOneCommitment = new DeviceConsistencyCommitment(1, keyList);
+            HelperMethods.Shuffle(keyList, random);
+            DeviceConsistencyCommitment deviceThreeCommitment = new DeviceConsistencyCommitment(1, keyList);
 
-    Collections.shuffle(keyList);
-    DeviceConsistencyCommitment deviceTwoCommitment = new DeviceConsistencyCommitment(1, keyList);
+            CollectionAssert.AreEqual(deviceOneCommitment.toByteArray(), deviceTwoCommitment.toByteArray());
+            CollectionAssert.AreEqual(deviceTwoCommitment.toByteArray(), deviceThreeCommitment.toByteArray());
 
-    Collections.shuffle(keyList);
-    DeviceConsistencyCommitment deviceThreeCommitment = new DeviceConsistencyCommitment(1, keyList);
+            DeviceConsistencyMessage deviceOneMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceOne);
+            DeviceConsistencyMessage deviceTwoMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceTwo);
+            DeviceConsistencyMessage deviceThreeMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceThree);
 
-    assertTrue(Arrays.equals(deviceOneCommitment.toByteArray(), deviceTwoCommitment.toByteArray()));
-    assertTrue(Arrays.equals(deviceTwoCommitment.toByteArray(), deviceThreeCommitment.toByteArray()));
+            DeviceConsistencyMessage receivedDeviceOneMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceOneMessage.getSerialized(), deviceOne.getPublicKey());
+            DeviceConsistencyMessage receivedDeviceTwoMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceTwoMessage.getSerialized(), deviceTwo.getPublicKey());
+            DeviceConsistencyMessage receivedDeviceThreeMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceThreeMessage.getSerialized(), deviceThree.getPublicKey());
 
-    DeviceConsistencyMessage deviceOneMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceOne);
-    DeviceConsistencyMessage deviceTwoMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceTwo);
-    DeviceConsistencyMessage deviceThreeMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceThree);
+            CollectionAssert.AreEqual(deviceOneMessage.getSignature().getVrfOutput(), receivedDeviceOneMessage.getSignature().getVrfOutput());
+            CollectionAssert.AreEqual(deviceTwoMessage.getSignature().getVrfOutput(), receivedDeviceTwoMessage.getSignature().getVrfOutput());
+            CollectionAssert.AreEqual(deviceThreeMessage.getSignature().getVrfOutput(), receivedDeviceThreeMessage.getSignature().getVrfOutput());
 
-    DeviceConsistencyMessage receivedDeviceOneMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceOneMessage.getSerialized(), deviceOne.getPublicKey());
-    DeviceConsistencyMessage receivedDeviceTwoMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceTwoMessage.getSerialized(), deviceTwo.getPublicKey());
-    DeviceConsistencyMessage receivedDeviceThreeMessage = new DeviceConsistencyMessage(deviceOneCommitment, deviceThreeMessage.getSerialized(), deviceThree.getPublicKey());
+            string codeOne = generateCode(deviceOneCommitment, deviceOneMessage, receivedDeviceTwoMessage, receivedDeviceThreeMessage);
+            string codeTwo = generateCode(deviceTwoCommitment, deviceTwoMessage, receivedDeviceThreeMessage, receivedDeviceOneMessage);
+            string codeThree = generateCode(deviceThreeCommitment, deviceThreeMessage, receivedDeviceTwoMessage, receivedDeviceOneMessage);
 
-    assertTrue(Arrays.equals(deviceOneMessage.getSignature().getVrfOutput(), receivedDeviceOneMessage.getSignature().getVrfOutput()));
-    assertTrue(Arrays.equals(deviceTwoMessage.getSignature().getVrfOutput(), receivedDeviceTwoMessage.getSignature().getVrfOutput()));
-    assertTrue(Arrays.equals(deviceThreeMessage.getSignature().getVrfOutput(), receivedDeviceThreeMessage.getSignature().getVrfOutput()));
+            Assert.AreEqual(codeOne, codeTwo);
+            Assert.AreEqual(codeTwo, codeThree);
+        }
 
-    String codeOne = generateCode(deviceOneCommitment, deviceOneMessage, receivedDeviceTwoMessage, receivedDeviceThreeMessage);
-    String codeTwo = generateCode(deviceTwoCommitment, deviceTwoMessage, receivedDeviceThreeMessage, receivedDeviceOneMessage);
-    String codeThree = generateCode(deviceThreeCommitment, deviceThreeMessage, receivedDeviceTwoMessage, receivedDeviceOneMessage);
+        private string generateCode(DeviceConsistencyCommitment commitment, params DeviceConsistencyMessage[] messages)
+        {
+            List<DeviceConsistencySignature> signatures = new List<DeviceConsistencySignature>();
+            foreach (DeviceConsistencyMessage message in messages)
+            {
+                signatures.Add(message.getSignature());
+            }
 
-    assertEquals(codeOne, codeTwo);
-    assertEquals(codeTwo, codeThree);
-  }
-
-  private String generateCode(DeviceConsistencyCommitment commitment,
-                              DeviceConsistencyMessage... messages)
-  {
-    List<DeviceConsistencySignature> signatures = new LinkedList<>();
-
-    for (DeviceConsistencyMessage message : messages) {
-      signatures.add(message.getSignature());
+            return DeviceConsistencyCodeGenerator.generateFor(commitment, signatures);
+        }
     }
-
-    return DeviceConsistencyCodeGenerator.generateFor(commitment, signatures);
-  }
-
-
 }

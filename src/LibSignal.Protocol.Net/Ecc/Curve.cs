@@ -1,30 +1,45 @@
-namespace LibSignal.Protocol.Net.Ecc
+/** 
+ * Copyright (C) 2017 smndtrl, langboost, golf1052
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+namespace libsignal.ecc
 {
     public class Curve
     {
-
-        public static readonly int DJB_TYPE = 0x05;
+        public const int DJB_TYPE = 0x05;
 
         public static bool isNative()
         {
-            return Curve25519.getInstance(BEST).isNative();
+            return Curve25519.getInstance(Curve25519ProviderType.BEST).isNative();
         }
 
         public static ECKeyPair generateKeyPair()
         {
-            Curve25519KeyPair keyPair = Curve25519.getInstance(BEST).generateKeyPair();
+            Curve25519KeyPair keyPair = Curve25519.getInstance(Curve25519ProviderType.BEST).generateKeyPair();
 
-            return new ECKeyPair(new DjbECPublicKey(keyPair.getPublicKey()), new DjbECPrivateKey(keyPair.getPrivateKey()));
+            return new ECKeyPair(new DjbECPublicKey(keyPair.getPublicKey()),
+                                 new DjbECPrivateKey(keyPair.getPrivateKey()));
         }
 
-        // throws InvalidKeyException
         public static ECPublicKey decodePoint(byte[] bytes, int offset)
         {
             if (bytes == null || bytes.Length - offset < 1)
             {
                 throw new InvalidKeyException("No key type identifier");
             }
-
             int type = bytes[offset] & 0xFF;
 
             switch (type)
@@ -36,7 +51,7 @@ namespace LibSignal.Protocol.Net.Ecc
                     }
 
                     byte[] keyBytes = new byte[32];
-                    System.arraycopy(bytes, offset + 1, keyBytes, 0, keyBytes.Length);
+                    System.Buffer.BlockCopy(bytes, offset + 1, keyBytes, 0, keyBytes.Length);
                     return new DjbECPublicKey(keyBytes);
                 default:
                     throw new InvalidKeyException("Bad key type: " + type);
@@ -48,7 +63,6 @@ namespace LibSignal.Protocol.Net.Ecc
             return new DjbECPrivateKey(bytes);
         }
 
-        //Throws InvalidKeyException
         public static byte[] calculateAgreement(ECPublicKey publicKey, ECPrivateKey privateKey)
         {
             if (publicKey == null)
@@ -68,7 +82,9 @@ namespace LibSignal.Protocol.Net.Ecc
 
             if (publicKey.getType() == DJB_TYPE)
             {
-                return Curve25519.getInstance(BEST).calculateAgreement(((DjbECPublicKey)publicKey).getPublicKey(), ((DjbECPrivateKey)privateKey).getPrivateKey());
+                return Curve25519.getInstance(Curve25519ProviderType.BEST)
+                                 .calculateAgreement(((DjbECPublicKey)publicKey).getPublicKey(),
+                                                     ((DjbECPrivateKey)privateKey).getPrivateKey());
             }
             else
             {
@@ -76,7 +92,6 @@ namespace LibSignal.Protocol.Net.Ecc
             }
         }
 
-        //Throws InvalidKeyException
         public static bool verifySignature(ECPublicKey signingKey, byte[] message, byte[] signature)
         {
             if (signingKey == null || message == null || signature == null)
@@ -86,7 +101,8 @@ namespace LibSignal.Protocol.Net.Ecc
 
             if (signingKey.getType() == DJB_TYPE)
             {
-                return Curve25519.getInstance(BEST).verifySignature(((DjbECPublicKey)signingKey).getPublicKey(), message, signature);
+                return Curve25519.getInstance(Curve25519ProviderType.BEST)
+                                 .verifySignature(((DjbECPublicKey)signingKey).getPublicKey(), message, signature);
             }
             else
             {
@@ -94,7 +110,6 @@ namespace LibSignal.Protocol.Net.Ecc
             }
         }
 
-        //Throws InvalidKeyException
         public static byte[] calculateSignature(ECPrivateKey signingKey, byte[] message)
         {
             if (signingKey == null || message == null)
@@ -104,7 +119,8 @@ namespace LibSignal.Protocol.Net.Ecc
 
             if (signingKey.getType() == DJB_TYPE)
             {
-                return Curve25519.getInstance(BEST).calculateSignature(((DjbECPrivateKey)signingKey).getPrivateKey(), message);
+                return Curve25519.getInstance(Curve25519ProviderType.BEST)
+                                 .calculateSignature(((DjbECPrivateKey)signingKey).getPrivateKey(), message);
             }
             else
             {
@@ -112,7 +128,6 @@ namespace LibSignal.Protocol.Net.Ecc
             }
         }
 
-        //Throws InvalidKeyException
         public static byte[] calculateVrfSignature(ECPrivateKey signingKey, byte[] message)
         {
             if (signingKey == null || message == null)
@@ -122,7 +137,8 @@ namespace LibSignal.Protocol.Net.Ecc
 
             if (signingKey.getType() == DJB_TYPE)
             {
-                return Curve25519.getInstance(BEST).calculateVrfSignature(((DjbECPrivateKey)signingKey).getPrivateKey(), message);
+                return Curve25519.getInstance(Curve25519ProviderType.BEST)
+                    .calculateVrfSignature(((DjbECPrivateKey)signingKey).getPrivateKey(), message);
             }
             else
             {
@@ -130,7 +146,6 @@ namespace LibSignal.Protocol.Net.Ecc
             }
         }
 
-        //Throws InvalidKeyException, VrfSignatureVerificationFailedException
         public static byte[] verifyVrfSignature(ECPublicKey signingKey, byte[] message, byte[] signature)
         {
             if (signingKey == null || message == null || signature == null)
@@ -140,13 +155,13 @@ namespace LibSignal.Protocol.Net.Ecc
 
             if (signingKey.getType() == DJB_TYPE)
             {
-                return Curve25519.getInstance(BEST).verifyVrfSignature(((DjbECPublicKey)signingKey).getPublicKey(), message, signature);
+                return Curve25519.getInstance(Curve25519ProviderType.BEST)
+                    .verifyVrfSignature(((DjbECPublicKey)signingKey).getPublicKey(), message, signature);
             }
             else
             {
                 throw new InvalidKeyException("Unknown type: " + signingKey.getType());
             }
         }
-
     }
 }

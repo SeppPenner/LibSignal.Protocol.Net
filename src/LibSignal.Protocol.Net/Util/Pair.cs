@@ -1,7 +1,24 @@
-namespace LibSignal.Protocol.Net.Util
-{
-    using System;
+﻿/** 
+ * Copyright (C) 2016 smndtrl, langboost
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 
+using System;
+
+namespace libsignal.util
+{
     public class Pair<T1, T2>
     {
         private readonly T1 v1;
@@ -25,23 +42,21 @@ namespace LibSignal.Protocol.Net.Util
 
         public bool equals(Object o)
         {
-            return o instanceof Pair &&
-                equal(((Pair)o).first(), first()) &&
-                equal(((Pair)o).second(), second());
+            return o is Pair<T1, T2> &&
+                equal(((Pair<T1, T2>)o).first(), first()) &&
+                equal(((Pair<T1, T2>)o).second(), second());
         }
 
         public int hashCode()
         {
-            return first().hashCode() ^ second().hashCode();
+            return first().GetHashCode() ^ second().GetHashCode();
         }
 
         private bool equal(Object first, Object second)
         {
             if (first == null && second == null) return true;
             if (first == null || second == null) return false;
-            return first.equals(second);
+            return first.Equals(second);
         }
     }
-
 }
-

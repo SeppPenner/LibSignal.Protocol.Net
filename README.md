@@ -1,46 +1,43 @@
-Serilog.Sinks.MicrosoftTeams.Alternative
+LibSignal.Protocol.Net
 ====================================
 
-Serilog.Sinks.MicrosoftTeams.Alternative is a library to save logging information from [Serilog](https://github.com/serilog/serilog) to [Microsoft Teams](https://products.office.com/en-us/microsoft-teams/group-chat-software).
-The assembly was written and tested in Net 5.0.
+LibSignal.Protocol.Net is an unofficial .NET port of the
+[Signal protocol library](https://github.com/signalapp/libsignal-protocol-java). It is based on the
+[signal-csharp/libsignal-protocol-dotnet](https://github.com/signal-csharp/libsignal-protocol-dotnet)
+port and is published as the NuGet package
+[LibSignal.Protocol.Net](https://www.nuget.org/packages/LibSignal.Protocol.Net/).
 
-[![GitHub issues](https://img.shields.io/github/issues/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative.svg)](https://github.com/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative/issues)
-[![GitHub forks](https://img.shields.io/github/forks/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative.svg)](https://github.com/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative/network)
-[![GitHub stars](https://img.shields.io/github/stars/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative.svg)](https://github.com/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative/stargazers)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://raw.githubusercontent.com/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative/master/License.txt)
-[![Nuget](https://img.shields.io/badge/Serilog.Sinks.MicrosoftTeams.Alternative-Nuget-brightgreen.svg)](https://www.nuget.org/packages/Serilog.Sinks.MicrosoftTeams.Alternative/)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/Serilog.Sinks.MicrosoftTeams.Alternative.svg)](https://www.nuget.org/packages/Serilog.Sinks.MicrosoftTeams.Alternative/)
-[![Known Vulnerabilities](https://snyk.io/test/github/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative/badge.svg)](https://snyk.io/test/github/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative)
-[![Gitter](https://badges.gitter.im/Serilog-Sinks-MicrosoftTeams/community.svg)](https://gitter.im/Serilog-Sinks-MicrosoftTeams/community?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge)
+[![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
+[![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)
+[![GitHub stars](https://img.shields.io/github/stars/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/stargazers)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 ## Available for
-* NetFramework 4.6
-* NetFramework 4.6.2
-* NetFramework 4.7
-* NetFramework 4.7.2
-* NetFramework 4.8
-* NetStandard 2.0
-* NetStandard 2.1
-* NetCore 3.1
-* Net 5.0
-
-## Net Core and Net Framework latest and LTS versions
-* https://dotnet.microsoft.com/download/dotnet-framework
-* https://dotnet.microsoft.com/download/dotnet-core
-* https://dotnet.microsoft.com/download/dotnet
+* Net 10.0
+* Net 11.0
 
 ## Basic usage
-Check out the how to use file [here](https://github.com/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative/blob/master/HowToUse.md).
-
-
-https://github.com/signalapp/libsignal-protocol-java/commit/fde96d22004f32a391554e4991e4e1f0a14c2d50
+Check out the how to use file [here](HowToUse.md).
 
 ## Install
 ```bash
-dotnet add package Serilog.Sinks.MicrosoftTeams.Alternative
+dotnet add package LibSignal.Protocol.Net
 ```
+
+## License
+This project is licensed under the GNU General Public License v3.0 (GPL-3.0-only). This license is
+inherited from the signal-csharp port that this library is based on. See
+[License.txt](License.txt) for the full text.
+
+## Acknowledgements
+This library is a repackaging of
+[signal-csharp/libsignal-protocol-dotnet](https://github.com/signal-csharp/libsignal-protocol-dotnet)
+(GPL-3.0), which itself ports
+[signalapp/libsignal-protocol-java](https://github.com/signalapp/libsignal-protocol-java). The
+cryptographic primitives come from the [curve25519-dotnet](https://www.nuget.org/packages/curve25519-dotnet/)
+package. All credit for the protocol implementation goes to the upstream authors.
 
 Change history
 --------------
 
-See the [Changelog](https://github.com/serilog-contrib/Serilog.Sinks.MicrosoftTeams.Alternative/blob/master/Changelog.md).
+See the [Changelog](https://github.com/SeppPenner/LibSignal.Protocol.Net/blob/master/Changelog.md).

@@ -1,29 +1,46 @@
-namespace LibSignal.Protocol.Net.Protocol
+/** 
+* Copyright (C) 2016 smndtrl, langboost
+* 
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+* 
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+using System;
+using Google.Protobuf;
+using libsignal.ecc;
+using libsignal.util;
+
+namespace libsignal.protocol
 {
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Util;
-
-
-    public class SenderKeyDistributionMessage : CiphertextMessage
+    public partial class SenderKeyDistributionMessage : CiphertextMessage
     {
-
-        private readonly int id;
-
-        private readonly int iteration;
-
+        private readonly uint id;
+        private readonly uint iteration;
         private readonly byte[] chainKey;
-
         private readonly ECPublicKey signatureKey;
-
         private readonly byte[] serialized;
 
-        public SenderKeyDistributionMessage(int id, int iteration, byte[] chainKey, ECPublicKey signatureKey)
+        public SenderKeyDistributionMessage(uint id, uint iteration, byte[] chainKey, ECPublicKey signatureKey)
         {
-            byte[] version =
+            byte[] version = { ByteUtil.intsToByteHighAndLow((int)CURRENT_VERSION, (int)CURRENT_VERSION) };
+            byte[] protobuf = new SenderKeyDistributionMessage
             {
-                ByteUtil.intsToByteHighAndLow(CURRENT_VERSION, CURRENT_VERSION)
-            };
-            byte[] protobuf = SignalProtos.SenderKeyDistributionMessage.newBuilder().setId(id).setIteration(iteration).setChainKey(ByteString.copyFrom(chainKey)).setSigningKey(ByteString.copyFrom(signatureKey.serialize())).build().toByteArray();
+                Id = id,
+                Iteration = iteration,
+                ChainKey = ByteString.CopyFrom(chainKey),
+                SigningKey = ByteString.CopyFrom(signatureKey.serialize())
+
+            }.ToByteArray();
 
             this.id = id;
             this.iteration = iteration;
@@ -32,7 +49,6 @@ namespace LibSignal.Protocol.Net.Protocol
             this.serialized = ByteUtil.combine(version, protobuf);
         }
 
-        // throws LegacyMessageException, InvalidMessageException
         public SenderKeyDistributionMessage(byte[] serialized)
         {
             try
@@ -51,22 +67,25 @@ namespace LibSignal.Protocol.Net.Protocol
                     throw new InvalidMessageException("Unknown version: " + ByteUtil.highBitsToInt(version));
                 }
 
-                SignalProtos.SenderKeyDistributionMessage distributionMessage = SignalProtos.SenderKeyDistributionMessage.parseFrom(message);
+                SenderKeyDistributionMessage distributionMessage = SenderKeyDistributionMessage.Parser.ParseFrom(message);
 
-                if (!distributionMessage.hasId() || !distributionMessage.hasIteration() || !distributionMessage.hasChainKey() || !distributionMessage.hasSigningKey())
+                if (distributionMessage.IdOneofCase == IdOneofOneofCase.None ||
+                    distributionMessage.IterationOneofCase == IterationOneofOneofCase.None ||
+                    distributionMessage.ChainKeyOneofCase == ChainKeyOneofOneofCase.None ||
+                    distributionMessage.SigningKeyOneofCase == SigningKeyOneofOneofCase.None)
                 {
                     throw new InvalidMessageException("Incomplete message.");
                 }
 
                 this.serialized = serialized;
-                this.id = distributionMessage.getId();
-                this.iteration = distributionMessage.getIteration();
-                this.chainKey = distributionMessage.getChainKey().toByteArray();
-                this.signatureKey = Curve.decodePoint(distributionMessage.getSigningKey().toByteArray(), 0);
+                this.id = distributionMessage.Id;
+                this.iteration = distributionMessage.Iteration;
+                this.chainKey = distributionMessage.ChainKey.ToByteArray();
+                this.signatureKey = Curve.decodePoint(distributionMessage.SigningKey.ToByteArray(), 0);
             }
-            catch (InvalidProtocolBufferException |
-
-            InvalidKeyException e) {
+            catch (Exception e)
+            {
+                //InvalidProtocolBufferException | InvalidKey
                 throw new InvalidMessageException(e);
             }
         }
@@ -76,12 +95,13 @@ namespace LibSignal.Protocol.Net.Protocol
             return serialized;
         }
 
-        public override int getType()
+
+        public override uint getType()
         {
             return SENDERKEY_DISTRIBUTION_TYPE;
         }
 
-        public int getIteration()
+        public uint getIteration()
         {
             return iteration;
         }
@@ -96,7 +116,7 @@ namespace LibSignal.Protocol.Net.Protocol
             return signatureKey;
         }
 
-        public int getId()
+        public uint getId()
         {
             return id;
         }

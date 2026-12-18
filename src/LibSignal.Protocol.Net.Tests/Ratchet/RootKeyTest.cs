@@ -1,82 +1,114 @@
-package org.whispersystems.libsignal.ratchet;
+﻿/** 
+ * Copyright (C) 2016 langboost
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 
-import junit.framework.TestCase;
+using libsignal.ecc;
+using libsignal.kdf;
+using libsignal.ratchet;
+using libsignal.util;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-import org.whispersystems.libsignal.InvalidKeyException;
-import org.whispersystems.libsignal.ecc.Curve;
-import org.whispersystems.libsignal.ecc.ECKeyPair;
-import org.whispersystems.libsignal.ecc.ECPrivateKey;
-import org.whispersystems.libsignal.ecc.ECPublicKey;
-import org.whispersystems.libsignal.kdf.HKDF;
-import org.whispersystems.libsignal.util.Pair;
+namespace libsignal_test
+{
+    [TestClass]
+    public class RootKeyTest
+    {
+        [TestMethod, TestCategory("libsignal.ratchet")]
+        public void testRootKeyDerivationV2()
+        {
+            byte[] rootKeySeed =
+            {
+                0x7b, 0xa6, 0xde, 0xbc, 0x2b,
+                0xc1, 0xbb, 0xf9, 0x1a, 0xbb,
+                0xc1, 0x36, 0x74, 0x04, 0x17,
+                0x6c, 0xa6, 0x23, 0x09, 0x5b,
+                0x7e, 0xc6, 0x6b, 0x45, 0xf6,
+                0x02, 0xd9, 0x35, 0x38, 0x94,
+                0x2d, 0xcc
+            };
 
-import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
+            byte[] alicePublic =
+            {
+                0x05, 0xee, 0x4f, 0xa6, 0xcd,
+                0xc0, 0x30, 0xdf, 0x49, 0xec,
+                0xd0, 0xba, 0x6c, 0xfc, 0xff,
+                0xb2, 0x33, 0xd3, 0x65, 0xa2,
+                0x7f, 0xad, 0xbe, 0xff, 0x77,
+                0xe9, 0x63, 0xfc, 0xb1, 0x62,
+                0x22, 0xe1, 0x3a
+            };
 
-public class RootKeyTest extends TestCase {
+            byte[] alicePrivate =
+            {
+                0x21, 0x68, 0x22, 0xec, 0x67,
+                0xeb, 0x38, 0x04, 0x9e, 0xba,
+                0xe7, 0xb9, 0x39, 0xba, 0xea,
+                0xeb, 0xb1, 0x51, 0xbb, 0xb3,
+                0x2d, 0xb8, 0x0f, 0xd3, 0x89,
+                0x24, 0x5a, 0xc3, 0x7a, 0x94,
+                0x8e, 0x50
+            };
 
-  public void testRootKeyDerivationV2() throws NoSuchAlgorithmException, InvalidKeyException {
-    byte[] rootKeySeed  = {(byte) 0x7b, (byte) 0xa6, (byte) 0xde, (byte) 0xbc, (byte) 0x2b,
-                           (byte) 0xc1, (byte) 0xbb, (byte) 0xf9, (byte) 0x1a, (byte) 0xbb,
-                           (byte) 0xc1, (byte) 0x36, (byte) 0x74, (byte) 0x04, (byte) 0x17,
-                           (byte) 0x6c, (byte) 0xa6, (byte) 0x23, (byte) 0x09, (byte) 0x5b,
-                           (byte) 0x7e, (byte) 0xc6, (byte) 0x6b, (byte) 0x45, (byte) 0xf6,
-                           (byte) 0x02, (byte) 0xd9, (byte) 0x35, (byte) 0x38, (byte) 0x94,
-                           (byte) 0x2d, (byte) 0xcc};
+            byte[] bobPublic =
+            {
+                0x05, 0xab, 0xb8, 0xeb, 0x29,
+                0xcc, 0x80, 0xb4, 0x71, 0x09,
+                0xa2, 0x26, 0x5a, 0xbe, 0x97,
+                0x98, 0x48, 0x54, 0x06, 0xe3,
+                0x2d, 0xa2, 0x68, 0x93, 0x4a,
+                0x95, 0x55, 0xe8, 0x47, 0x57,
+                0x70, 0x8a, 0x30
+            };
 
-    byte[] alicePublic  = {(byte) 0x05, (byte) 0xee, (byte) 0x4f, (byte) 0xa6, (byte) 0xcd,
-                           (byte) 0xc0, (byte) 0x30, (byte) 0xdf, (byte) 0x49, (byte) 0xec,
-                           (byte) 0xd0, (byte) 0xba, (byte) 0x6c, (byte) 0xfc, (byte) 0xff,
-                           (byte) 0xb2, (byte) 0x33, (byte) 0xd3, (byte) 0x65, (byte) 0xa2,
-                           (byte) 0x7f, (byte) 0xad, (byte) 0xbe, (byte) 0xff, (byte) 0x77,
-                           (byte) 0xe9, (byte) 0x63, (byte) 0xfc, (byte) 0xb1, (byte) 0x62,
-                           (byte) 0x22, (byte) 0xe1, (byte) 0x3a};
+            byte[] nextRoot =
+            {
+                0xb1, 0x14, 0xf5, 0xde, 0x28,
+                0x01, 0x19, 0x85, 0xe6, 0xeb,
+                0xa2, 0x5d, 0x50, 0xe7, 0xec,
+                0x41, 0xa9, 0xb0, 0x2f, 0x56,
+                0x93, 0xc5, 0xc7, 0x88, 0xa6,
+                0x3a, 0x06, 0xd2, 0x12, 0xa2,
+                0xf7, 0x31
+            };
 
-    byte[] alicePrivate = {(byte) 0x21, (byte) 0x68, (byte) 0x22, (byte) 0xec, (byte) 0x67,
-                           (byte) 0xeb, (byte) 0x38, (byte) 0x04, (byte) 0x9e, (byte) 0xba,
-                           (byte) 0xe7, (byte) 0xb9, (byte) 0x39, (byte) 0xba, (byte) 0xea,
-                           (byte) 0xeb, (byte) 0xb1, (byte) 0x51, (byte) 0xbb, (byte) 0xb3,
-                           (byte) 0x2d, (byte) 0xb8, (byte) 0x0f, (byte) 0xd3, (byte) 0x89,
-                           (byte) 0x24, (byte) 0x5a, (byte) 0xc3, (byte) 0x7a, (byte) 0x94,
-                           (byte) 0x8e, (byte) 0x50};
+            byte[] nextChain =
+            {
+                0x9d, 0x7d, 0x24, 0x69, 0xbc,
+                0x9a, 0xe5, 0x3e, 0xe9, 0x80,
+                0x5a, 0xa3, 0x26, 0x4d, 0x24,
+                0x99, 0xa3, 0xac, 0xe8, 0x0f,
+                0x4c, 0xca, 0xe2, 0xda, 0x13,
+                0x43, 0x0c, 0x5c, 0x55, 0xb5,
+                0xca, 0x5f
+            };
 
-    byte[] bobPublic    = {(byte) 0x05, (byte) 0xab, (byte) 0xb8, (byte) 0xeb, (byte) 0x29,
-                           (byte) 0xcc, (byte) 0x80, (byte) 0xb4, (byte) 0x71, (byte) 0x09,
-                           (byte) 0xa2, (byte) 0x26, (byte) 0x5a, (byte) 0xbe, (byte) 0x97,
-                           (byte) 0x98, (byte) 0x48, (byte) 0x54, (byte) 0x06, (byte) 0xe3,
-                           (byte) 0x2d, (byte) 0xa2, (byte) 0x68, (byte) 0x93, (byte) 0x4a,
-                           (byte) 0x95, (byte) 0x55, (byte) 0xe8, (byte) 0x47, (byte) 0x57,
-                           (byte) 0x70, (byte) 0x8a, (byte) 0x30};
+            ECPublicKey alicePublicKey = Curve.decodePoint(alicePublic, 0);
+            ECPrivateKey alicePrivateKey = Curve.decodePrivatePoint(alicePrivate);
+            ECKeyPair aliceKeyPair = new ECKeyPair(alicePublicKey, alicePrivateKey);
 
-    byte[] nextRoot     = {(byte) 0xb1, (byte) 0x14, (byte) 0xf5, (byte) 0xde, (byte) 0x28,
-                           (byte) 0x01, (byte) 0x19, (byte) 0x85, (byte) 0xe6, (byte) 0xeb,
-                           (byte) 0xa2, (byte) 0x5d, (byte) 0x50, (byte) 0xe7, (byte) 0xec,
-                           (byte) 0x41, (byte) 0xa9, (byte) 0xb0, (byte) 0x2f, (byte) 0x56,
-                           (byte) 0x93, (byte) 0xc5, (byte) 0xc7, (byte) 0x88, (byte) 0xa6,
-                           (byte) 0x3a, (byte) 0x06, (byte) 0xd2, (byte) 0x12, (byte) 0xa2,
-                           (byte) 0xf7, (byte) 0x31};
+            ECPublicKey bobPublicKey = Curve.decodePoint(bobPublic, 0);
+            RootKey rootKey = new RootKey(HKDF.createFor(2), rootKeySeed);
 
-    byte[] nextChain    = {(byte) 0x9d, (byte) 0x7d, (byte) 0x24, (byte) 0x69, (byte) 0xbc,
-                           (byte) 0x9a, (byte) 0xe5, (byte) 0x3e, (byte) 0xe9, (byte) 0x80,
-                           (byte) 0x5a, (byte) 0xa3, (byte) 0x26, (byte) 0x4d, (byte) 0x24,
-                           (byte) 0x99, (byte) 0xa3, (byte) 0xac, (byte) 0xe8, (byte) 0x0f,
-                           (byte) 0x4c, (byte) 0xca, (byte) 0xe2, (byte) 0xda, (byte) 0x13,
-                           (byte) 0x43, (byte) 0x0c, (byte) 0x5c, (byte) 0x55, (byte) 0xb5,
-                           (byte) 0xca, (byte) 0x5f};
+            Pair<RootKey, ChainKey> rootKeyChainKeyPair = rootKey.createChain(bobPublicKey, aliceKeyPair);
+            RootKey nextRootKey = rootKeyChainKeyPair.first();
+            ChainKey nextChainKey = rootKeyChainKeyPair.second();
 
-    ECPublicKey  alicePublicKey  = Curve.decodePoint(alicePublic, 0);
-    ECPrivateKey alicePrivateKey = Curve.decodePrivatePoint(alicePrivate);
-    ECKeyPair    aliceKeyPair    = new ECKeyPair(alicePublicKey, alicePrivateKey);
-
-    ECPublicKey bobPublicKey = Curve.decodePoint(bobPublic, 0);
-    RootKey     rootKey      = new RootKey(HKDF.createFor(2), rootKeySeed);
-
-    Pair<RootKey, ChainKey> rootKeyChainKeyPair = rootKey.createChain(bobPublicKey, aliceKeyPair);
-    RootKey                 nextRootKey         = rootKeyChainKeyPair.first();
-    ChainKey                nextChainKey        = rootKeyChainKeyPair.second();
-
-    assertTrue(Arrays.equals(rootKey.getKeyBytes(), rootKeySeed));
-    assertTrue(Arrays.equals(nextRootKey.getKeyBytes(), nextRoot));
-    assertTrue(Arrays.equals(nextChainKey.getKey(), nextChain));
-  }
+            CollectionAssert.AreEqual(rootKey.getKeyBytes(), rootKeySeed);
+            CollectionAssert.AreEqual(nextRootKey.getKeyBytes(), nextRoot);
+            CollectionAssert.AreEqual(nextChainKey.getKey(), nextChain);
+        }
+    }
 }

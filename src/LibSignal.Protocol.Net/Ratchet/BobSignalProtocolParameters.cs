@@ -1,25 +1,40 @@
-namespace LibSignal.Protocol.Net.Ratchet
+﻿/** 
+ * Copyright (C) 2016 smndtrl, langboost
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+using libsignal.ecc;
+using Strilanc.Value;
+using System;
+
+namespace libsignal.ratchet
 {
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Util.Guava;
-
-
     public class BobSignalProtocolParameters
     {
 
         private readonly IdentityKeyPair ourIdentityKey;
-
         private readonly ECKeyPair ourSignedPreKey;
-
-        private readonly Optional<ECKeyPair> ourOneTimePreKey;
-
+        private readonly May<ECKeyPair> ourOneTimePreKey;
         private readonly ECKeyPair ourRatchetKey;
 
         private readonly IdentityKey theirIdentityKey;
-
         private readonly ECPublicKey theirBaseKey;
 
-        BobSignalProtocolParameters(IdentityKeyPair ourIdentityKey, ECKeyPair ourSignedPreKey, ECKeyPair ourRatchetKey, Optional<ECKeyPair> ourOneTimePreKey, IdentityKey theirIdentityKey, ECPublicKey theirBaseKey)
+        BobSignalProtocolParameters(IdentityKeyPair ourIdentityKey, ECKeyPair ourSignedPreKey,
+                             ECKeyPair ourRatchetKey, May<ECKeyPair> ourOneTimePreKey,
+                             IdentityKey theirIdentityKey, ECPublicKey theirBaseKey)
         {
             this.ourIdentityKey = ourIdentityKey;
             this.ourSignedPreKey = ourSignedPreKey;
@@ -28,9 +43,10 @@ namespace LibSignal.Protocol.Net.Ratchet
             this.theirIdentityKey = theirIdentityKey;
             this.theirBaseKey = theirBaseKey;
 
-            if (ourIdentityKey == null || ourSignedPreKey == null || ourRatchetKey == null || ourOneTimePreKey == null || theirIdentityKey == null || theirBaseKey == null)
+            if (ourIdentityKey == null || ourSignedPreKey == null || ourRatchetKey == null ||
+                ourOneTimePreKey == null || theirIdentityKey == null || theirBaseKey == null)
             {
-                throw new IllegalArgumentException("Null value!");
+                throw new Exception("Null value!");
             }
         }
 
@@ -44,7 +60,7 @@ namespace LibSignal.Protocol.Net.Ratchet
             return ourSignedPreKey;
         }
 
-        public Optional<ECKeyPair> getOurOneTimePreKey()
+        public May<ECKeyPair> getOurOneTimePreKey()
         {
             return ourOneTimePreKey;
         }
@@ -69,19 +85,14 @@ namespace LibSignal.Protocol.Net.Ratchet
             return ourRatchetKey;
         }
 
-
-        public static class Builder
+        public class Builder
         {
             private IdentityKeyPair ourIdentityKey;
-
             private ECKeyPair ourSignedPreKey;
-
-            private Optional<ECKeyPair> ourOneTimePreKey;
-
+            private May<ECKeyPair> ourOneTimePreKey;
             private ECKeyPair ourRatchetKey;
 
             private IdentityKey theirIdentityKey;
-
             private ECPublicKey theirBaseKey;
 
             public Builder setOurIdentityKey(IdentityKeyPair ourIdentityKey)
@@ -96,7 +107,7 @@ namespace LibSignal.Protocol.Net.Ratchet
                 return this;
             }
 
-            public Builder setOurOneTimePreKey(Optional<ECKeyPair> ourOneTimePreKey)
+            public Builder setOurOneTimePreKey(May<ECKeyPair> ourOneTimePreKey)
             {
                 this.ourOneTimePreKey = ourOneTimePreKey;
                 return this;
@@ -122,9 +133,9 @@ namespace LibSignal.Protocol.Net.Ratchet
 
             public BobSignalProtocolParameters create()
             {
-                return new BobSignalProtocolParameters(ourIdentityKey, ourSignedPreKey, ourRatchetKey, ourOneTimePreKey, theirIdentityKey, theirBaseKey);
+                return new BobSignalProtocolParameters(ourIdentityKey, ourSignedPreKey, ourRatchetKey,
+                                                ourOneTimePreKey, theirIdentityKey, theirBaseKey);
             }
         }
     }
-
 }

@@ -1,13 +1,32 @@
-namespace LibSignal.Protocol.Net
+/** 
+* Copyright (C) 2016 smndtrl, langboost
+* 
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+* 
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+using Google.Protobuf;
+using libsignal.ecc;
+using libsignal.state;
+
+namespace libsignal
 {
-    using LibSignal.Protocol.Net.Ecc;
-
-
+    /// <summary>
+    /// Holder for public and private identity key pair.
+    /// </summary>
     public class IdentityKeyPair
     {
-
         private readonly IdentityKey publicKey;
-
         private readonly ECPrivateKey privateKey;
 
         public IdentityKeyPair(IdentityKey publicKey, ECPrivateKey privateKey)
@@ -16,14 +35,13 @@ namespace LibSignal.Protocol.Net
             this.privateKey = privateKey;
         }
 
-        // Throws InvalidKeyException
         public IdentityKeyPair(byte[] serialized)
         {
             try
             {
-                IdentityKeyPairStructure structure = IdentityKeyPairStructure.parseFrom(serialized);
-                this.publicKey = new IdentityKey(structure.getPublicKey().toByteArray(), 0);
-                this.privateKey = Curve.decodePrivatePoint(structure.getPrivateKey().toByteArray());
+                IdentityKeyPairStructure structure = IdentityKeyPairStructure.Parser.ParseFrom(serialized);
+                this.publicKey = new IdentityKey(structure.PublicKey.ToByteArray(), 0);
+                this.privateKey = Curve.decodePrivatePoint(structure.PrivateKey.ToByteArray());
             }
             catch (InvalidProtocolBufferException e)
             {
@@ -43,8 +61,12 @@ namespace LibSignal.Protocol.Net
 
         public byte[] serialize()
         {
-            return IdentityKeyPairStructure.newBuilder().setPublicKey(ByteString.copyFrom(publicKey.serialize())).setPrivateKey(ByteString.copyFrom(privateKey.serialize())).build().toByteArray();
+            return new IdentityKeyPairStructure
+            {
+                PublicKey = ByteString.CopyFrom(publicKey.serialize()),
+                PrivateKey = ByteString.CopyFrom(privateKey.serialize())
+
+            }.ToByteArray();
         }
     }
-
 }

@@ -1,138 +1,173 @@
-namespace LibSignal.Protocol.Net.Groups.State
+/** 
+* Copyright (C) 2016 smndtrl, langboost
+* 
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+* 
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+using System.Collections.Generic;
+using Google.Protobuf;
+using libsignal.ecc;
+using libsignal.groups.ratchet;
+using libsignal.state;
+using Strilanc.Value;
+
+namespace libsignal.groups.state
 {
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Groups.Ratchet;
-    using LibSignal.Protocol.Net.Util.Guava;
-
-    using System.Collections.Generic;
-
+    /// <summary>
+    /// Represents the state of an individual SenderKey ratchet.
+    /// </summary>
     public class SenderKeyState
-    {
+	{
+		private static readonly int MAX_MESSAGE_KEYS = 2000;
 
-        private static readonly int MAX_MESSAGE_KEYS = 2000;
+		private SenderKeyStateStructure senderKeyStateStructure;
 
-        private SenderKeyStateStructure senderKeyStateStructure;
+		public SenderKeyState(uint id, uint iteration, byte[] chainKey, ECPublicKey signatureKey)
+			: this(id, iteration, chainKey, signatureKey, May<ECPrivateKey>.NoValue)
+		{
+		}
 
-        public SenderKeyState(int id, int iteration, byte[] chainKey, ECPublicKey signatureKey)
-        {
-            this(id, iteration, chainKey, signatureKey, Optional<>. < ECPrivateKey > absent());
-        }
+		public SenderKeyState(uint id, uint iteration, byte[] chainKey, ECKeyPair signatureKey)
+		: this(id, iteration, chainKey, signatureKey.getPublicKey(), new May<ECPrivateKey>(signatureKey.getPrivateKey()))
+		{
+		}
 
-        public SenderKeyState(int id, int iteration, byte[] chainKey, ECKeyPair signatureKey)
-        {
-            this(id, iteration, chainKey, signatureKey.getPublicKey(), Optional.of(signatureKey.getPrivateKey()));
-        }
-
-        private SenderKeyState(int id, int iteration, byte[] chainKey, ECPublicKey signatureKeyPublic, Optional<ECPrivateKey> signatureKeyPrivate)
-        {
-            SenderKeyStateStructure.SenderChainKey senderChainKeyStructure = SenderKeyStateStructure.SenderChainKey.newBuilder().setIteration(iteration).setSeed(ByteString.copyFrom(chainKey)).build();
-
-            SenderKeyStateStructure.SenderSigningKey.Builder signingKeyStructure = SenderKeyStateStructure.SenderSigningKey.newBuilder().setPublic(ByteString.copyFrom(signatureKeyPublic.serialize()));
-
-            if (signatureKeyPrivate.isPresent())
+		private SenderKeyState(uint id, uint iteration, byte[] chainKey,
+							  ECPublicKey signatureKeyPublic,
+							  May<ECPrivateKey> signatureKeyPrivate)
+		{
+            SenderKeyStateStructure.Types.SenderChainKey senderChainKeyStructure = new SenderKeyStateStructure.Types.SenderChainKey
             {
-                signingKeyStructure.setPrivate(ByteString.copyFrom(signatureKeyPrivate.get().serialize()));
-            }
+                Iteration = iteration,
+                Seed = ByteString.CopyFrom(chainKey)
+            };
 
-            this.senderKeyStateStructure = SenderKeyStateStructure.newBuilder().setSenderKeyId(id).setSenderChainKey(senderChainKeyStructure).setSenderSigningKey(signingKeyStructure).build();
-        }
-
-        public SenderKeyState(SenderKeyStateStructure senderKeyStateStructure)
-        {
-            this.senderKeyStateStructure = senderKeyStateStructure;
-        }
-
-        public int getKeyId()
-        {
-            return senderKeyStateStructure.getSenderKeyId();
-        }
-
-        public SenderChainKey getSenderChainKey()
-        {
-            return new SenderChainKey(senderKeyStateStructure.getSenderChainKey().getIteration(), senderKeyStateStructure.getSenderChainKey().getSeed().toByteArray());
-        }
-
-        public void setSenderChainKey(SenderChainKey chainKey)
-        {
-            SenderKeyStateStructure.SenderChainKey senderChainKeyStructure = SenderKeyStateStructure.SenderChainKey.newBuilder().setIteration(chainKey.getIteration()).setSeed(ByteString.copyFrom(chainKey.getSeed())).build();
-
-            this.senderKeyStateStructure = senderKeyStateStructure.toBuilder().setSenderChainKey(senderChainKeyStructure).build();
-        }
-
-        // throws InvalidKeyException
-        public ECPublicKey getSigningKeyPublic()
-        {
-            return Curve.decodePoint(senderKeyStateStructure.getSenderSigningKey().getPublic().toByteArray(), 0);
-        }
-
-        public ECPrivateKey getSigningKeyPrivate()
-        {
-            return Curve.decodePrivatePoint(senderKeyStateStructure.getSenderSigningKey().getPrivate().toByteArray());
-        }
-
-        public bool hasSenderMessageKey(int iteration)
-        {
-            for (SenderKeyStateStructure.SenderMessageKey senderMessageKey :
-            senderKeyStateStructure.getSenderMessageKeysList())
+            SenderKeyStateStructure.Types.SenderSigningKey signingKeyStructure = new SenderKeyStateStructure.Types.SenderSigningKey
             {
-                if (senderMessageKey.getIteration() == iteration) return true;
-            }
+                Public = ByteString.CopyFrom(signatureKeyPublic.serialize())
+            };
 
-            return false;
-        }
+			if (signatureKeyPrivate.HasValue)
+			{
+				signingKeyStructure.Private = ByteString.CopyFrom(signatureKeyPrivate.ForceGetValue().serialize());
+			}
 
-        public void addSenderMessageKey(SenderMessageKey senderMessageKey)
-        {
-            SenderKeyStateStructure.SenderMessageKey senderMessageKeyStructure = SenderKeyStateStructure.SenderMessageKey.newBuilder().setIteration(senderMessageKey.getIteration()).setSeed(ByteString.copyFrom(senderMessageKey.getSeed())).build();
-
-            SenderKeyStateStructure.Builder builder = this.senderKeyStateStructure.toBuilder();
-
-            builder.addSenderMessageKeys(senderMessageKeyStructure);
-
-            if (builder.getSenderMessageKeysCount() > MAX_MESSAGE_KEYS)
+            this.senderKeyStateStructure = new SenderKeyStateStructure
             {
-                builder.removeSenderMessageKeys(0);
-            }
+                SenderKeyId = id,
+                SenderChainKey = senderChainKeyStructure,
+                SenderSigningKey = signingKeyStructure
+            };
+		}
 
-            this.senderKeyStateStructure = builder.build();
-        }
+		public SenderKeyState(SenderKeyStateStructure senderKeyStateStructure)
+		{
+			this.senderKeyStateStructure = senderKeyStateStructure;
+		}
 
-        public SenderMessageKey removeSenderMessageKey(int iteration)
-        {
-            List<SenderKeyStateStructure.SenderMessageKey> keys = new LinkedList<>(senderKeyStateStructure.getSenderMessageKeysList());
-            Iterator<SenderKeyStateStructure.SenderMessageKey> iterator = keys.iterator();
+		public uint getKeyId()
+		{
+			return senderKeyStateStructure.SenderKeyId;
+		}
 
-            SenderKeyStateStructure.SenderMessageKey result = null;
+		public SenderChainKey getSenderChainKey()
+		{
+			return new SenderChainKey(senderKeyStateStructure.SenderChainKey.Iteration,
+									  senderKeyStateStructure.SenderChainKey.Seed.ToByteArray());
+		}
 
-            while (iterator.hasNext())
+		public void setSenderChainKey(SenderChainKey chainKey)
+		{
+            SenderKeyStateStructure.Types.SenderChainKey senderChainKeyStructure = new SenderKeyStateStructure.Types.SenderChainKey
             {
-                SenderKeyStateStructure.SenderMessageKey senderMessageKey = iterator.next();
+                Iteration = chainKey.getIteration(),
+                Seed = ByteString.CopyFrom(chainKey.getSeed())
+            };
 
-                if (senderMessageKey.getIteration() == iteration)
-                {
-                    result = senderMessageKey;
-                    iterator.remove();
-                    break;
-                }
-            }
+            this.senderKeyStateStructure.SenderChainKey = senderChainKeyStructure;
+		}
 
-            this.senderKeyStateStructure = this.senderKeyStateStructure.toBuilder().clearSenderMessageKeys().addAllSenderMessageKeys(keys).build();
+		public ECPublicKey getSigningKeyPublic()
+		{
+			return Curve.decodePoint(senderKeyStateStructure.SenderSigningKey.Public.ToByteArray(), 0);
+		}
 
-            if (result != null)
+		public ECPrivateKey getSigningKeyPrivate()
+		{
+			return Curve.decodePrivatePoint(senderKeyStateStructure.SenderSigningKey.Private.ToByteArray());
+		}
+
+		public bool hasSenderMessageKey(uint iteration)
+		{
+			foreach (SenderKeyStateStructure.Types.SenderMessageKey senderMessageKey in senderKeyStateStructure.SenderMessageKeys)
+			{
+				if (senderMessageKey.Iteration == iteration) return true;
+			}
+
+			return false;
+		}
+
+		public void addSenderMessageKey(SenderMessageKey senderMessageKey)
+		{
+            SenderKeyStateStructure.Types.SenderMessageKey senderMessageKeyStructure = new SenderKeyStateStructure.Types.SenderMessageKey
             {
-                return new SenderMessageKey(result.getIteration(), result.getSeed().toByteArray());
-            }
-            else
-            {
-                return null;
-            }
-        }
+                Iteration = senderMessageKey.getIteration(),
+                Seed = ByteString.CopyFrom(senderMessageKey.getSeed())
+            };
+            this.senderKeyStateStructure.SenderMessageKeys.Add(senderMessageKeyStructure);
 
-        public SenderKeyStateStructure getStructure()
-        {
-            return senderKeyStateStructure;
-        }
-    }
+			if (senderKeyStateStructure.SenderMessageKeys.Count > MAX_MESSAGE_KEYS)
+			{
+                senderKeyStateStructure.SenderMessageKeys.RemoveAt(0);
+			}
+		}
 
+		public SenderMessageKey removeSenderMessageKey(uint iteration)
+		{
+			LinkedList<SenderKeyStateStructure.Types.SenderMessageKey> keys = new LinkedList<SenderKeyStateStructure.Types.SenderMessageKey>(senderKeyStateStructure.SenderMessageKeys);
+			IEnumerator<SenderKeyStateStructure.Types.SenderMessageKey> iterator = keys.GetEnumerator(); // iterator();
+
+			SenderKeyStateStructure.Types.SenderMessageKey result = null;
+
+			while (iterator.MoveNext()) // hastNext
+			{
+				SenderKeyStateStructure.Types.SenderMessageKey senderMessageKey = iterator.Current; // next();
+
+				if (senderMessageKey.Iteration == iteration) //senderMessageKey.getIteration()
+				{
+					result = senderMessageKey;
+					keys.Remove(senderMessageKey); //iterator.remove();
+					break;
+				}
+			}
+
+            this.senderKeyStateStructure.SenderMessageKeys.Clear();
+            this.senderKeyStateStructure.SenderMessageKeys.AddRange(keys);
+
+			if (result != null)
+			{
+				return new SenderMessageKey(result.Iteration, result.Seed.ToByteArray());
+			}
+			else
+			{
+				return null;
+			}
+		}
+
+		public SenderKeyStateStructure getStructure()
+		{
+			return senderKeyStateStructure;
+		}
+	}
 }
-

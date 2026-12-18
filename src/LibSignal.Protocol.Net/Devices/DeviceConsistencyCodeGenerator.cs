@@ -1,57 +1,77 @@
-namespace LibSignal.Protocol.Net.Devices
+﻿/** 
+ * Copyright (C) 2017 golf1052
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using libsignal.util;
+using System.Security.Cryptography;
+
+namespace libsignal.devices
 {
-    using System.Collections.Generic;
-
-    using LibSignal.Protocol.Net.Util;
-
-
     public class DeviceConsistencyCodeGenerator
     {
-
-        private static readonly int CODE_VERSION = 0;
-
+        public const int CODE_VERSION = 0;
+        
         public static string generateFor(DeviceConsistencyCommitment commitment, List<DeviceConsistencySignature> signatures)
         {
             try
             {
-                var sortedSignatures = new List<DeviceConsistencySignature>(signatures);
-                Collections.sort(sortedSignatures, new SignatureComparator());
+                List<DeviceConsistencySignature> sortedSignatures = new List<DeviceConsistencySignature>(signatures);
+                sortedSignatures.Sort(new SignatureComparator());
 
-                MessageDigest messageDigest = MessageDigest.getInstance("SHA-512");
-                messageDigest.update(ByteUtil.shortToByteArray(CODE_VERSION));
-                messageDigest.update(commitment.toByteArray());
-
-                for (DeviceConsistencySignature signature :
-                sortedSignatures)
+                SHA512 messageDigest = SHA512.Create();
+                byte[] hash = messageDigest.ComputeHash(ByteUtil.combine(new byte[][]
                 {
-                    messageDigest.update(signature.getVrfOutput());
+                    ByteUtil.shortToByteArray(CODE_VERSION),
+                    commitment.toByteArray()
+                }));
+
+                foreach (DeviceConsistencySignature signature in sortedSignatures)
+                {
+                    hash = messageDigest.ComputeHash(ByteUtil.combine(new byte[][]
+                        {
+                            hash,
+                            signature.getVrfOutput()
+                        }));
                 }
 
-                byte[] hash = messageDigest.digest();
-
                 string digits = getEncodedChunk(hash, 0) + getEncodedChunk(hash, 5);
-                return digits.substring(0, 6);
-
+                return digits.Substring(0, 6);
             }
-            catch (NoSuchAlgorithmException e)
+            catch (Exception e)
             {
-                throw new AssertionError(e);
+                Debug.Assert(false, e.Message);
+                throw e;
             }
         }
 
         private static string getEncodedChunk(byte[] hash, int offset)
         {
             long chunk = ByteUtil.byteArray5ToLong(hash, offset) % 100000;
-            return string.format("%05d", chunk);
+            return string.Format("{0:d5}", chunk);
         }
+    }
 
-        //Extends, implements
-        private static class SignatureComparator : ByteArrayComparator, Comparator<DeviceConsistencySignature>
-
+    class SignatureComparator : ByteArrayComparator, IComparer<DeviceConsistencySignature>
+    {
+        public int Compare(DeviceConsistencySignature first, DeviceConsistencySignature second)
         {
-        public override int compare(DeviceConsistencySignature first, DeviceConsistencySignature second)
-        {
-            return compare(first.getVrfOutput(), second.getVrfOutput());
+            return compare(first.getSignature(), second.getSignature());
         }
     }
 }

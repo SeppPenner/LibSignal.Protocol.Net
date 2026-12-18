@@ -1,17 +1,17 @@
-namespace LibSignal.Protocol.Net.State
+﻿using Google.Protobuf;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace libsignal.state
 {
-    using System.Collections.Generic;
-
-
+    /// <summary>
+    /// A SessionRecord encapsulates the state of an ongoing session.</summary>
     public class SessionRecord
     {
-
-        private static readonly int ARCHIVED_STATES_MAX_LENGTH = 40;
+        private static int ARCHIVED_STATES_MAX_LENGTH = 40;
 
         private SessionState sessionState = new SessionState();
-
         private LinkedList<SessionState> previousStates = new LinkedList<SessionState>();
-
         private bool fresh = false;
 
         public SessionRecord()
@@ -25,34 +25,31 @@ namespace LibSignal.Protocol.Net.State
             this.fresh = false;
         }
 
-        // Throws IOException
         public SessionRecord(byte[] serialized)
         {
-            RecordStructure record = RecordStructure.parseFrom(serialized);
-            this.sessionState = new SessionState(record.getCurrentSession());
+            RecordStructure record = RecordStructure.Parser.ParseFrom(serialized);
+            this.sessionState = new SessionState(record.CurrentSession);
             this.fresh = false;
 
-            foreach (var previousStructure in record.getPreviousSessionsList())
+            foreach (SessionStructure previousStructure in record.PreviousSessions)
             {
-                previousStates.Add(new SessionState(previousStructure));
+                previousStates.AddLast(new SessionState(previousStructure)); // add -> AddLast (java)
             }
         }
 
-        public bool hasSessionState(int version, byte[] aliceBaseKey)
+        public bool hasSessionState(uint version, byte[] aliceBaseKey)
         {
-            if (sessionState.getSessionVersion() == version && Arrays.equals(aliceBaseKey, sessionState.getAliceBaseKey()))
+            if (sessionState.getSessionVersion() == version && Enumerable.SequenceEqual(aliceBaseKey, sessionState.getAliceBaseKey()))
             {
                 return true;
             }
-
             foreach (SessionState state in previousStates)
             {
-                if (state.getSessionVersion() == version && Arrays.equals(aliceBaseKey, state.getAliceBaseKey()))
+                if (state.getSessionVersion() == version && Enumerable.SequenceEqual(aliceBaseKey, state.getAliceBaseKey()))
                 {
                     return true;
                 }
             }
-
             return false;
         }
 
@@ -61,12 +58,14 @@ namespace LibSignal.Protocol.Net.State
             return sessionState;
         }
 
-        public List<SessionState> getPreviousSessionStates()
+        /// <returns>
+        /// return the list of all currently maintained "previous" session states.</returns>
+        public LinkedList<SessionState> getPreviousSessionStates()
         {
             return previousStates;
         }
 
-        public void removePreviousSessionStates()
+        public void RemovePreviousSessionStates()
         {
             previousStates.Clear();
         }
@@ -76,6 +75,9 @@ namespace LibSignal.Protocol.Net.State
             return fresh;
         }
 
+         /// <summary>
+         /// Move the current SessionState into the list of "previous" session states,
+         /// and replace the current SessionState with a fresh reset instance.</summary>
         public void archiveCurrentState()
         {
             promoteState(new SessionState());
@@ -83,12 +85,11 @@ namespace LibSignal.Protocol.Net.State
 
         public void promoteState(SessionState promotedState)
         {
-            this.previousStates.addFirst(sessionState);
+            this.previousStates.AddFirst(sessionState);
             this.sessionState = promotedState;
-
-            if (previousStates.size() > ARCHIVED_STATES_MAX_LENGTH)
+            if (previousStates.Count > ARCHIVED_STATES_MAX_LENGTH)
             {
-                previousStates.removeLast();
+                previousStates.RemoveLast();
             }
         }
 
@@ -97,20 +98,21 @@ namespace LibSignal.Protocol.Net.State
             this.sessionState = sessionState;
         }
 
+        /// <returns>
+        /// Returns a serialized version of the current SessionRecord.</returns>
         public byte[] serialize()
         {
-            List<SessionStructure> previousStructures = new LinkedList<>();
-
+            List<SessionStructure> previousStructures = new List<SessionStructure>();
             foreach (SessionState previousState in previousStates)
             {
                 previousStructures.Add(previousState.getStructure());
             }
-
-            RecordStructure record = RecordStructure.newBuilder().setCurrentSession(sessionState.getStructure()).addAllPreviousSessions(previousStructures).build();
-
-            return record.toByteArray();
+            RecordStructure record = new RecordStructure
+            {
+                CurrentSession = sessionState.getStructure(),
+            };
+            record.PreviousSessions.AddRange(previousStructures);
+            return record.ToByteArray();
         }
-
     }
-
 }

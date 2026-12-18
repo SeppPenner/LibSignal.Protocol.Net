@@ -1,480 +1,531 @@
-namespace LibSignal.Protocol.Net.State
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using Google.Protobuf;
+using libsignal.ecc;
+using libsignal.kdf;
+using libsignal.ratchet;
+using libsignal.util;
+using Strilanc.Value;
+using static libsignal.state.SessionStructure;
+using static libsignal.state.SessionStructure.Types;
+
+namespace libsignal.state
 {
-    using System.Collections.Generic;
-
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Kdf;
-    using LibSignal.Protocol.Net.Logging;
-    using LibSignal.Protocol.Net.Ratchet;
-    using LibSignal.Protocol.Net.Util;
-    using LibSignal.Protocol.Net.Util.Guava;
-
-
     public class SessionState
-    {
+	{
+		private static readonly int MAX_MESSAGE_KEYS = 2000;
 
-        private static readonly int MAX_MESSAGE_KEYS = 2000;
+		private SessionStructure sessionStructure;
 
-        private SessionStructure sessionStructure;
+		public SessionState()
+		{
+            this.sessionStructure = new SessionStructure { };
+		}
 
-        public SessionState()
-        {
-            this.sessionStructure = SessionStructure.newBuilder().build();
-        }
+		public SessionState(SessionStructure sessionStructure)
+		{
+			this.sessionStructure = sessionStructure;
+		}
 
-        public SessionState(SessionStructure sessionStructure)
-        {
-            this.sessionStructure = sessionStructure;
-        }
+		public SessionState(SessionState copy)
+		{
+            this.sessionStructure = new SessionStructure(copy.sessionStructure);
+		}
 
-        public SessionState(SessionState copy)
-        {
-            this.sessionStructure = copy.sessionStructure.toBuilder().build();
-        }
+		public SessionStructure getStructure()
+		{
+			return sessionStructure;
+		}
 
-        public SessionStructure getStructure()
-        {
-            return sessionStructure;
-        }
+		public byte[] getAliceBaseKey()
+		{
+			return this.sessionStructure.AliceBaseKey.ToByteArray();
+		}
 
-        public byte[] getAliceBaseKey()
-        {
-            return this.sessionStructure.getAliceBaseKey().toByteArray();
-        }
+		public void setAliceBaseKey(byte[] aliceBaseKey)
+		{
+            this.sessionStructure.AliceBaseKey = ByteString.CopyFrom(aliceBaseKey);									 
+		}
 
-        public void setAliceBaseKey(byte[] aliceBaseKey)
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().setAliceBaseKey(ByteString.copyFrom(aliceBaseKey)).build();
-        }
+		public void setSessionVersion(uint version)
+		{
+            this.sessionStructure.SessionVersion = version;
+		}
 
-        public void setSessionVersion(int version)
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().setSessionVersion(version).build();
-        }
+		public uint getSessionVersion()
+		{
+			uint sessionVersion = this.sessionStructure.SessionVersion;
 
-        public int getSessionVersion()
-        {
-            int sessionVersion = this.sessionStructure.getSessionVersion();
+			if (sessionVersion == 0) return 2;
+			else return sessionVersion;
+		}
 
-            if (sessionVersion == 0) return 2;
-            else return sessionVersion;
-        }
+		public void setRemoteIdentityKey(IdentityKey identityKey)
+		{
+            this.sessionStructure.RemoteIdentityPublic = ByteString.CopyFrom(identityKey.serialize());
+		}
 
-        public void setRemoteIdentityKey(IdentityKey identityKey)
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().setRemoteIdentityPublic(ByteString.copyFrom(identityKey.serialize())).build();
-        }
+		public void setLocalIdentityKey(IdentityKey identityKey)
+		{
+			this.sessionStructure.LocalIdentityPublic = ByteString.CopyFrom(identityKey.serialize());
+		}
 
-        public void setLocalIdentityKey(IdentityKey identityKey)
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().setLocalIdentityPublic(ByteString.copyFrom(identityKey.serialize())).build();
-        }
+		public IdentityKey getRemoteIdentityKey()
+		{
+			try
+			{
+				if (this.sessionStructure.RemoteIdentityPublicOneofCase == RemoteIdentityPublicOneofOneofCase.None)
+				{
+					return null;
+				}
 
-        public IdentityKey getRemoteIdentityKey()
-        {
-            try
+				return new IdentityKey(this.sessionStructure.RemoteIdentityPublic.ToByteArray(), 0);
+			}
+			catch (InvalidKeyException e)
+			{
+				Debug.WriteLine(e.ToString(), "SessionRecordV2");
+				return null;
+			}
+		}
+
+		public IdentityKey getLocalIdentityKey()
+		{
+			try
+			{
+				return new IdentityKey(this.sessionStructure.LocalIdentityPublic.ToByteArray(), 0);
+			}
+			catch (InvalidKeyException e)
+			{
+				throw new Exception(e.Message);
+			}
+		}
+
+		public uint getPreviousCounter()
+		{
+			return sessionStructure.PreviousCounter;
+		}
+
+		public void setPreviousCounter(uint previousCounter)
+		{
+			this.sessionStructure.PreviousCounter = previousCounter;
+		}
+
+		public RootKey getRootKey()
+		{
+			return new RootKey(HKDF.createFor(getSessionVersion()),
+							   this.sessionStructure.RootKey.ToByteArray());
+		}
+
+		public void setRootKey(RootKey rootKey)
+		{
+            this.sessionStructure.RootKey = ByteString.CopyFrom(rootKey.getKeyBytes());
+		}
+
+		public ECPublicKey getSenderRatchetKey()
+		{
+			try
+			{
+				return Curve.decodePoint(sessionStructure.SenderChain.SenderRatchetKey.ToByteArray(), 0);
+			}
+			catch (InvalidKeyException e)
+			{
+				throw new Exception(e.Message);
+			}
+		}
+
+		public ECKeyPair getSenderRatchetKeyPair()
+		{
+			ECPublicKey publicKey = getSenderRatchetKey();
+			ECPrivateKey privateKey = Curve.decodePrivatePoint(sessionStructure.SenderChain
+																			   .SenderRatchetKeyPrivate
+																			   .ToByteArray());
+
+			return new ECKeyPair(publicKey, privateKey);
+		}
+
+		public bool hasReceiverChain(ECPublicKey senderEphemeral)
+		{
+			return getReceiverChain(senderEphemeral) != null;
+		}
+
+		public bool hasSenderChain()
+		{
+			return sessionStructure.SenderChainOneofCase == SenderChainOneofOneofCase.SenderChain;
+		}
+
+		private Pair<Chain, uint> getReceiverChain(ECPublicKey senderEphemeral)
+		{
+			IList<Chain> receiverChains = sessionStructure.ReceiverChains;
+			uint index = 0;
+
+			foreach (Chain receiverChain in receiverChains)
+			{
+				try
+				{
+					ECPublicKey chainSenderRatchetKey = Curve.decodePoint(receiverChain.SenderRatchetKey.ToByteArray(), 0);
+
+					if (chainSenderRatchetKey.Equals(senderEphemeral))
+					{
+						return new Pair<Chain, uint>(receiverChain, index);
+					}
+				}
+				catch (InvalidKeyException e)
+				{
+					Debug.WriteLine(e.ToString(), "SessionRecordV2");
+				}
+
+				index++;
+			}
+
+			return null;
+		}
+
+		public ChainKey getReceiverChainKey(ECPublicKey senderEphemeral)
+		{
+			Pair<Chain, uint> receiverChainAndIndex = getReceiverChain(senderEphemeral);
+			Chain receiverChain = receiverChainAndIndex.first();
+
+			if (receiverChain == null)
+			{
+				return null;
+			}
+			else
+			{
+				return new ChainKey(HKDF.createFor(getSessionVersion()),
+									receiverChain.ChainKey.Key.ToByteArray(),
+									receiverChain.ChainKey.Index);
+			}
+		}
+
+		public void addReceiverChain(ECPublicKey senderRatchetKey, ChainKey chainKey)
+		{
+            Chain.Types.ChainKey chainKeyStructure = new Chain.Types.ChainKey
             {
-                if (!this.sessionStructure.hasRemoteIdentityPublic())
-                {
-                    return null;
-                }
+                Key = ByteString.CopyFrom(chainKey.getKey()),
+                Index = chainKey.getIndex()
+            };
 
-                return new IdentityKey(this.sessionStructure.getRemoteIdentityPublic().toByteArray(), 0);
-            }
-            catch (InvalidKeyException e)
+            Chain chain = new Chain
             {
-                Log.w("SessionRecordV2", e);
-                return null;
-            }
-        }
+                ChainKey = chainKeyStructure,
+                SenderRatchetKey = ByteString.CopyFrom(senderRatchetKey.serialize())
+            };
+            this.sessionStructure.ReceiverChains.Add(chain);
 
-        public IdentityKey getLocalIdentityKey()
-        {
-            try
+			while (this.sessionStructure.ReceiverChains.Count > 5)
+			{
+                this.sessionStructure.ReceiverChains.RemoveAt(0); //TODO why was here a TODO?
+			}
+		}
+
+		public void setSenderChain(ECKeyPair senderRatchetKeyPair, ChainKey chainKey)
+		{
+            Chain.Types.ChainKey chainKeyStructure = new Chain.Types.ChainKey
             {
-                return new IdentityKey(this.sessionStructure.getLocalIdentityPublic().toByteArray(), 0);
-            }
-            catch (InvalidKeyException e)
+                Key = ByteString.CopyFrom(chainKey.getKey()),
+                Index = chainKey.getIndex()
+            };
+
+            Chain senderChain = new Chain
             {
-                throw new AssertionError(e);
-            }
-        }
+                SenderRatchetKey = ByteString.CopyFrom(senderRatchetKeyPair.getPublicKey().serialize()),
+                SenderRatchetKeyPrivate = ByteString.CopyFrom(senderRatchetKeyPair.getPrivateKey().serialize()),
+                ChainKey = chainKeyStructure
+            };
 
-        public int getPreviousCounter()
-        {
-            return sessionStructure.getPreviousCounter();
-        }
+            this.sessionStructure.SenderChain = senderChain;
+		}
 
-        public void setPreviousCounter(int previousCounter)
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().setPreviousCounter(previousCounter).build();
-        }
+		public ChainKey getSenderChainKey()
+		{
+			Chain.Types.ChainKey chainKeyStructure = sessionStructure.SenderChain.ChainKey;
+			return new ChainKey(HKDF.createFor(getSessionVersion()),
+								chainKeyStructure.Key.ToByteArray(), chainKeyStructure.Index);
+		}
 
-        public RootKey getRootKey()
-        {
-            return new RootKey(HKDF.createFor(getSessionVersion()), this.sessionStructure.getRootKey().toByteArray());
-        }
 
-        public void setRootKey(RootKey rootKey)
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().setRootKey(ByteString.copyFrom(rootKey.getKeyBytes())).build();
-        }
-
-        public ECPublicKey getSenderRatchetKey()
-        {
-            try
+		public void setSenderChainKey(ChainKey nextChainKey)
+		{
+            Chain.Types.ChainKey chainKey = new Chain.Types.ChainKey
             {
-                return Curve.decodePoint(sessionStructure.getSenderChain().getSenderRatchetKey().toByteArray(), 0);
-            }
-            catch (InvalidKeyException e)
-            {
-                throw new AssertionError(e);
-            }
-        }
+                Key = ByteString.CopyFrom(nextChainKey.getKey()),
+                Index = nextChainKey.getIndex()
+            };
 
-        public ECKeyPair getSenderRatchetKeyPair()
-        {
-            ECPublicKey publicKey = getSenderRatchetKey();
-            ECPrivateKey privateKey = Curve.decodePrivatePoint(sessionStructure.getSenderChain().getSenderRatchetKeyPrivate().toByteArray());
+            sessionStructure.SenderChain.ChainKey = chainKey;
+		}
 
-            return new ECKeyPair(publicKey, privateKey);
-        }
+		public bool hasMessageKeys(ECPublicKey senderEphemeral, uint counter)
+		{
+			Pair<Chain, uint> chainAndIndex = getReceiverChain(senderEphemeral);
+			Chain chain = chainAndIndex.first();
 
-        public bool hasReceiverChain(ECPublicKey senderEphemeral)
-        {
-            return getReceiverChain(senderEphemeral) != null;
-        }
+			if (chain == null)
+			{
+				return false;
+			}
 
-        public bool hasSenderChain()
-        {
-            return sessionStructure.hasSenderChain();
-        }
+			IList<Chain.Types.MessageKey> messageKeyList = chain.MessageKeys;
 
-        private Pair<Chain, int> getReceiverChain(ECPublicKey senderEphemeral)
-        {
-            List<Chain> receiverChains = sessionStructure.getReceiverChainsList();
-            int index = 0;
+			foreach (Chain.Types.MessageKey messageKey in messageKeyList)
+			{
+				if (messageKey.Index == counter)
+				{
+					return true;
+				}
+			}
 
-            for (Chain receiverChain :
-            receiverChains)
-            {
-                try
-                {
-                    ECPublicKey chainSenderRatchetKey = Curve.decodePoint(receiverChain.getSenderRatchetKey().toByteArray(), 0);
+			return false;
+		}
 
-                    if (chainSenderRatchetKey.equals(senderEphemeral))
-                    {
-                        return new Pair<>(receiverChain, index);
-                    }
-                }
-                catch (InvalidKeyException e)
-                {
-                    Log.w("SessionRecordV2", e);
-                }
+		public MessageKeys removeMessageKeys(ECPublicKey senderEphemeral, uint counter)
+		{
+			Pair<Chain, uint> chainAndIndex = getReceiverChain(senderEphemeral);
+			Chain chain = chainAndIndex.first();
 
-                index++;
-            }
+			if (chain == null)
+			{
+				return null;
+			}
 
-            return null;
-        }
+			List<Chain.Types.MessageKey> messageKeyList = new List<Chain.Types.MessageKey>(chain.MessageKeys);
+			IEnumerator<Chain.Types.MessageKey> messageKeyIterator = messageKeyList.GetEnumerator();
+			MessageKeys result = null;
 
-        public ChainKey getReceiverChainKey(ECPublicKey senderEphemeral)
-        {
-            Pair<Chain, int> receiverChainAndIndex = getReceiverChain(senderEphemeral);
-            Chain receiverChain = receiverChainAndIndex.first();
+			while (messageKeyIterator.MoveNext()) //hasNext()
+			{
+				Chain.Types.MessageKey messageKey = messageKeyIterator.Current; // next()
 
-            if (receiverChain == null)
-            {
-                return null;
-            }
-            else
-            {
-                return new ChainKey(HKDF.createFor(getSessionVersion()), receiverChain.getChainKey().getKey().toByteArray(), receiverChain.getChainKey().getIndex());
-            }
-        }
+				if (messageKey.Index == counter)
+				{
+					result = new MessageKeys(messageKey.CipherKey.ToByteArray(),
+											messageKey.MacKey.ToByteArray(),
+											 messageKey.Iv.ToByteArray(),
+											 messageKey.Index);
 
-        public void addReceiverChain(ECPublicKey senderRatchetKey, ChainKey chainKey)
-        {
-            Chain.ChainKey chainKeyStructure = Chain.ChainKey.newBuilder().setKey(ByteString.copyFrom(chainKey.getKey())).setIndex(chainKey.getIndex()).build();
+					messageKeyList.Remove(messageKey); //messageKeyIterator.remove();
+					break;
+				}
+			}
 
-            Chain chain = Chain.newBuilder().setChainKey(chainKeyStructure).setSenderRatchetKey(ByteString.copyFrom(senderRatchetKey.serialize())).build();
+            chain.MessageKeys.Clear();
+            chain.MessageKeys.AddRange(messageKeyList);
 
-            this.sessionStructure = this.sessionStructure.toBuilder().addReceiverChains(chain).build();
-
-            if (this.sessionStructure.getReceiverChainsList().size() > 5)
-            {
-                this.sessionStructure = this.sessionStructure.toBuilder().removeReceiverChains(0).build();
-            }
-        }
-
-        public void setSenderChain(ECKeyPair senderRatchetKeyPair, ChainKey chainKey)
-        {
-            Chain.ChainKey chainKeyStructure = Chain.ChainKey.newBuilder().setKey(ByteString.copyFrom(chainKey.getKey())).setIndex(chainKey.getIndex()).build();
-
-            Chain senderChain = Chain.newBuilder().setSenderRatchetKey(ByteString.copyFrom(senderRatchetKeyPair.getPublicKey().serialize())).setSenderRatchetKeyPrivate(ByteString.copyFrom(senderRatchetKeyPair.getPrivateKey().serialize()))
-                .setChainKey(chainKeyStructure).build();
-
-            this.sessionStructure = this.sessionStructure.toBuilder().setSenderChain(senderChain).build();
-        }
-
-        public ChainKey getSenderChainKey()
-        {
-            Chain.ChainKey chainKeyStructure = sessionStructure.getSenderChain().getChainKey();
-            return new ChainKey(HKDF.createFor(getSessionVersion()), chainKeyStructure.getKey().toByteArray(), chainKeyStructure.getIndex());
-        }
-
-
-        public void setSenderChainKey(ChainKey nextChainKey)
-        {
-            Chain.ChainKey chainKey = Chain.ChainKey.newBuilder().setKey(ByteString.copyFrom(nextChainKey.getKey())).setIndex(nextChainKey.getIndex()).build();
-
-            Chain chain = sessionStructure.getSenderChain().toBuilder().setChainKey(chainKey).build();
-
-            this.sessionStructure = this.sessionStructure.toBuilder().setSenderChain(chain).build();
-        }
-
-        public bool hasMessageKeys(ECPublicKey senderEphemeral, int counter)
-        {
-            Pair<Chain, int> chainAndIndex = getReceiverChain(senderEphemeral);
-            Chain chain = chainAndIndex.first();
-
-            if (chain == null)
-            {
-                return false;
-            }
-
-            List<Chain.MessageKey> messageKeyList = chain.getMessageKeysList();
-
-            for (Chain.MessageKey messageKey :
-            messageKeyList)
-            {
-                if (messageKey.getIndex() == counter)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        public MessageKeys removeMessageKeys(ECPublicKey senderEphemeral, int counter)
-        {
-            Pair<Chain, int> chainAndIndex = getReceiverChain(senderEphemeral);
-            Chain chain = chainAndIndex.first();
-
-            if (chain == null)
-            {
-                return null;
-            }
-
-            List<Chain.MessageKey> messageKeyList = new LinkedList<>(chain.getMessageKeysList());
-            Iterator<Chain.MessageKey> messageKeyIterator = messageKeyList.iterator();
-            MessageKeys result = null;
-
-            while (messageKeyIterator.hasNext())
-            {
-                Chain.MessageKey messageKey = messageKeyIterator.next();
-
-                if (messageKey.getIndex() == counter)
-                {
-                    result = new MessageKeys(
-                        new SecretKeySpec(messageKey.getCipherKey().toByteArray(), "AES"),
-                        new SecretKeySpec(messageKey.getMacKey().toByteArray(), "HmacSHA256"),
-                        new IvParameterSpec(messageKey.getIv().toByteArray()),
-                        messageKey.getIndex());
-
-                    messageKeyIterator.remove();
-                    break;
-                }
-            }
-
-            Chain updatedChain = chain.toBuilder().clearMessageKeys().addAllMessageKeys(messageKeyList).build();
-
-            this.sessionStructure = this.sessionStructure.toBuilder().setReceiverChains(chainAndIndex.second(), updatedChain).build();
-
+            sessionStructure.ReceiverChains[(int)chainAndIndex.second()] = chain;
             return result;
-        }
+		}
 
-        public void setMessageKeys(ECPublicKey senderEphemeral, MessageKeys messageKeys)
-        {
-            Pair<Chain, int> chainAndIndex = getReceiverChain(senderEphemeral);
-            Chain chain = chainAndIndex.first();
-            Chain.MessageKey messageKeyStructure = Chain.MessageKey.newBuilder().setCipherKey(ByteString.copyFrom(messageKeys.getCipherKey().getEncoded())).setMacKey(ByteString.copyFrom(messageKeys.getMacKey().getEncoded()))
-                .setIndex(messageKeys.getCounter()).setIv(ByteString.copyFrom(messageKeys.getIv().getIV())).build();
-
-            Chain.Builder updatedChain = chain.toBuilder().addMessageKeys(messageKeyStructure);
-
-            if (updatedChain.getMessageKeysCount() > MAX_MESSAGE_KEYS)
+		public void setMessageKeys(ECPublicKey senderEphemeral, MessageKeys messageKeys)
+		{
+			Pair<Chain, uint> chainAndIndex = getReceiverChain(senderEphemeral);
+			Chain chain = chainAndIndex.first();
+            Chain.Types.MessageKey messageKeyStructure = new Chain.Types.MessageKey
             {
-                updatedChain.removeMessageKeys(0);
-            }
+                CipherKey = ByteString.CopyFrom(messageKeys.getCipherKey()),
+                MacKey = ByteString.CopyFrom(messageKeys.getMacKey()),
+                Index = messageKeys.getCounter(),
+                Iv = ByteString.CopyFrom(messageKeys.getIv())
+            };
 
-            this.sessionStructure = this.sessionStructure.toBuilder().setReceiverChains(chainAndIndex.second(), updatedChain.build()).build();
+            chain.MessageKeys.Add(messageKeyStructure);
+			if (chain.MessageKeys.Count > MAX_MESSAGE_KEYS)
+			{
+                chain.MessageKeys.RemoveAt(0);
+			}
+
+            sessionStructure.ReceiverChains[(int)chainAndIndex.second()] = chain;
         }
 
-        public void setReceiverChainKey(ECPublicKey senderEphemeral, ChainKey chainKey)
-        {
-            Pair<Chain, int> chainAndIndex = getReceiverChain(senderEphemeral);
-            Chain chain = chainAndIndex.first();
+		public void setReceiverChainKey(ECPublicKey senderEphemeral, ChainKey chainKey)
+		{
+			Pair<Chain, uint> chainAndIndex = getReceiverChain(senderEphemeral);
+			Chain chain = chainAndIndex.first();
 
-            Chain.ChainKey chainKeyStructure = Chain.ChainKey.newBuilder().setKey(ByteString.copyFrom(chainKey.getKey())).setIndex(chainKey.getIndex()).build();
-
-            Chain updatedChain = chain.toBuilder().setChainKey(chainKeyStructure).build();
-
-            this.sessionStructure = this.sessionStructure.toBuilder().setReceiverChains(chainAndIndex.second(), updatedChain).build();
-        }
-
-        public void setPendingKeyExchange(int sequence, ECKeyPair ourBaseKey, ECKeyPair ourRatchetKey, IdentityKeyPair ourIdentityKey)
-        {
-            PendingKeyExchange structure = PendingKeyExchange.newBuilder().setSequence(sequence).setLocalBaseKey(ByteString.copyFrom(ourBaseKey.getPublicKey().serialize()))
-                .setLocalBaseKeyPrivate(ByteString.copyFrom(ourBaseKey.getPrivateKey().serialize())).setLocalRatchetKey(ByteString.copyFrom(ourRatchetKey.getPublicKey().serialize()))
-                .setLocalRatchetKeyPrivate(ByteString.copyFrom(ourRatchetKey.getPrivateKey().serialize())).setLocalIdentityKey(ByteString.copyFrom(ourIdentityKey.getPublicKey().serialize()))
-                .setLocalIdentityKeyPrivate(ByteString.copyFrom(ourIdentityKey.getPrivateKey().serialize())).build();
-
-            this.sessionStructure = this.sessionStructure.toBuilder().setPendingKeyExchange(structure).build();
-        }
-
-        public int getPendingKeyExchangeSequence()
-        {
-            return sessionStructure.getPendingKeyExchange().getSequence();
-        }
-
-        // throws InvalidKeyException
-        public ECKeyPair getPendingKeyExchangeBaseKey()
-        {
-            ECPublicKey publicKey = Curve.decodePoint(sessionStructure.getPendingKeyExchange().getLocalBaseKey().toByteArray(), 0);
-
-            ECPrivateKey privateKey = Curve.decodePrivatePoint(sessionStructure.getPendingKeyExchange().getLocalBaseKeyPrivate().toByteArray());
-
-            return new ECKeyPair(publicKey, privateKey);
-        }
-
-        // throws InvalidKeyException
-        public ECKeyPair getPendingKeyExchangeRatchetKey()
-        {
-            ECPublicKey publicKey = Curve.decodePoint(sessionStructure.getPendingKeyExchange().getLocalRatchetKey().toByteArray(), 0);
-
-            ECPrivateKey privateKey = Curve.decodePrivatePoint(sessionStructure.getPendingKeyExchange().getLocalRatchetKeyPrivate().toByteArray());
-
-            return new ECKeyPair(publicKey, privateKey);
-        }
-
-        // throws InvalidKeyException
-        public IdentityKeyPair getPendingKeyExchangeIdentityKey()
-        {
-            IdentityKey publicKey = new IdentityKey(sessionStructure.getPendingKeyExchange().getLocalIdentityKey().toByteArray(), 0);
-
-            ECPrivateKey privateKey = Curve.decodePrivatePoint(sessionStructure.getPendingKeyExchange().getLocalIdentityKeyPrivate().toByteArray());
-
-            return new IdentityKeyPair(publicKey, privateKey);
-        }
-
-        public bool hasPendingKeyExchange()
-        {
-            return sessionStructure.hasPendingKeyExchange();
-        }
-
-        public void setUnacknowledgedPreKeyMessage(Optional<int> preKeyId, int signedPreKeyId, ECPublicKey baseKey)
-        {
-            PendingPreKey.Builder pending = PendingPreKey.newBuilder().setSignedPreKeyId(signedPreKeyId).setBaseKey(ByteString.copyFrom(baseKey.serialize()));
-
-            if (preKeyId.isPresent())
+            Chain.Types.ChainKey chainKeyStructure = new Chain.Types.ChainKey
             {
-                pending.setPreKeyId(preKeyId.get());
-            }
+                Key = ByteString.CopyFrom(chainKey.getKey()),
+                Index = chainKey.getIndex()
+            };
 
-            this.sessionStructure = this.sessionStructure.toBuilder().setPendingPreKey(pending.build()).build();
+            chain.ChainKey = chainKeyStructure;
+
+            sessionStructure.ReceiverChains[(int) chainAndIndex.second()] = chain;
         }
 
-        public bool hasUnacknowledgedPreKeyMessage()
-        {
-            return this.sessionStructure.hasPendingPreKey();
-        }
-
-        public UnacknowledgedPreKeyMessageItems getUnacknowledgedPreKeyMessageItems()
-        {
-            try
+		public void setPendingKeyExchange(uint sequence,
+										  ECKeyPair ourBaseKey,
+										  ECKeyPair ourRatchetKey,
+										  IdentityKeyPair ourIdentityKey)
+		{
+            PendingKeyExchange structure = new PendingKeyExchange
             {
-                Optional<int> preKeyId;
+                LocalBaseKey = ByteString.CopyFrom(ourBaseKey.getPublicKey().serialize()),
+                LocalBaseKeyPrivate = ByteString.CopyFrom(ourBaseKey.getPrivateKey().serialize()),
+                LocalRatchetKey = ByteString.CopyFrom(ourRatchetKey.getPublicKey().serialize()),
+                LocalRatchetKeyPrivate = ByteString.CopyFrom(ourRatchetKey.getPrivateKey().serialize()),
+                LocalIdentityKey = ByteString.CopyFrom(ourIdentityKey.getPublicKey().serialize()),
+                LocalIdentityKeyPrivate = ByteString.CopyFrom(ourIdentityKey.getPrivateKey().serialize())
+            };
 
-                if (sessionStructure.getPendingPreKey().hasPreKeyId())
-                {
-                    preKeyId = Optional.of(sessionStructure.getPendingPreKey().getPreKeyId());
-                }
-                else
-                {
-                    preKeyId = Optional.absent();
-                }
+            this.sessionStructure.PendingKeyExchange = structure;
+		}
 
-                return new UnacknowledgedPreKeyMessageItems(preKeyId, sessionStructure.getPendingPreKey().getSignedPreKeyId(), Curve.decodePoint(sessionStructure.getPendingPreKey().getBaseKey().toByteArray(), 0));
-            }
-            catch (InvalidKeyException e)
+		public uint getPendingKeyExchangeSequence()
+		{
+			return sessionStructure.PendingKeyExchange.Sequence;
+		}
+
+		public ECKeyPair getPendingKeyExchangeBaseKey()
+		{
+			ECPublicKey publicKey = Curve.decodePoint(sessionStructure.PendingKeyExchange
+																.LocalBaseKey.ToByteArray(), 0);
+
+			ECPrivateKey privateKey = Curve.decodePrivatePoint(sessionStructure.PendingKeyExchange
+																	   .LocalBaseKeyPrivate
+																	   .ToByteArray());
+
+			return new ECKeyPair(publicKey, privateKey);
+		}
+
+		public ECKeyPair getPendingKeyExchangeRatchetKey()
+		{
+			ECPublicKey publicKey = Curve.decodePoint(sessionStructure.PendingKeyExchange
+																.LocalRatchetKey.ToByteArray(), 0);
+
+			ECPrivateKey privateKey = Curve.decodePrivatePoint(sessionStructure.PendingKeyExchange
+																	   .LocalRatchetKeyPrivate
+																	   .ToByteArray());
+
+			return new ECKeyPair(publicKey, privateKey);
+		}
+
+		public IdentityKeyPair getPendingKeyExchangeIdentityKey()
+		{
+			IdentityKey publicKey = new IdentityKey(sessionStructure.PendingKeyExchange
+															.LocalIdentityKey.ToByteArray(), 0);
+
+			ECPrivateKey privateKey = Curve.decodePrivatePoint(sessionStructure.PendingKeyExchange
+																	   .LocalIdentityKeyPrivate
+																	   .ToByteArray());
+
+			return new IdentityKeyPair(publicKey, privateKey);
+		}
+
+		public bool hasPendingKeyExchange()
+		{
+			return sessionStructure.PendingKeyExchangeOneofCase == PendingKeyExchangeOneofOneofCase.PendingKeyExchange;
+		}
+
+		public void setUnacknowledgedPreKeyMessage(May<uint> preKeyId, uint signedPreKeyId, ECPublicKey baseKey)
+		{
+            PendingPreKey pending = new PendingPreKey
             {
-                throw new AssertionError(e);
-            }
-        }
+                SignedPreKeyId = (int) signedPreKeyId,
+                BaseKey = ByteString.CopyFrom(baseKey.serialize())
+            };
 
-        public void clearUnacknowledgedPreKeyMessage()
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().clearPendingPreKey().build();
-        }
+			if (preKeyId.HasValue)
+			{
+                pending.PreKeyId = preKeyId.ForceGetValue();
+			}
 
-        public void setRemoteRegistrationId(int registrationId)
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().setRemoteRegistrationId(registrationId).build();
-        }
+            this.sessionStructure.PendingPreKey = pending;
+		}
 
-        public int getRemoteRegistrationId()
-        {
-            return this.sessionStructure.getRemoteRegistrationId();
-        }
+		public bool hasUnacknowledgedPreKeyMessage()
+		{
+			return this.sessionStructure.PendingPreKeyOneofCase == PendingPreKeyOneofOneofCase.PendingPreKey;
+		}
 
-        public void setLocalRegistrationId(int registrationId)
-        {
-            this.sessionStructure = this.sessionStructure.toBuilder().setLocalRegistrationId(registrationId).build();
-        }
+		public UnacknowledgedPreKeyMessageItems getUnacknowledgedPreKeyMessageItems()
+		{
+			try
+			{
+				May<uint> preKeyId;
 
-        public int getLocalRegistrationId()
-        {
-            return this.sessionStructure.getLocalRegistrationId();
-        }
+				if (sessionStructure.PendingPreKey.PreKeyIdOneofCase != PendingPreKey.PreKeyIdOneofOneofCase.None)
+				{
+					preKeyId = new May<uint>(sessionStructure.PendingPreKey.PreKeyId);
+				}
+				else
+				{
+					preKeyId = May<uint>.NoValue;
+				}
 
-        public byte[] serialize()
-        {
-            return sessionStructure.toByteArray();
-        }
+				return
+					new UnacknowledgedPreKeyMessageItems(preKeyId,
+														 (uint)sessionStructure.PendingPreKey.SignedPreKeyId,
+														 Curve.decodePoint(sessionStructure.PendingPreKey
+																						   .BaseKey
+																						   .ToByteArray(), 0));
+			}
+			catch (InvalidKeyException e)
+			{
+				throw new Exception(e.Message);
+			}
+		}
+
+		public void clearUnacknowledgedPreKeyMessage()
+		{
+            this.sessionStructure.PendingPreKey = null;
+		}
+
+		public void setRemoteRegistrationId(uint registrationId)
+		{
+            this.sessionStructure.RemoteRegistrationId = registrationId;
+		}
+
+		public uint getRemoteRegistrationId()
+		{
+			return this.sessionStructure.RemoteRegistrationId;
+		}
+
+		public void setLocalRegistrationId(uint registrationId)
+		{
+            this.sessionStructure.LocalRegistrationId = registrationId;
+		}
+
+		public uint GetLocalRegistrationId()
+		{
+			return this.sessionStructure.LocalRegistrationId;
+		}
+
+		public byte[] serialize()
+		{
+			return sessionStructure.ToByteArray();
+		}
+
+		public class UnacknowledgedPreKeyMessageItems
+		{
+			private readonly May<uint> preKeyId;
+			private readonly uint signedPreKeyId;
+			private readonly ECPublicKey baseKey;
+
+			public UnacknowledgedPreKeyMessageItems(May<uint> preKeyId,
+													uint signedPreKeyId,
+													ECPublicKey baseKey)
+			{
+				this.preKeyId = preKeyId;
+				this.signedPreKeyId = signedPreKeyId;
+				this.baseKey = baseKey;
+			}
 
 
-        public static class UnacknowledgedPreKeyMessageItems
-        {
-            private readonly Optional<int> preKeyId;
+			public May<uint> getPreKeyId()
+			{
+				return preKeyId;
+			}
 
-            private readonly int signedPreKeyId;
+			public uint getSignedPreKeyId()
+			{
+				return signedPreKeyId;
+			}
 
-            private readonly ECPublicKey baseKey;
-
-            public UnacknowledgedPreKeyMessageItems(Optional<int> preKeyId, int signedPreKeyId, ECPublicKey baseKey)
-            {
-                this.preKeyId = preKeyId;
-                this.signedPreKeyId = signedPreKeyId;
-                this.baseKey = baseKey;
-            }
-
-
-            public Optional<int> getPreKeyId()
-            {
-                return preKeyId;
-            }
-
-            public int getSignedPreKeyId()
-            {
-                return signedPreKeyId;
-            }
-
-            public ECPublicKey getBaseKey()
-            {
-                return baseKey;
-            }
-        }
-    }
+			public ECPublicKey getBaseKey()
+			{
+				return baseKey;
+			}
+		}
+	}
 }

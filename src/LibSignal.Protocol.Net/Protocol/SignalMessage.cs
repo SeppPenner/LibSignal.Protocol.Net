@@ -1,27 +1,40 @@
-namespace LibSignal.Protocol.Net.Protocol
+/** 
+* Copyright (C) 2016 smndtrl, langboost
+* 
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+* 
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+using System;
+using System.IO;
+using System.Linq;
+using Google.Protobuf;
+using libsignal.ecc;
+using libsignal.util;
+
+namespace libsignal.protocol
 {
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Util;
-
-
-    public class SignalMessage : CiphertextMessage
+    public partial class SignalMessage : CiphertextMessage
     {
-
         private static readonly int MAC_LENGTH = 8;
 
-        private readonly int messageVersion;
-
+        private readonly uint messageVersion;
         private readonly ECPublicKey senderRatchetKey;
-
-        private readonly int counter;
-
-        private readonly int previousCounter;
-
+        private readonly uint counter;
+        private readonly uint previousCounter;
         private readonly byte[] ciphertext;
-
         private readonly byte[] serialized;
 
-        // throws InvalidMessageException, LegacyMessageException
         public SignalMessage(byte[] serialized)
         {
             try
@@ -41,35 +54,45 @@ namespace LibSignal.Protocol.Net.Protocol
                     throw new InvalidMessageException("Unknown version: " + ByteUtil.highBitsToInt(version));
                 }
 
-                SignalProtos.SignalMessage whisperMessage = SignalProtos.SignalMessage.parseFrom(message);
+                SignalMessage signalMessage = SignalMessage.Parser.ParseFrom(message);
 
-                if (!whisperMessage.hasCiphertext() || !whisperMessage.hasCounter() || !whisperMessage.hasRatchetKey())
+                if (signalMessage.CiphertextOneofCase == CiphertextOneofOneofCase.None ||
+                    signalMessage.CounterOneofCase == CounterOneofOneofCase.None ||
+                    signalMessage.RatchedKeyOneofCase == RatchedKeyOneofOneofCase.None)
                 {
                     throw new InvalidMessageException("Incomplete message.");
                 }
 
                 this.serialized = serialized;
-                this.senderRatchetKey = Curve.decodePoint(whisperMessage.getRatchetKey().toByteArray(), 0);
-                this.messageVersion = ByteUtil.highBitsToInt(version);
-                this.counter = whisperMessage.getCounter();
-                this.previousCounter = whisperMessage.getPreviousCounter();
-                this.ciphertext = whisperMessage.getCiphertext().toByteArray();
+                this.senderRatchetKey = Curve.decodePoint(signalMessage.RatchetKey.ToByteArray(), 0);
+                this.messageVersion = (uint)ByteUtil.highBitsToInt(version);
+                this.counter = signalMessage.Counter;
+                this.previousCounter = signalMessage.PreviousCounter;
+                this.ciphertext = signalMessage.Ciphertext.ToByteArray();
             }
-            catch (InvalidProtocolBufferException |
-
-            InvalidKeyException | ParseException e) {
+            catch (/*InvalidProtocolBufferException | InvalidKeyException | Parse*/Exception e)
+            {
                 throw new InvalidMessageException(e);
             }
         }
 
-        public SignalMessage(int messageVersion, SecretKeySpec macKey, ECPublicKey senderRatchetKey, int counter, int previousCounter, byte[] ciphertext, IdentityKey senderIdentityKey, IdentityKey receiverIdentityKey)
+        public SignalMessage(uint messageVersion, byte[] macKey, ECPublicKey senderRatchetKey,
+                              uint counter, uint previousCounter, byte[] ciphertext,
+                              IdentityKey senderIdentityKey,
+                              IdentityKey receiverIdentityKey)
         {
-            byte[] version =
+            byte[] version = { ByteUtil.intsToByteHighAndLow((int)messageVersion, (int)CURRENT_VERSION) };
+            byte[] message = new SignalMessage
             {
-                ByteUtil.intsToByteHighAndLow(messageVersion, CURRENT_VERSION)
-            };
-            byte[] message = SignalProtos.SignalMessage.newBuilder().setRatchetKey(ByteString.copyFrom(senderRatchetKey.serialize())).setCounter(counter).setPreviousCounter(previousCounter).setCiphertext(ByteString.copyFrom(ciphertext)).build()
-                .toByteArray();
+                ratchedKeyOneofCase_ = RatchedKeyOneofOneofCase.RatchetKey,
+                RatchetKey = ByteString.CopyFrom(senderRatchetKey.serialize()), //TODO serialize ok?
+                counterOneofCase_ = CounterOneofOneofCase.Counter,
+                Counter = counter,
+                previousCounterOneofCase_ = PreviousCounterOneofOneofCase.PreviousCounter,
+                PreviousCounter = previousCounter,
+                ciphertextOneofCase_ = CiphertextOneofOneofCase.Ciphertext,
+                Ciphertext = ByteString.CopyFrom(ciphertext),
+            }.ToByteArray();
 
             byte[] mac = getMac(senderIdentityKey, receiverIdentityKey, macKey, ByteUtil.combine(version, message));
 
@@ -86,12 +109,12 @@ namespace LibSignal.Protocol.Net.Protocol
             return senderRatchetKey;
         }
 
-        public int getMessageVersion()
+        public uint getMessageVersion()
         {
             return messageVersion;
         }
 
-        public int getCounter()
+        public uint getCounter()
         {
             return counter;
         }
@@ -101,37 +124,38 @@ namespace LibSignal.Protocol.Net.Protocol
             return ciphertext;
         }
 
-        // throws InvalidMessageException
-        public void verifyMac(IdentityKey senderIdentityKey, IdentityKey receiverIdentityKey, SecretKeySpec macKey)
-
+        public void verifyMac(IdentityKey senderIdentityKey,
+                        IdentityKey receiverIdentityKey, byte[] macKey)
         {
             byte[][] parts = ByteUtil.split(serialized, serialized.Length - MAC_LENGTH, MAC_LENGTH);
             byte[] ourMac = getMac(senderIdentityKey, receiverIdentityKey, macKey, parts[0]);
             byte[] theirMac = parts[1];
 
-            if (!MessageDigest.isEqual(ourMac, theirMac))
+            if (!Enumerable.SequenceEqual(ourMac, theirMac))
             {
                 throw new InvalidMessageException("Bad Mac!");
             }
         }
 
-        private byte[] getMac(IdentityKey senderIdentityKey, IdentityKey receiverIdentityKey, SecretKeySpec macKey, byte[] serialized)
+        private byte[] getMac(IdentityKey senderIdentityKey,
+                        IdentityKey receiverIdentityKey,
+                        byte[] macKey, byte[] serialized)
         {
             try
             {
-                Mac mac = Mac.getInstance("HmacSHA256");
-                mac.init(macKey);
+                MemoryStream stream = new MemoryStream();
+                byte[] sik = senderIdentityKey.getPublicKey().serialize();
+                stream.Write(sik, 0, sik.Length);
+                byte[] rik = receiverIdentityKey.getPublicKey().serialize();
+                stream.Write(rik, 0, rik.Length);
 
-                mac.update(senderIdentityKey.getPublicKey().serialize());
-                mac.update(receiverIdentityKey.getPublicKey().serialize());
-
-                byte[] fullMac = mac.doFinal(serialized);
+                stream.Write(serialized, 0, serialized.Length);
+                byte[] fullMac = Sign.sha256sum(macKey, stream.ToArray());
                 return ByteUtil.trim(fullMac, MAC_LENGTH);
             }
-            catch (NoSuchAlgorithmException |
-
-            java.security.InvalidKeyException e) {
-                throw new AssertionError(e);
+            catch (/*NoSuchAlgorithmException | java.security.InvalidKey*/Exception e)
+            {
+                throw new Exception(e.Message);
             }
         }
 
@@ -140,16 +164,15 @@ namespace LibSignal.Protocol.Net.Protocol
             return serialized;
         }
 
-        public override int getType()
+        public override uint getType()
         {
             return CiphertextMessage.WHISPER_TYPE;
         }
 
         public static bool isLegacy(byte[] message)
         {
-            return message != null && message.Length >= 1 && ByteUtil.highBitsToInt(message[0]) != CiphertextMessage.CURRENT_VERSION;
+            return message != null && message.Length >= 1 &&
+                ByteUtil.highBitsToInt(message[0]) != CURRENT_VERSION;
         }
-
     }
-
 }

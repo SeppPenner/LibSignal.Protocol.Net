@@ -1,487 +1,490 @@
-package org.whispersystems.libsignal;
+﻿/** 
+ * Copyright (C) 2016 langboost
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 
-import junit.framework.TestCase;
+using libsignal;
+using libsignal.ecc;
+using libsignal.protocol;
+using libsignal.state;
+using libsignal.util;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
+using System.Text;
 
-import org.whispersystems.libsignal.ecc.Curve;
-import org.whispersystems.libsignal.ecc.ECKeyPair;
-import org.whispersystems.libsignal.protocol.CiphertextMessage;
-import org.whispersystems.libsignal.protocol.PreKeySignalMessage;
-import org.whispersystems.libsignal.protocol.SignalMessage;
-import org.whispersystems.libsignal.state.SignalProtocolStore;
-import org.whispersystems.libsignal.state.PreKeyBundle;
-import org.whispersystems.libsignal.state.PreKeyRecord;
-import org.whispersystems.libsignal.state.SignedPreKeyRecord;
-import org.whispersystems.libsignal.util.Medium;
+namespace libsignal_test
+{
+    [TestClass]
+    public class SimultaneousInitiateTests
+    {
+        private static readonly SignalProtocolAddress BOB_ADDRESS = new SignalProtocolAddress("+14151231234", 1);
+        private static readonly SignalProtocolAddress ALICE_ADDRESS = new SignalProtocolAddress("+14159998888", 1);
 
-import java.util.Arrays;
-import java.util.Random;
+        private static readonly ECKeyPair aliceSignedPreKey = Curve.generateKeyPair();
+        private static readonly ECKeyPair bobSignedPreKey = Curve.generateKeyPair();
 
-public class SimultaneousInitiateTests extends TestCase {
+        private static readonly uint aliceSignedPreKeyId = (uint)new Random().Next((int)Medium.MAX_VALUE);
+        private static readonly uint bobSignedPreKeyId = (uint)new Random().Next((int)Medium.MAX_VALUE);
 
-  private static final SignalProtocolAddress BOB_ADDRESS   = new SignalProtocolAddress("+14151231234", 1);
-  private static final SignalProtocolAddress ALICE_ADDRESS = new SignalProtocolAddress("+14159998888", 1);
+        [TestMethod, TestCategory("libsignal")]
+        public void testBasicSimultaneousInitiate()
+        {
+            SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
+            SignalProtocolStore bobStore = new TestInMemorySignalProtocolStore();
 
-  private static final ECKeyPair aliceSignedPreKey = Curve.generateKeyPair();
-  private static final ECKeyPair bobSignedPreKey   = Curve.generateKeyPair();
+            PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
+            PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
 
-  private static final int aliceSignedPreKeyId = new Random().nextInt(Medium.MAX_VALUE);
-  private static final int bobSignedPreKeyId   = new Random().nextInt(Medium.MAX_VALUE);
+            SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
+            SessionBuilder bobSessionBuilder = new SessionBuilder(bobStore, ALICE_ADDRESS);
 
-  public void testBasicSimultaneousInitiate()
-      throws InvalidKeyException, UntrustedIdentityException, InvalidVersionException,
-      InvalidMessageException, DuplicateMessageException, LegacyMessageException,
-      InvalidKeyIdException, NoSessionException
-  {
-    SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
-    SignalProtocolStore bobStore   = new TestInMemorySignalProtocolStore();
+            SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
+            SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
 
-    PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
-    PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
+            aliceSessionBuilder.process(bobPreKeyBundle);
+            bobSessionBuilder.process(alicePreKeyBundle);
 
-    SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
-    SessionBuilder bobSessionBuilder   = new SessionBuilder(bobStore, ALICE_ADDRESS);
+            CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+            CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-    SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
-    SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
+            Assert.AreEqual(CiphertextMessage.PREKEY_TYPE, messageForBob.getType());
+            Assert.AreEqual(CiphertextMessage.PREKEY_TYPE, messageForAlice.getType());
 
-    aliceSessionBuilder.process(bobPreKeyBundle);
-    bobSessionBuilder.process(alicePreKeyBundle);
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    CiphertextMessage messageForBob   = aliceSessionCipher.encrypt("hey there".getBytes());
-    CiphertextMessage messageForAlice = bobSessionCipher.encrypt("sample message".getBytes());
+            byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
+            byte[] bobPlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
 
-    assertTrue(messageForBob.getType() == CiphertextMessage.PREKEY_TYPE);
-    assertTrue(messageForAlice.getType() == CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual("sample message", Encoding.UTF8.GetString(alicePlaintext));
+            Assert.AreEqual("hey there", Encoding.UTF8.GetString(bobPlaintext));
 
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
+            Assert.AreEqual((uint)3, aliceStore.LoadSession(BOB_ADDRESS).getSessionState().getSessionVersion());
+            Assert.AreEqual((uint)3, bobStore.LoadSession(ALICE_ADDRESS).getSessionState().getSessionVersion());
 
-    byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
-    byte[] bobPlaintext   = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    assertTrue(new String(alicePlaintext).equals("sample message"));
-    assertTrue(new String(bobPlaintext).equals("hey there"));
+            CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-    assertTrue(aliceStore.loadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
-    assertTrue(bobStore.loadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
+            Assert.AreEqual(CiphertextMessage.WHISPER_TYPE, aliceResponse.getType());
 
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
+            byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
 
-    CiphertextMessage aliceResponse = aliceSessionCipher.encrypt("second message".getBytes());
+            Assert.AreEqual("second message", Encoding.UTF8.GetString(responsePlaintext));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
 
-    assertTrue(aliceResponse.getType() == CiphertextMessage.WHISPER_TYPE);
+            CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
 
-    byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
+            Assert.AreEqual(CiphertextMessage.WHISPER_TYPE, finalMessage.getType());
 
-    assertTrue(new String(responsePlaintext).equals("second message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
+            byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
 
-    CiphertextMessage finalMessage = bobSessionCipher.encrypt("third message".getBytes());
+            Assert.AreEqual("third message", Encoding.UTF8.GetString(finalPlaintext));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+        }
+        [TestMethod]
+        public void testLostSimultaneousInitiate()
+        {
+            SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
+            SignalProtocolStore bobStore = new TestInMemorySignalProtocolStore();
 
-    assertTrue(finalMessage.getType() == CiphertextMessage.WHISPER_TYPE);
+            PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
+            PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
 
-    byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
+            SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
+            SessionBuilder bobSessionBuilder = new SessionBuilder(bobStore, ALICE_ADDRESS);
 
-    assertTrue(new String(finalPlaintext).equals("third message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-  }
+            SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
+            SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
 
-  public void testLostSimultaneousInitiate() throws InvalidKeyException, UntrustedIdentityException, InvalidVersionException, InvalidMessageException, DuplicateMessageException, LegacyMessageException, InvalidKeyIdException, NoSessionException {
-    SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
-    SignalProtocolStore bobStore   = new TestInMemorySignalProtocolStore();
+            aliceSessionBuilder.process(bobPreKeyBundle);
+            bobSessionBuilder.process(alicePreKeyBundle);
 
-    PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
-    PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
+            CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+            CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-    SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
-    SessionBuilder bobSessionBuilder   = new SessionBuilder(bobStore, ALICE_ADDRESS);
+            Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
 
-    SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
-    SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    aliceSessionBuilder.process(bobPreKeyBundle);
-    bobSessionBuilder.process(alicePreKeyBundle);
+            byte[] bobPlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
 
-    CiphertextMessage messageForBob   = aliceSessionCipher.encrypt("hey there".getBytes());
-    CiphertextMessage messageForAlice = bobSessionCipher.encrypt("sample message".getBytes());
+            Assert.IsTrue(Encoding.UTF8.GetString(bobPlaintext).Equals("hey there"));
+            Assert.IsTrue(bobStore.LoadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
 
-    assertTrue(messageForBob.getType() == CiphertextMessage.PREKEY_TYPE);
-    assertTrue(messageForAlice.getType() == CiphertextMessage.PREKEY_TYPE);
+            CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
+            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.PREKEY_TYPE);
 
-    byte[] bobPlaintext   = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
+            byte[] responsePlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(aliceResponse.serialize()));
 
-    assertTrue(new String(bobPlaintext).equals("hey there"));
-    assertTrue(bobStore.loadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
+            Assert.IsTrue(Encoding.UTF8.GetString(responsePlaintext).Equals("second message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
 
-    CiphertextMessage aliceResponse = aliceSessionCipher.encrypt("second message".getBytes());
+            CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
 
-    assertTrue(aliceResponse.getType() == CiphertextMessage.PREKEY_TYPE);
+            Assert.IsTrue(finalMessage.getType() == CiphertextMessage.WHISPER_TYPE);
 
-    byte[] responsePlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(aliceResponse.serialize()));
+            byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
 
-    assertTrue(new String(responsePlaintext).equals("second message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
+            Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+        }
+        [TestMethod]
+        public void testSimultaneousInitiateLostMessage()
+        {
+            SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
+            SignalProtocolStore bobStore = new TestInMemorySignalProtocolStore();
 
-    CiphertextMessage finalMessage = bobSessionCipher.encrypt("third message".getBytes());
+            PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
+            PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
 
-    assertTrue(finalMessage.getType() == CiphertextMessage.WHISPER_TYPE);
+            SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
+            SessionBuilder bobSessionBuilder = new SessionBuilder(bobStore, ALICE_ADDRESS);
 
-    byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
+            SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
+            SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
 
-    assertTrue(new String(finalPlaintext).equals("third message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-  }
+            aliceSessionBuilder.process(bobPreKeyBundle);
+            bobSessionBuilder.process(alicePreKeyBundle);
 
-  public void testSimultaneousInitiateLostMessage()
-      throws InvalidKeyException, UntrustedIdentityException, InvalidVersionException,
-      InvalidMessageException, DuplicateMessageException, LegacyMessageException,
-      InvalidKeyIdException, NoSessionException
-  {
-    SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
-    SignalProtocolStore bobStore   = new TestInMemorySignalProtocolStore();
+            CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+            CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-    PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
-    PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
+            Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
 
-    SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
-    SessionBuilder bobSessionBuilder   = new SessionBuilder(bobStore, ALICE_ADDRESS);
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
-    SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
+            byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
+            byte[] bobPlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
 
-    aliceSessionBuilder.process(bobPreKeyBundle);
-    bobSessionBuilder.process(alicePreKeyBundle);
+            Assert.IsTrue(Encoding.UTF8.GetString(alicePlaintext).Equals("sample message"));
+            Assert.IsTrue(Encoding.UTF8.GetString(bobPlaintext).Equals("hey there"));
 
-    CiphertextMessage messageForBob   = aliceSessionCipher.encrypt("hey there".getBytes());
-    CiphertextMessage messageForAlice = bobSessionCipher.encrypt("sample message".getBytes());
+            Assert.IsTrue(aliceStore.LoadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
+            Assert.IsTrue(bobStore.LoadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
 
-    assertTrue(messageForBob.getType() == CiphertextMessage.PREKEY_TYPE);
-    assertTrue(messageForAlice.getType() == CiphertextMessage.PREKEY_TYPE);
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
+            CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-    byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
-    byte[] bobPlaintext   = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
+            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.WHISPER_TYPE);
 
-    assertTrue(new String(alicePlaintext).equals("sample message"));
-    assertTrue(new String(bobPlaintext).equals("hey there"));
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    assertTrue(aliceStore.loadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
-    assertTrue(bobStore.loadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
+            CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
 
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
+            Assert.AreEqual<uint>(finalMessage.getType(), CiphertextMessage.WHISPER_TYPE);
 
-    CiphertextMessage aliceResponse = aliceSessionCipher.encrypt("second message".getBytes());
+            byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
 
-    assertTrue(aliceResponse.getType() == CiphertextMessage.WHISPER_TYPE);
+            Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+        }
+        [TestMethod]
+        public void testSimultaneousInitiateRepeatedMessages()
+        {
+            SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
+            SignalProtocolStore bobStore = new TestInMemorySignalProtocolStore();
 
-//    byte[] responsePlaintext = bobSessionCipher.decrypt(new WhisperMessage(aliceResponse.serialize()));
-//
-//    assertTrue(new String(responsePlaintext).equals("second message"));
-//    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
+            PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
+            PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
 
-    CiphertextMessage finalMessage = bobSessionCipher.encrypt("third message".getBytes());
+            SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
+            SessionBuilder bobSessionBuilder = new SessionBuilder(bobStore, ALICE_ADDRESS);
 
-    assertTrue(finalMessage.getType() == CiphertextMessage.WHISPER_TYPE);
+            SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
+            SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
 
-    byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
+            aliceSessionBuilder.process(bobPreKeyBundle);
+            bobSessionBuilder.process(alicePreKeyBundle);
 
-    assertTrue(new String(finalPlaintext).equals("third message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-  }
+            CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+            CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-  public void testSimultaneousInitiateRepeatedMessages()
-      throws InvalidKeyException, UntrustedIdentityException, InvalidVersionException,
-      InvalidMessageException, DuplicateMessageException, LegacyMessageException,
-      InvalidKeyIdException, NoSessionException
-  {
-    SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
-    SignalProtocolStore bobStore   = new TestInMemorySignalProtocolStore();
+            Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
 
-    PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
-    PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
-    SessionBuilder bobSessionBuilder   = new SessionBuilder(bobStore, ALICE_ADDRESS);
+            byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
+            byte[] bobPlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
 
-    SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
-    SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
+            Assert.IsTrue(Encoding.UTF8.GetString(alicePlaintext).Equals("sample message"));
+            Assert.IsTrue(Encoding.UTF8.GetString(bobPlaintext).Equals("hey there"));
 
-    aliceSessionBuilder.process(bobPreKeyBundle);
-    bobSessionBuilder.process(alicePreKeyBundle);
+            Assert.IsTrue(aliceStore.LoadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
+            Assert.IsTrue(bobStore.LoadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
 
-    CiphertextMessage messageForBob   = aliceSessionCipher.encrypt("hey there".getBytes());
-    CiphertextMessage messageForAlice = bobSessionCipher.encrypt("sample message".getBytes());
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    assertTrue(messageForBob.getType() == CiphertextMessage.PREKEY_TYPE);
-    assertTrue(messageForAlice.getType() == CiphertextMessage.PREKEY_TYPE);
+            for (int i = 0; i < 50; i++)
+            {
+                CiphertextMessage messageForBobRepeat = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+                CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
+                Assert.AreEqual<uint>(messageForBobRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
+                Assert.AreEqual<uint>(messageForAliceRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
 
-    byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
-    byte[] bobPlaintext   = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
-    assertTrue(new String(alicePlaintext).equals("sample message"));
-    assertTrue(new String(bobPlaintext).equals("hey there"));
+                byte[] alicePlaintextRepeat = aliceSessionCipher.decrypt(new SignalMessage(messageForAliceRepeat.serialize()));
+                byte[] bobPlaintextRepeat = bobSessionCipher.decrypt(new SignalMessage(messageForBobRepeat.serialize()));
 
-    assertTrue(aliceStore.loadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
-    assertTrue(bobStore.loadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
+                Assert.IsTrue(Encoding.UTF8.GetString(alicePlaintextRepeat).Equals("sample message"));
+                Assert.IsTrue(Encoding.UTF8.GetString(bobPlaintextRepeat).Equals("hey there"));
 
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+            }
 
-    for (int i=0;i<50;i++) {
-      CiphertextMessage messageForBobRepeat   = aliceSessionCipher.encrypt("hey there".getBytes());
-      CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt("sample message".getBytes());
+            CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-      assertTrue(messageForBobRepeat.getType() == CiphertextMessage.WHISPER_TYPE);
-      assertTrue(messageForAliceRepeat.getType() == CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.WHISPER_TYPE);
 
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
+            byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
 
-      byte[] alicePlaintextRepeat = aliceSessionCipher.decrypt(new SignalMessage(messageForAliceRepeat.serialize()));
-      byte[] bobPlaintextRepeat   = bobSessionCipher.decrypt(new SignalMessage(messageForBobRepeat.serialize()));
+            Assert.IsTrue(Encoding.UTF8.GetString(responsePlaintext).Equals("second message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
 
-      assertTrue(new String(alicePlaintextRepeat).equals("sample message"));
-      assertTrue(new String(bobPlaintextRepeat).equals("hey there"));
+            CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
 
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
+            Assert.AreEqual<uint>(finalMessage.getType(), CiphertextMessage.WHISPER_TYPE);
+
+            byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
+
+            Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+        }
+        [TestMethod]
+        public void testRepeatedSimultaneousInitiateRepeatedMessages()
+        {
+            SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
+            SignalProtocolStore bobStore = new TestInMemorySignalProtocolStore();
+
+
+            SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
+            SessionBuilder bobSessionBuilder = new SessionBuilder(bobStore, ALICE_ADDRESS);
+
+            SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
+            SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
+
+            for (int i = 0; i < 15; i++)
+            {
+                PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
+                PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
+
+                aliceSessionBuilder.process(bobPreKeyBundle);
+                bobSessionBuilder.process(alicePreKeyBundle);
+
+                CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+                CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
+
+                Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
+                Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
+
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+
+                byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
+                byte[] bobPlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
+
+                Assert.IsTrue(Encoding.UTF8.GetString(alicePlaintext).Equals("sample message"));
+                Assert.IsTrue(Encoding.UTF8.GetString(bobPlaintext).Equals("hey there"));
+
+                Assert.IsTrue(aliceStore.LoadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
+                Assert.IsTrue(bobStore.LoadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
+
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+            }
+
+            for (int i = 0; i < 50; i++)
+            {
+                CiphertextMessage messageForBobRepeat = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+                CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
+
+                Assert.AreEqual<uint>(messageForBobRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
+                Assert.AreEqual<uint>(messageForAliceRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
+
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+
+                byte[] alicePlaintextRepeat = aliceSessionCipher.decrypt(new SignalMessage(messageForAliceRepeat.serialize()));
+                byte[] bobPlaintextRepeat = bobSessionCipher.decrypt(new SignalMessage(messageForBobRepeat.serialize()));
+
+                Assert.IsTrue(Encoding.UTF8.GetString(alicePlaintextRepeat).Equals("sample message"));
+                Assert.IsTrue(Encoding.UTF8.GetString(bobPlaintextRepeat).Equals("hey there"));
+
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+            }
+
+            CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
+
+            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.WHISPER_TYPE);
+
+            byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
+
+            Assert.IsTrue(Encoding.UTF8.GetString(responsePlaintext).Equals("second message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+
+            CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
+
+            Assert.AreEqual<uint>(finalMessage.getType(), CiphertextMessage.WHISPER_TYPE);
+
+            byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
+
+            Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+        }
+        [TestMethod]
+        public void testRepeatedSimultaneousInitiateLostMessageRepeatedMessages()
+        {
+            SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
+            SignalProtocolStore bobStore = new TestInMemorySignalProtocolStore();
+
+
+            SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
+            SessionBuilder bobSessionBuilder = new SessionBuilder(bobStore, ALICE_ADDRESS);
+
+            SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
+            SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
+
+            //    PreKeyBundle aliceLostPreKeyBundle = createAlicePreKeyBundle(aliceStore);
+            PreKeyBundle bobLostPreKeyBundle = createBobPreKeyBundle(bobStore);
+
+            aliceSessionBuilder.process(bobLostPreKeyBundle);
+            //    bobSessionBuilder.process(aliceLostPreKeyBundle);
+
+            CiphertextMessage lostMessageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+            //    CiphertextMessage lostMessageForAlice = bobSessionCipher.encrypt("sample message".getBytes());
+
+            for (int i = 0; i < 15; i++)
+            {
+                PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
+                PreKeyBundle bobPreKeyBundle = createBobPreKeyBundle(bobStore);
+
+                aliceSessionBuilder.process(bobPreKeyBundle);
+                bobSessionBuilder.process(alicePreKeyBundle);
+
+                CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+                CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
+
+                Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
+                Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
+
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+
+                byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
+                byte[] bobPlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
+
+                Assert.IsTrue(Encoding.UTF8.GetString(alicePlaintext).Equals("sample message"));
+                Assert.IsTrue(Encoding.UTF8.GetString(bobPlaintext).Equals("hey there"));
+
+                Assert.IsTrue(aliceStore.LoadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
+                Assert.IsTrue(bobStore.LoadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
+
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+            }
+
+            for (int i = 0; i < 50; i++)
+            {
+                CiphertextMessage messageForBobRepeat = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
+                CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
+
+                Assert.AreEqual<uint>(messageForBobRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
+                Assert.AreEqual<uint>(messageForAliceRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
+
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+
+                byte[] alicePlaintextRepeat = aliceSessionCipher.decrypt(new SignalMessage(messageForAliceRepeat.serialize()));
+                byte[] bobPlaintextRepeat = bobSessionCipher.decrypt(new SignalMessage(messageForBobRepeat.serialize()));
+
+                Assert.IsTrue(Encoding.UTF8.GetString(alicePlaintextRepeat).Equals("sample message"));
+                Assert.IsTrue(Encoding.UTF8.GetString(bobPlaintextRepeat).Equals("hey there"));
+
+                Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+            }
+
+            CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
+
+            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.WHISPER_TYPE);
+
+            byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
+
+            Assert.IsTrue(Encoding.UTF8.GetString(responsePlaintext).Equals("second message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+
+            CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
+
+            Assert.AreEqual<uint>(finalMessage.getType(), CiphertextMessage.WHISPER_TYPE);
+
+            byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
+
+            Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+
+            byte[] lostMessagePlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(lostMessageForBob.serialize()));
+            Assert.IsTrue(Encoding.UTF8.GetString(lostMessagePlaintext).Equals("hey there"));
+
+            Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
+
+            CiphertextMessage blastFromThePast = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("unexpected!"));
+            byte[] blastFromThePastPlaintext = aliceSessionCipher.decrypt(new SignalMessage(blastFromThePast.serialize()));
+
+            Assert.IsTrue(Encoding.UTF8.GetString(blastFromThePastPlaintext).Equals("unexpected!"));
+            Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
+        }
+
+        private bool isSessionIdEqual(SignalProtocolStore aliceStore, SignalProtocolStore bobStore)
+        {
+            return ByteUtil.isEqual(aliceStore.LoadSession(BOB_ADDRESS).getSessionState().getAliceBaseKey(),
+                                 bobStore.LoadSession(ALICE_ADDRESS).getSessionState().getAliceBaseKey());
+        }
+
+        private PreKeyBundle createAlicePreKeyBundle(SignalProtocolStore aliceStore)
+        {
+            ECKeyPair aliceUnsignedPreKey = Curve.generateKeyPair();
+            int aliceUnsignedPreKeyId = new Random().Next((int)Medium.MAX_VALUE);
+            byte[] aliceSignature = Curve.calculateSignature(aliceStore.GetIdentityKeyPair().getPrivateKey(),
+                                                                       aliceSignedPreKey.getPublicKey().serialize());
+
+            PreKeyBundle alicePreKeyBundle = new PreKeyBundle(1, 1,
+                                                              (uint)aliceUnsignedPreKeyId, aliceUnsignedPreKey.getPublicKey(),
+                                                              aliceSignedPreKeyId, aliceSignedPreKey.getPublicKey(),
+                                                              aliceSignature, aliceStore.GetIdentityKeyPair().getPublicKey());
+
+            aliceStore.StoreSignedPreKey(aliceSignedPreKeyId, new SignedPreKeyRecord(aliceSignedPreKeyId, (ulong)DateTime.UtcNow.Ticks, aliceSignedPreKey, aliceSignature));
+            aliceStore.StorePreKey((uint)aliceUnsignedPreKeyId, new PreKeyRecord((uint)aliceUnsignedPreKeyId, aliceUnsignedPreKey));
+
+            return alicePreKeyBundle;
+        }
+
+        private PreKeyBundle createBobPreKeyBundle(SignalProtocolStore bobStore)
+        {
+            ECKeyPair bobUnsignedPreKey = Curve.generateKeyPair();
+            int bobUnsignedPreKeyId = new Random().Next((int)Medium.MAX_VALUE);
+            byte[] bobSignature = Curve.calculateSignature(bobStore.GetIdentityKeyPair().getPrivateKey(),
+                                                                     bobSignedPreKey.getPublicKey().serialize());
+
+            PreKeyBundle bobPreKeyBundle = new PreKeyBundle(1, 1,
+                                                            (uint)bobUnsignedPreKeyId, bobUnsignedPreKey.getPublicKey(),
+                                                            bobSignedPreKeyId, bobSignedPreKey.getPublicKey(),
+                                                            bobSignature, bobStore.GetIdentityKeyPair().getPublicKey());
+
+            bobStore.StoreSignedPreKey(bobSignedPreKeyId, new SignedPreKeyRecord(bobSignedPreKeyId, (ulong)DateTime.UtcNow.Ticks, bobSignedPreKey, bobSignature));
+            bobStore.StorePreKey((uint)bobUnsignedPreKeyId, new PreKeyRecord((uint)bobUnsignedPreKeyId, bobUnsignedPreKey));
+
+            return bobPreKeyBundle;
+        }
     }
-
-    CiphertextMessage aliceResponse = aliceSessionCipher.encrypt("second message".getBytes());
-
-    assertTrue(aliceResponse.getType() == CiphertextMessage.WHISPER_TYPE);
-
-    byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
-
-    assertTrue(new String(responsePlaintext).equals("second message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-
-    CiphertextMessage finalMessage = bobSessionCipher.encrypt("third message".getBytes());
-
-    assertTrue(finalMessage.getType() == CiphertextMessage.WHISPER_TYPE);
-
-    byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
-
-    assertTrue(new String(finalPlaintext).equals("third message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-  }
-
-  public void testRepeatedSimultaneousInitiateRepeatedMessages()
-      throws InvalidKeyException, UntrustedIdentityException, InvalidVersionException,
-      InvalidMessageException, DuplicateMessageException, LegacyMessageException,
-      InvalidKeyIdException, NoSessionException
-  {
-    SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
-    SignalProtocolStore bobStore   = new TestInMemorySignalProtocolStore();
-
-
-    SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
-    SessionBuilder bobSessionBuilder   = new SessionBuilder(bobStore, ALICE_ADDRESS);
-
-    SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
-    SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
-
-    for (int i=0;i<15;i++) {
-      PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
-      PreKeyBundle bobPreKeyBundle   = createBobPreKeyBundle(bobStore);
-
-      aliceSessionBuilder.process(bobPreKeyBundle);
-      bobSessionBuilder.process(alicePreKeyBundle);
-
-      CiphertextMessage messageForBob = aliceSessionCipher.encrypt("hey there".getBytes());
-      CiphertextMessage messageForAlice = bobSessionCipher.encrypt("sample message".getBytes());
-
-      assertTrue(messageForBob.getType() == CiphertextMessage.PREKEY_TYPE);
-      assertTrue(messageForAlice.getType() == CiphertextMessage.PREKEY_TYPE);
-
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
-
-      byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
-      byte[] bobPlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
-
-      assertTrue(new String(alicePlaintext).equals("sample message"));
-      assertTrue(new String(bobPlaintext).equals("hey there"));
-
-      assertTrue(aliceStore.loadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
-      assertTrue(bobStore.loadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
-
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
-    }
-
-    for (int i=0;i<50;i++) {
-      CiphertextMessage messageForBobRepeat   = aliceSessionCipher.encrypt("hey there".getBytes());
-      CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt("sample message".getBytes());
-
-      assertTrue(messageForBobRepeat.getType() == CiphertextMessage.WHISPER_TYPE);
-      assertTrue(messageForAliceRepeat.getType() == CiphertextMessage.WHISPER_TYPE);
-
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
-
-      byte[] alicePlaintextRepeat = aliceSessionCipher.decrypt(new SignalMessage(messageForAliceRepeat.serialize()));
-      byte[] bobPlaintextRepeat   = bobSessionCipher.decrypt(new SignalMessage(messageForBobRepeat.serialize()));
-
-      assertTrue(new String(alicePlaintextRepeat).equals("sample message"));
-      assertTrue(new String(bobPlaintextRepeat).equals("hey there"));
-
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
-    }
-
-    CiphertextMessage aliceResponse = aliceSessionCipher.encrypt("second message".getBytes());
-
-    assertTrue(aliceResponse.getType() == CiphertextMessage.WHISPER_TYPE);
-
-    byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
-
-    assertTrue(new String(responsePlaintext).equals("second message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-
-    CiphertextMessage finalMessage = bobSessionCipher.encrypt("third message".getBytes());
-
-    assertTrue(finalMessage.getType() == CiphertextMessage.WHISPER_TYPE);
-
-    byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
-
-    assertTrue(new String(finalPlaintext).equals("third message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-  }
-
-  public void testRepeatedSimultaneousInitiateLostMessageRepeatedMessages()
-      throws InvalidKeyException, UntrustedIdentityException, InvalidVersionException,
-      InvalidMessageException, DuplicateMessageException, LegacyMessageException,
-      InvalidKeyIdException, NoSessionException
-  {
-    SignalProtocolStore aliceStore = new TestInMemorySignalProtocolStore();
-    SignalProtocolStore bobStore   = new TestInMemorySignalProtocolStore();
-
-
-    SessionBuilder aliceSessionBuilder = new SessionBuilder(aliceStore, BOB_ADDRESS);
-    SessionBuilder bobSessionBuilder   = new SessionBuilder(bobStore, ALICE_ADDRESS);
-
-    SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
-    SessionCipher bobSessionCipher = new SessionCipher(bobStore, ALICE_ADDRESS);
-
-//    PreKeyBundle aliceLostPreKeyBundle = createAlicePreKeyBundle(aliceStore);
-    PreKeyBundle bobLostPreKeyBundle   = createBobPreKeyBundle(bobStore);
-
-    aliceSessionBuilder.process(bobLostPreKeyBundle);
-//    bobSessionBuilder.process(aliceLostPreKeyBundle);
-
-    CiphertextMessage lostMessageForBob   = aliceSessionCipher.encrypt("hey there".getBytes());
-//    CiphertextMessage lostMessageForAlice = bobSessionCipher.encrypt("sample message".getBytes());
-
-    for (int i=0;i<15;i++) {
-      PreKeyBundle alicePreKeyBundle = createAlicePreKeyBundle(aliceStore);
-      PreKeyBundle bobPreKeyBundle   = createBobPreKeyBundle(bobStore);
-
-      aliceSessionBuilder.process(bobPreKeyBundle);
-      bobSessionBuilder.process(alicePreKeyBundle);
-
-      CiphertextMessage messageForBob = aliceSessionCipher.encrypt("hey there".getBytes());
-      CiphertextMessage messageForAlice = bobSessionCipher.encrypt("sample message".getBytes());
-
-      assertTrue(messageForBob.getType() == CiphertextMessage.PREKEY_TYPE);
-      assertTrue(messageForAlice.getType() == CiphertextMessage.PREKEY_TYPE);
-
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
-
-      byte[] alicePlaintext = aliceSessionCipher.decrypt(new PreKeySignalMessage(messageForAlice.serialize()));
-      byte[] bobPlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(messageForBob.serialize()));
-
-      assertTrue(new String(alicePlaintext).equals("sample message"));
-      assertTrue(new String(bobPlaintext).equals("hey there"));
-
-      assertTrue(aliceStore.loadSession(BOB_ADDRESS).getSessionState().getSessionVersion() == 3);
-      assertTrue(bobStore.loadSession(ALICE_ADDRESS).getSessionState().getSessionVersion() == 3);
-
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
-    }
-
-    for (int i=0;i<50;i++) {
-      CiphertextMessage messageForBobRepeat   = aliceSessionCipher.encrypt("hey there".getBytes());
-      CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt("sample message".getBytes());
-
-      assertTrue(messageForBobRepeat.getType() == CiphertextMessage.WHISPER_TYPE);
-      assertTrue(messageForAliceRepeat.getType() == CiphertextMessage.WHISPER_TYPE);
-
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
-
-      byte[] alicePlaintextRepeat = aliceSessionCipher.decrypt(new SignalMessage(messageForAliceRepeat.serialize()));
-      byte[] bobPlaintextRepeat   = bobSessionCipher.decrypt(new SignalMessage(messageForBobRepeat.serialize()));
-
-      assertTrue(new String(alicePlaintextRepeat).equals("sample message"));
-      assertTrue(new String(bobPlaintextRepeat).equals("hey there"));
-
-      assertFalse(isSessionIdEqual(aliceStore, bobStore));
-    }
-
-    CiphertextMessage aliceResponse = aliceSessionCipher.encrypt("second message".getBytes());
-
-    assertTrue(aliceResponse.getType() == CiphertextMessage.WHISPER_TYPE);
-
-    byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
-
-    assertTrue(new String(responsePlaintext).equals("second message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-
-    CiphertextMessage finalMessage = bobSessionCipher.encrypt("third message".getBytes());
-
-    assertTrue(finalMessage.getType() == CiphertextMessage.WHISPER_TYPE);
-
-    byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
-
-    assertTrue(new String(finalPlaintext).equals("third message"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-
-    byte[] lostMessagePlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(lostMessageForBob.serialize()));
-    assertTrue(new String(lostMessagePlaintext).equals("hey there"));
-
-    assertFalse(isSessionIdEqual(aliceStore, bobStore));
-
-    CiphertextMessage blastFromThePast          = bobSessionCipher.encrypt("unexpected!".getBytes());
-    byte[]            blastFromThePastPlaintext = aliceSessionCipher.decrypt(new SignalMessage(blastFromThePast.serialize()));
-
-    assertTrue(new String(blastFromThePastPlaintext).equals("unexpected!"));
-    assertTrue(isSessionIdEqual(aliceStore, bobStore));
-  }
-
-  private boolean isSessionIdEqual(SignalProtocolStore aliceStore, SignalProtocolStore bobStore) {
-    return Arrays.equals(aliceStore.loadSession(BOB_ADDRESS).getSessionState().getAliceBaseKey(),
-                         bobStore.loadSession(ALICE_ADDRESS).getSessionState().getAliceBaseKey());
-  }
-
-  private PreKeyBundle createAlicePreKeyBundle(SignalProtocolStore aliceStore) throws InvalidKeyException {
-    ECKeyPair aliceUnsignedPreKey   = Curve.generateKeyPair();
-    int       aliceUnsignedPreKeyId = new Random().nextInt(Medium.MAX_VALUE);
-    byte[]    aliceSignature        = Curve.calculateSignature(aliceStore.getIdentityKeyPair().getPrivateKey(),
-                                                               aliceSignedPreKey.getPublicKey().serialize());
-
-    PreKeyBundle alicePreKeyBundle = new PreKeyBundle(1, 1,
-                                                      aliceUnsignedPreKeyId, aliceUnsignedPreKey.getPublicKey(),
-                                                      aliceSignedPreKeyId, aliceSignedPreKey.getPublicKey(),
-                                                      aliceSignature, aliceStore.getIdentityKeyPair().getPublicKey());
-
-    aliceStore.storeSignedPreKey(aliceSignedPreKeyId, new SignedPreKeyRecord(aliceSignedPreKeyId, System.currentTimeMillis(), aliceSignedPreKey, aliceSignature));
-    aliceStore.storePreKey(aliceUnsignedPreKeyId, new PreKeyRecord(aliceUnsignedPreKeyId, aliceUnsignedPreKey));
-
-    return alicePreKeyBundle;
-  }
-
-  private PreKeyBundle createBobPreKeyBundle(SignalProtocolStore bobStore) throws InvalidKeyException {
-    ECKeyPair bobUnsignedPreKey   = Curve.generateKeyPair();
-    int       bobUnsignedPreKeyId = new Random().nextInt(Medium.MAX_VALUE);
-    byte[]    bobSignature        = Curve.calculateSignature(bobStore.getIdentityKeyPair().getPrivateKey(),
-                                                             bobSignedPreKey.getPublicKey().serialize());
-
-    PreKeyBundle bobPreKeyBundle = new PreKeyBundle(1, 1,
-                                                    bobUnsignedPreKeyId, bobUnsignedPreKey.getPublicKey(),
-                                                    bobSignedPreKeyId, bobSignedPreKey.getPublicKey(),
-                                                    bobSignature, bobStore.getIdentityKeyPair().getPublicKey());
-
-    bobStore.storeSignedPreKey(bobSignedPreKeyId, new SignedPreKeyRecord(bobSignedPreKeyId, System.currentTimeMillis(), bobSignedPreKey, bobSignature));
-    bobStore.storePreKey(bobUnsignedPreKeyId, new PreKeyRecord(bobUnsignedPreKeyId, bobUnsignedPreKey));
-
-    return bobPreKeyBundle;
-  }
 }

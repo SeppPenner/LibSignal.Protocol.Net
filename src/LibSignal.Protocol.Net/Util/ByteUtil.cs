@@ -1,27 +1,63 @@
-namespace LibSignal.Protocol.Net.Util
+﻿/** 
+ * Copyright (C) 2016 smndtrl, langboost
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+using System;
+using System.IO;
+
+namespace libsignal.util
 {
-    using System.IO;
-
-
     public class ByteUtil
     {
+        /// <summary>
+        /// This is a timing attack resistant implementation of MessageDigest.isEqual(). According to
+        /// https://codahale.com/a-lesson-in-timing-attacks/ , this helper method in the Java
+        /// environment is vulnerable to timing attacks.
+        /// </summary>
+        public static bool isEqual(byte[] first, byte[] second)
+        {
+            if (first.Length != second.Length)
+            {
+                return false;
+            }
 
-        public static byte[] combine(byte[]...elements)
+            int result = 0;
+            for (int i = 0; i < first.Length; i++)
+            {
+                result |= first[i] ^ second[i];
+            }
+            return result == 0;
+        }
+
+        public static byte[] combine(params byte[][] elements)
         {
             try
             {
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                MemoryStream baos = new MemoryStream();
 
                 foreach (byte[] element in elements)
                 {
-                    baos.write(element);
+                    baos.Write(element, 0, element.Length);
                 }
 
-                return baos.toByteArray();
+                return baos.ToArray();
             }
             catch (IOException e)
             {
-                throw new AssertionError(e);
+                throw new Exception(e.Message);
             }
         }
 
@@ -30,32 +66,32 @@ namespace LibSignal.Protocol.Net.Util
             byte[][] parts = new byte[2][];
 
             parts[0] = new byte[firstLength];
-            System.arraycopy(input, 0, parts[0], 0, firstLength);
+            Buffer.BlockCopy(input, 0, parts[0], 0, firstLength);
 
             parts[1] = new byte[secondLength];
-            System.arraycopy(input, firstLength, parts[1], 0, secondLength);
+            Buffer.BlockCopy(input, firstLength, parts[1], 0, secondLength);
 
             return parts;
         }
 
-        // Throws ParseException
         public static byte[][] split(byte[] input, int firstLength, int secondLength, int thirdLength)
         {
-            if (input == null || firstLength < 0 || secondLength < 0 || thirdLength < 0 || input.Length < firstLength + secondLength + thirdLength)
+            if (input == null || firstLength < 0 || secondLength < 0 || thirdLength < 0 ||
+                input.Length < firstLength + secondLength + thirdLength)
             {
-                throw new ParseException("Input too small: " + (input == null ? null : Hex.toString(input)), 0);
+                throw new Exception("Input too small: " + (input == null ? null : string.Join(",", input)));
             }
 
             byte[][] parts = new byte[3][];
 
             parts[0] = new byte[firstLength];
-            System.arraycopy(input, 0, parts[0], 0, firstLength);
+            Buffer.BlockCopy(input, 0, parts[0], 0, firstLength);
 
             parts[1] = new byte[secondLength];
-            System.arraycopy(input, firstLength, parts[1], 0, secondLength);
+            Buffer.BlockCopy(input, firstLength, parts[1], 0, secondLength);
 
             parts[2] = new byte[thirdLength];
-            System.arraycopy(input, firstLength + secondLength, parts[2], 0, thirdLength);
+            Buffer.BlockCopy(input, firstLength + secondLength, parts[2], 0, thirdLength);
 
             return parts;
         }
@@ -63,7 +99,7 @@ namespace LibSignal.Protocol.Net.Util
         public static byte[] trim(byte[] input, int length)
         {
             byte[] result = new byte[length];
-            System.arraycopy(input, 0, result, 0, result.Length);
+            Buffer.BlockCopy(input, 0, result, 0, result.Length);
 
             return result;
         }
@@ -71,7 +107,7 @@ namespace LibSignal.Protocol.Net.Util
         public static byte[] copyFrom(byte[] input)
         {
             byte[] output = new byte[input.Length];
-            System.arraycopy(input, 0, output, 0, output.Length);
+            Buffer.BlockCopy(input, 0, output, 0, output.Length);
 
             return output;
         }
@@ -198,13 +234,17 @@ namespace LibSignal.Protocol.Net.Util
 
         public static int byteArrayToShort(byte[] bytes, int offset)
         {
-            return (bytes[offset] & 0xff) << 8 | (bytes[offset + 1] & 0xff);
+            return
+                (bytes[offset] & 0xff) << 8 | (bytes[offset + 1] & 0xff);
         }
 
         // The SSL patented 3-byte Value.
         public static int byteArrayToMedium(byte[] bytes, int offset)
         {
-            return (bytes[offset] & 0xff) << 16 | (bytes[offset + 1] & 0xff) << 8 | (bytes[offset + 2] & 0xff);
+            return
+                (bytes[offset] & 0xff) << 16 |
+                    (bytes[offset + 1] & 0xff) << 8 |
+                    (bytes[offset + 2] & 0xff);
         }
 
         public static int byteArrayToInt(byte[] bytes)
@@ -214,12 +254,20 @@ namespace LibSignal.Protocol.Net.Util
 
         public static int byteArrayToInt(byte[] bytes, int offset)
         {
-            return (bytes[offset] & 0xff) << 24 | (bytes[offset + 1] & 0xff) << 16 | (bytes[offset + 2] & 0xff) << 8 | (bytes[offset + 3] & 0xff);
+            return
+                (bytes[offset] & 0xff) << 24 |
+                    (bytes[offset + 1] & 0xff) << 16 |
+                    (bytes[offset + 2] & 0xff) << 8 |
+                    (bytes[offset + 3] & 0xff);
         }
 
         public static int byteArrayToIntLittleEndian(byte[] bytes, int offset)
         {
-            return (bytes[offset + 3] & 0xff) << 24 | (bytes[offset + 2] & 0xff) << 16 | (bytes[offset + 1] & 0xff) << 8 | (bytes[offset] & 0xff);
+            return
+                (bytes[offset + 3] & 0xff) << 24 |
+                    (bytes[offset + 2] & 0xff) << 16 |
+                    (bytes[offset + 1] & 0xff) << 8 |
+                    (bytes[offset] & 0xff);
         }
 
         public static long byteArrayToLong(byte[] bytes)
@@ -229,21 +277,35 @@ namespace LibSignal.Protocol.Net.Util
 
         public static long byteArray4ToLong(byte[] bytes, int offset)
         {
-            return ((bytes[offset + 0] & 0xffL) << 24) | ((bytes[offset + 1] & 0xffL) << 16) | ((bytes[offset + 2] & 0xffL) << 8) | ((bytes[offset + 3] & 0xffL));
+            return
+                ((bytes[offset + 0] & 0xffL) << 24) |
+                    ((bytes[offset + 1] & 0xffL) << 16) |
+                    ((bytes[offset + 2] & 0xffL) << 8) |
+                    ((bytes[offset + 3] & 0xffL));
         }
 
         public static long byteArray5ToLong(byte[] bytes, int offset)
         {
-            return ((bytes[offset] & 0xffL) << 32) | ((bytes[offset + 1] & 0xffL) << 24) | ((bytes[offset + 2] & 0xffL) << 16) | ((bytes[offset + 3] & 0xffL) << 8) | ((bytes[offset + 4] & 0xffL));
+            return
+                ((bytes[offset] & 0xffL) << 32) |
+                ((bytes[offset + 1] & 0xffL) << 24) |
+                ((bytes[offset + 2] & 0xffL) << 16) |
+                ((bytes[offset + 3] & 0xffL) << 8) |
+                ((bytes[offset + 4] & 0xffL));
         }
 
         public static long byteArrayToLong(byte[] bytes, int offset)
         {
-            return ((bytes[offset] & 0xffL) << 56) | ((bytes[offset + 1] & 0xffL) << 48) | ((bytes[offset + 2] & 0xffL) << 40) | ((bytes[offset + 3] & 0xffL) << 32) | ((bytes[offset + 4] & 0xffL) << 24) | ((bytes[offset + 5] & 0xffL) << 16)
-                   | ((bytes[offset + 6] & 0xffL) << 8) | ((bytes[offset + 7] & 0xffL));
+            return
+                ((bytes[offset] & 0xffL) << 56) |
+                    ((bytes[offset + 1] & 0xffL) << 48) |
+                    ((bytes[offset + 2] & 0xffL) << 40) |
+                    ((bytes[offset + 3] & 0xffL) << 32) |
+                    ((bytes[offset + 4] & 0xffL) << 24) |
+                    ((bytes[offset + 5] & 0xffL) << 16) |
+                    ((bytes[offset + 6] & 0xffL) << 8) |
+                    ((bytes[offset + 7] & 0xffL));
         }
 
     }
 }
-
-

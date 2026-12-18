@@ -1,70 +1,82 @@
-namespace LibSignal.Protocol.Net.Protocol
+/** 
+* Copyright (C) 2016 smndtrl, langboost
+* 
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+* 
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+using System;
+using Google.Protobuf;
+using libsignal.ecc;
+using libsignal.util;
+using Strilanc.Value;
+
+namespace libsignal.protocol
 {
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Util;
-    using LibSignal.Protocol.Net.Util.Guava;
-
-
-    public class PreKeySignalMessage : CiphertextMessage
+    public partial class PreKeySignalMessage : CiphertextMessage
     {
-
-        private readonly int version;
-
-        private readonly int registrationId;
-
-        private readonly Optional<int> preKeyId;
-
-        private readonly int signedPreKeyId;
-
+        private readonly uint version;
+        private readonly uint registrationId;
+        private readonly May<uint> preKeyId;
+        private readonly uint signedPreKeyId;
         private readonly ECPublicKey baseKey;
-
         private readonly IdentityKey identityKey;
-
         private readonly SignalMessage message;
-
         private readonly byte[] serialized;
 
-        // throws InvalidMessageException, InvalidVersionException
         public PreKeySignalMessage(byte[] serialized)
-
         {
             try
             {
-                this.version = ByteUtil.highBitsToInt(serialized[0]);
+                this.version = (uint)ByteUtil.highBitsToInt(serialized[0]);
 
                 if (this.version > CiphertextMessage.CURRENT_VERSION)
                 {
                     throw new InvalidVersionException("Unknown version: " + this.version);
                 }
 
-                if (this.version < CiphertextMessage.CURRENT_VERSION)
-                {
-                    throw new LegacyMessageException("Legacy version: " + this.version);
+                if (this.version < CiphertextMessage.CURRENT_VERSION) {
+                throw new LegacyMessageException("Legacy version: " + this.version);
                 }
+                PreKeySignalMessage preKeySignalMessage = PreKeySignalMessage.Parser.ParseFrom(ByteString.CopyFrom(serialized, 1, serialized.Length - 1));
 
-                SignalProtos.PreKeySignalMessage preKeyWhisperMessage = SignalProtos.PreKeySignalMessage.parseFrom(ByteString.copyFrom(serialized, 1, serialized.Length - 1));
-
-                if (!preKeyWhisperMessage.hasSignedPreKeyId() || !preKeyWhisperMessage.hasBaseKey() || !preKeyWhisperMessage.hasIdentityKey() || !preKeyWhisperMessage.hasMessage())
+                if (
+                    preKeySignalMessage.SignedPreKeyIdOneofCase == SignedPreKeyIdOneofOneofCase.None ||
+                    preKeySignalMessage.BaseKeyOneofCase == BaseKeyOneofOneofCase.None ||
+                    preKeySignalMessage.BaseKeyOneofCase == BaseKeyOneofOneofCase.None ||
+                    preKeySignalMessage.MessageOneofCase == MessageOneofOneofCase.None)
                 {
                     throw new InvalidMessageException("Incomplete message.");
                 }
 
                 this.serialized = serialized;
-                this.registrationId = preKeyWhisperMessage.getRegistrationId();
-                this.preKeyId = preKeyWhisperMessage.hasPreKeyId() ? Optional.of(preKeyWhisperMessage.getPreKeyId()) : Optional.< Integer > absent();
-                this.signedPreKeyId = preKeyWhisperMessage.hasSignedPreKeyId() ? preKeyWhisperMessage.getSignedPreKeyId() : -1;
-                this.baseKey = Curve.decodePoint(preKeyWhisperMessage.getBaseKey().toByteArray(), 0);
-                this.identityKey = new IdentityKey(Curve.decodePoint(preKeyWhisperMessage.getIdentityKey().toByteArray(), 0));
-                this.message = new SignalMessage(preKeyWhisperMessage.getMessage().toByteArray());
+                this.registrationId = preKeySignalMessage.RegistrationId;
+                this.preKeyId = preKeySignalMessage.PreKeyIdOneofCase == PreKeyIdOneofOneofCase.PreKeyId ? new May<uint>(preKeySignalMessage.PreKeyId) : May<uint>.NoValue;
+                this.signedPreKeyId = preKeySignalMessage.SignedPreKeyIdOneofCase == SignedPreKeyIdOneofOneofCase.SignedPreKeyId ? preKeySignalMessage.SignedPreKeyId : uint.MaxValue; // -1
+                this.baseKey = Curve.decodePoint(preKeySignalMessage.BaseKey.ToByteArray(), 0);
+                this.identityKey = new IdentityKey(Curve.decodePoint(preKeySignalMessage.IdentityKey.ToByteArray(), 0));
+                this.message = new SignalMessage(preKeySignalMessage.Message.ToByteArray());
             }
-            catch (InvalidProtocolBufferException |
-
-            InvalidKeyException | LegacyMessageException e) {
-                throw new InvalidMessageException(e);
+            catch (Exception e)
+            {
+                //(InvalidProtocolBufferException | InvalidKeyException | LegacyMessage
+                throw new InvalidMessageException(e.Message);
             }
         }
 
-        public PreKeySignalMessage(int messageVersion, int registrationId, Optional<int> preKeyId, int signedPreKeyId, ECPublicKey baseKey, IdentityKey identityKey, SignalMessage message)
+        public PreKeySignalMessage(uint messageVersion, uint registrationId, May<uint> preKeyId,
+                                    uint signedPreKeyId, ECPublicKey baseKey, IdentityKey identityKey,
+                                    SignalMessage message)
         {
             this.version = messageVersion;
             this.registrationId = registrationId;
@@ -74,24 +86,27 @@ namespace LibSignal.Protocol.Net.Protocol
             this.identityKey = identityKey;
             this.message = message;
 
-            SignalProtos.PreKeySignalMessage.Builder builder = SignalProtos.PreKeySignalMessage.newBuilder().setSignedPreKeyId(signedPreKeyId).setBaseKey(ByteString.copyFrom(baseKey.serialize()))
-                .setIdentityKey(ByteString.copyFrom(identityKey.serialize())).setMessage(ByteString.copyFrom(message.serialize())).setRegistrationId(registrationId);
-
-            if (preKeyId.isPresent())
+            PreKeySignalMessage preKeySignalMessage = new PreKeySignalMessage
             {
-                builder.setPreKeyId(preKeyId.get());
+                SignedPreKeyId = signedPreKeyId,
+                BaseKey = ByteString.CopyFrom(baseKey.serialize()),
+                IdentityKey = ByteString.CopyFrom(identityKey.serialize()),
+                Message = ByteString.CopyFrom(message.serialize()),
+                RegistrationId = registrationId
+            };
+
+            if (preKeyId.HasValue) // .isPresent()
+            {
+                preKeySignalMessage.PreKeyId = preKeyId.ForceGetValue(); // get()
             }
 
-            byte[] versionBytes =
-            {
-                ByteUtil.intsToByteHighAndLow(this.version, CURRENT_VERSION)
-            };
-            byte[] messageBytes = builder.build().toByteArray();
+            byte[] versionBytes = { ByteUtil.intsToByteHighAndLow((int)this.version, (int)CURRENT_VERSION) };
+            byte[] messageBytes = preKeySignalMessage.ToByteArray();
 
             this.serialized = ByteUtil.combine(versionBytes, messageBytes);
         }
 
-        public int getMessageVersion()
+        public uint getMessageVersion()
         {
             return version;
         }
@@ -101,17 +116,17 @@ namespace LibSignal.Protocol.Net.Protocol
             return identityKey;
         }
 
-        public int getRegistrationId()
+        public uint getRegistrationId()
         {
             return registrationId;
         }
 
-        public Optional<int> getPreKeyId()
+        public May<uint> getPreKeyId()
         {
             return preKeyId;
         }
 
-        public int getSignedPreKeyId()
+        public uint getSignedPreKeyId()
         {
             return signedPreKeyId;
         }
@@ -121,23 +136,21 @@ namespace LibSignal.Protocol.Net.Protocol
             return baseKey;
         }
 
-        public SignalMessage getWhisperMessage()
+        public SignalMessage getSignalMessage()
         {
             return message;
         }
+
 
         public override byte[] serialize()
         {
             return serialized;
         }
 
-        public override int getType()
+
+        public override uint getType()
         {
             return CiphertextMessage.PREKEY_TYPE;
         }
-
     }
-
 }
-
-

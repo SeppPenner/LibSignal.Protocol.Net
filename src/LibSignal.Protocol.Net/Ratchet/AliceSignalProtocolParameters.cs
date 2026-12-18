@@ -1,25 +1,40 @@
-namespace LibSignal.Protocol.Net.Ratchet
+﻿/** 
+ * Copyright (C) 2016 smndtrl, langboost
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+using libsignal.ecc;
+using Strilanc.Value;
+using System;
+
+namespace libsignal.ratchet
 {
-    using LibSignal.Protocol.Net.Ecc;
-    using LibSignal.Protocol.Net.Util.Guava;
-
-
     public class AliceSignalProtocolParameters
     {
 
         private readonly IdentityKeyPair ourIdentityKey;
-
         private readonly ECKeyPair ourBaseKey;
 
         private readonly IdentityKey theirIdentityKey;
-
         private readonly ECPublicKey theirSignedPreKey;
-
-        private readonly Optional<ECPublicKey> theirOneTimePreKey;
-
+        private readonly May<ECPublicKey> theirOneTimePreKey;
         private readonly ECPublicKey theirRatchetKey;
 
-        private AliceSignalProtocolParameters(IdentityKeyPair ourIdentityKey, ECKeyPair ourBaseKey, IdentityKey theirIdentityKey, ECPublicKey theirSignedPreKey, ECPublicKey theirRatchetKey, Optional<ECPublicKey> theirOneTimePreKey)
+        private AliceSignalProtocolParameters(IdentityKeyPair ourIdentityKey, ECKeyPair ourBaseKey,
+                                       IdentityKey theirIdentityKey, ECPublicKey theirSignedPreKey,
+                                       ECPublicKey theirRatchetKey, May<ECPublicKey> theirOneTimePreKey)
         {
             this.ourIdentityKey = ourIdentityKey;
             this.ourBaseKey = ourBaseKey;
@@ -28,9 +43,10 @@ namespace LibSignal.Protocol.Net.Ratchet
             this.theirRatchetKey = theirRatchetKey;
             this.theirOneTimePreKey = theirOneTimePreKey;
 
-            if (ourIdentityKey == null || ourBaseKey == null || theirIdentityKey == null || theirSignedPreKey == null || theirRatchetKey == null || theirOneTimePreKey == null)
+            if (ourIdentityKey == null || ourBaseKey == null || theirIdentityKey == null ||
+                theirSignedPreKey == null || theirRatchetKey == null || theirOneTimePreKey == null)
             {
-                throw new IllegalArgumentException("Null values!");
+                throw new Exception("Null values!");
             }
         }
 
@@ -54,7 +70,7 @@ namespace LibSignal.Protocol.Net.Ratchet
             return theirSignedPreKey;
         }
 
-        public Optional<ECPublicKey> getTheirOneTimePreKey()
+        public May<ECPublicKey> getTheirOneTimePreKey()
         {
             return theirOneTimePreKey;
         }
@@ -69,20 +85,15 @@ namespace LibSignal.Protocol.Net.Ratchet
             return theirRatchetKey;
         }
 
-
-        public static class Builder
+        public class Builder
         {
             private IdentityKeyPair ourIdentityKey;
-
             private ECKeyPair ourBaseKey;
 
             private IdentityKey theirIdentityKey;
-
             private ECPublicKey theirSignedPreKey;
-
             private ECPublicKey theirRatchetKey;
-
-            private Optional<ECPublicKey> theirOneTimePreKey;
+            private May<ECPublicKey> theirOneTimePreKey;
 
             public Builder setOurIdentityKey(IdentityKeyPair ourIdentityKey)
             {
@@ -114,7 +125,7 @@ namespace LibSignal.Protocol.Net.Ratchet
                 return this;
             }
 
-            public Builder setTheirOneTimePreKey(Optional<ECPublicKey> theirOneTimePreKey)
+            public Builder setTheirOneTimePreKey(May<ECPublicKey> theirOneTimePreKey)
             {
                 this.theirOneTimePreKey = theirOneTimePreKey;
                 return this;
@@ -122,10 +133,9 @@ namespace LibSignal.Protocol.Net.Ratchet
 
             public AliceSignalProtocolParameters create()
             {
-                return new AliceSignalProtocolParameters(ourIdentityKey, ourBaseKey, theirIdentityKey, theirSignedPreKey, theirRatchetKey, theirOneTimePreKey);
+                return new AliceSignalProtocolParameters(ourIdentityKey, ourBaseKey, theirIdentityKey,
+                                                  theirSignedPreKey, theirRatchetKey, theirOneTimePreKey);
             }
         }
     }
-
 }
-

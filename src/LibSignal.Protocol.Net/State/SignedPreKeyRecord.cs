@@ -1,58 +1,80 @@
-namespace LibSignal.Protocol.Net.State
+/** 
+* Copyright (C) 2016 smndtrl, langboost
+* 
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+* 
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+using System;
+using Google.Protobuf;
+using libsignal.ecc;
+
+namespace libsignal.state
 {
-    using LibSignal.Protocol.Net.Ecc;
-
-
     public class SignedPreKeyRecord
     {
-
         private SignedPreKeyRecordStructure structure;
 
-        public SignedPreKeyRecord(int id, long timestamp, ECKeyPair keyPair, byte[] signature)
+        public SignedPreKeyRecord(uint id, ulong timestamp, ECKeyPair keyPair, byte[] signature)
         {
-            this.structure = SignedPreKeyRecordStructure.newBuilder().setId(id).setPublicKey(ByteString.copyFrom(keyPair.getPublicKey().serialize())).setPrivateKey(ByteString.copyFrom(keyPair.getPrivateKey().serialize()))
-                .setSignature(ByteString.copyFrom(signature)).setTimestamp(timestamp).build();
+            this.structure = new SignedPreKeyRecordStructure
+            {
+                Id = id,
+                PublicKey = ByteString.CopyFrom(keyPair.getPublicKey().serialize()),
+                PrivateKey = ByteString.CopyFrom(keyPair.getPrivateKey().serialize()),
+                Signature = ByteString.CopyFrom(signature),
+                Timestamp = timestamp
+            };
         }
 
-        // Throws IOException
         public SignedPreKeyRecord(byte[] serialized)
         {
-            this.structure = SignedPreKeyRecordStructure.parseFrom(serialized);
+            this.structure = SignedPreKeyRecordStructure.Parser.ParseFrom(serialized);
         }
 
-        public int getId()
+        public uint getId()
         {
-            return this.structure.getId();
+            return this.structure.Id;
         }
 
-        public long getTimestamp()
+        public ulong getTimestamp()
         {
-            return this.structure.getTimestamp();
+            return this.structure.Timestamp;
         }
 
         public ECKeyPair getKeyPair()
         {
             try
             {
-                var publicKey = Curve.decodePoint(this.structure.getPublicKey().toByteArray(), 0);
-                var privateKey = Curve.decodePrivatePoint(this.structure.getPrivateKey().toByteArray());
+                ECPublicKey publicKey = Curve.decodePoint(this.structure.PublicKey.ToByteArray(), 0);
+                ECPrivateKey privateKey = Curve.decodePrivatePoint(this.structure.PrivateKey.ToByteArray());
 
                 return new ECKeyPair(publicKey, privateKey);
             }
             catch (InvalidKeyException e)
             {
-                throw new AssertionError(e);
+                throw new Exception(e.Message);
             }
         }
 
         public byte[] getSignature()
         {
-            return this.structure.getSignature().toByteArray();
+            return this.structure.Signature.ToByteArray();
         }
 
         public byte[] serialize()
         {
-            return this.structure.toByteArray();
+            return this.structure.ToByteArray();
         }
     }
 }

@@ -1,41 +1,59 @@
-namespace LibSignal.Protocol.Net.Groups.State
+/** 
+* Copyright (C) 2016 smndtrl, langboost
+* 
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+* 
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+using System.Collections.Generic;
+using Google.Protobuf;
+using libsignal.ecc;
+using libsignal.groups.state;
+using libsignal.state;
+
+namespace libsignal.groups
 {
-    using System.Collections.Generic;
-
-    using LibSignal.Protocol.Net.Ecc;
-
-
+    /// <summary>
+    /// A durable representation of a set of SenderKeyStates for a specific SenderKeyName.
+    /// </summary>
     public class SenderKeyRecord
     {
-
         private static readonly int MAX_STATES = 5;
 
-        private LinkedList<SenderKeyState> senderKeyStates = new LinkedList<>();
+        private LinkedList<SenderKeyState> senderKeyStates = new LinkedList<SenderKeyState>();
 
-        public SenderKeyRecord() {}
+        public SenderKeyRecord() { }
 
-        // throws IOException
         public SenderKeyRecord(byte[] serialized)
         {
-            SenderKeyRecordStructure senderKeyRecordStructure = SenderKeyRecordStructure.parseFrom(serialized);
+            SenderKeyRecordStructure senderKeyRecordStructure = SenderKeyRecordStructure.Parser.ParseFrom(serialized);
 
-            foreach (StorageProtos.SenderKeyStateStructure structure in senderKeyRecordStructure.getSenderKeyStatesList())
+            foreach (SenderKeyStateStructure structure in senderKeyRecordStructure.SenderKeyStates)
             {
-                this.senderKeyStates.add(new SenderKeyState(structure));
+                this.senderKeyStates.AddFirst(new SenderKeyState(structure));
             }
         }
 
         public bool isEmpty()
         {
-            return senderKeyStates.isEmpty();
+            return senderKeyStates.Count == 0;
         }
 
-        // throws InvalidKeyIdException
         public SenderKeyState getSenderKeyState()
         {
-            if (!senderKeyStates.isEmpty())
+            if (!isEmpty())
             {
-                return senderKeyStates.get(0);
+                return senderKeyStates.First.Value;
             }
             else
             {
@@ -43,8 +61,7 @@ namespace LibSignal.Protocol.Net.Groups.State
             }
         }
 
-        // throws InvalidKeyIdException
-        public SenderKeyState getSenderKeyState(int keyId)
+        public SenderKeyState getSenderKeyState(uint keyId)
         {
             foreach (SenderKeyState state in senderKeyStates)
             {
@@ -57,32 +74,35 @@ namespace LibSignal.Protocol.Net.Groups.State
             throw new InvalidKeyIdException("No keys for: " + keyId);
         }
 
-        public void addSenderKeyState(int id, int iteration, byte[] chainKey, ECPublicKey signatureKey)
+        public void addSenderKeyState(uint id, uint iteration, byte[] chainKey, ECPublicKey signatureKey)
         {
-            senderKeyStates.addFirst(new SenderKeyState(id, iteration, chainKey, signatureKey));
+            senderKeyStates.AddFirst(new SenderKeyState(id, iteration, chainKey, signatureKey));
 
-            if (senderKeyStates.size() > MAX_STATES)
+            if (senderKeyStates.Count > MAX_STATES)
             {
-                senderKeyStates.removeLast();
+                senderKeyStates.RemoveLast();
             }
         }
 
-        public void setSenderKeyState(int id, int iteration, byte[] chainKey, ECKeyPair signatureKey)
+        public void setSenderKeyState(uint id, uint iteration, byte[] chainKey, ECKeyPair signatureKey)
         {
             senderKeyStates.Clear();
-            senderKeyStates.Add(new SenderKeyState(id, iteration, chainKey, signatureKey));
+            senderKeyStates.AddFirst(new SenderKeyState(id, iteration, chainKey, signatureKey));
         }
 
         public byte[] serialize()
         {
-            SenderKeyRecordStructure.Builder recordStructure = SenderKeyRecordStructure.newBuilder();
+            SenderKeyRecordStructure recordStructure = new SenderKeyRecordStructure
+            {
 
-            foreach (SenderKeyState senderKeyState in senderKeyStates) {
-                recordStructure.addSenderKeyStates(senderKeyState.getStructure());
+            };
+
+            foreach (SenderKeyState senderKeyState in senderKeyStates)
+            {
+                recordStructure.SenderKeyStates.Add(senderKeyState.getStructure());
             }
 
-            return recordStructure.build().toByteArray();
+            return recordStructure.ToByteArray();
         }
     }
-
 }

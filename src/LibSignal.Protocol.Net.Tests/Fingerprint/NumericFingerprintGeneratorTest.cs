@@ -1,169 +1,198 @@
-package org.whispersystems.libsignal.fingerprint;
+/** 
+ * Copyright (C) 2017 langboost, golf1052
+ * 
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * 
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 
-import junit.framework.TestCase;
+using System.Text;
+using libsignal;
+using libsignal.ecc;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-import org.whispersystems.libsignal.IdentityKey;
-import org.whispersystems.libsignal.ecc.Curve;
-import org.whispersystems.libsignal.ecc.ECKeyPair;
+namespace org.whispersystems.libsignal.fingerprint
+{
+    [TestClass]
+    public class NumericFingerprintGeneratorTest
+    {
+        private static readonly byte[] ALICE_IDENTITY = { 0x05, 0x06, 0x86, 0x3b, 0xc6, 0x6d, 0x02, 0xb4, 0x0d, 0x27, 0xb8, 0xd4, 0x9c, 0xa7, 0xc0, 0x9e, 0x92, 0x39, 0x23, 0x6f, 0x9d, 0x7d, 0x25, 0xd6, 0xfc, 0xca, 0x5c, 0xe1, 0x3c, 0x70, 0x64, 0xd8, 0x68 };
+        private static readonly byte[] BOB_IDENTITY = { 0x05, 0xf7, 0x81, 0xb6, 0xfb, 0x32, 0xfe, 0xd9, 0xba, 0x1c, 0xf2, 0xde, 0x97, 0x8d, 0x4d, 0x5d, 0xa2, 0x8d, 0xc3, 0x40, 0x46, 0xae, 0x81, 0x44, 0x02, 0xb5, 0xc0, 0xdb, 0xd9, 0x6f, 0xda, 0x90, 0x7b };
 
-import java.util.Arrays;
+        private const int VERSION_1 = 1;
+        private const string DISPLAYABLE_FINGERPRINT_V1 = "300354477692869396892869876765458257569162576843440918079131";
+        private static readonly byte[] ALICE_SCANNABLE_FINGERPRINT_V1 = new byte[] { 0x08, 0x01, 0x12, 0x22, 0x0a, 0x20, 0x1e, 0x30, 0x1a, 0x03, 0x53, 0xdc, 0xe3, 0xdb, 0xe7, 0x68, 0x4c, 0xb8, 0x33, 0x6e, 0x85, 0x13, 0x6c, 0xdc, 0x0e, 0xe9, 0x62, 0x19, 0x49, 0x4a, 0xda, 0x30, 0x5d, 0x62, 0xa7, 0xbd, 0x61, 0xdf, 0x1a, 0x22, 0x0a, 0x20, 0xd6, 0x2c, 0xbf, 0x73, 0xa1, 0x15, 0x92, 0x01, 0x5b, 0x6b, 0x9f, 0x16, 0x82, 0xac, 0x30, 0x6f, 0xea, 0x3a, 0xaf, 0x38, 0x85, 0xb8, 0x4d, 0x12, 0xbc, 0xa6, 0x31, 0xe9, 0xd4, 0xfb, 0x3a, 0x4d };
+        private static readonly byte[] BOB_SCANNABLE_FINGERPRINT_V1 = new byte[] { 0x08, 0x01, 0x12, 0x22, 0x0a, 0x20, 0xd6, 0x2c, 0xbf, 0x73, 0xa1, 0x15, 0x92, 0x01, 0x5b, 0x6b, 0x9f, 0x16, 0x82, 0xac, 0x30, 0x6f, 0xea, 0x3a, 0xaf, 0x38, 0x85, 0xb8, 0x4d, 0x12, 0xbc, 0xa6, 0x31, 0xe9, 0xd4, 0xfb, 0x3a, 0x4d, 0x1a, 0x22, 0x0a, 0x20, 0x1e, 0x30, 0x1a, 0x03, 0x53, 0xdc, 0xe3, 0xdb, 0xe7, 0x68, 0x4c, 0xb8, 0x33, 0x6e, 0x85, 0x13, 0x6c, 0xdc, 0x0e, 0xe9, 0x62, 0x19, 0x49, 0x4a, 0xda, 0x30, 0x5d, 0x62, 0xa7, 0xbd, 0x61, 0xdf };
 
-public class NumericFingerprintGeneratorTest extends TestCase {
+        private const int VERSION_2 = 2;
+        private const string DISPLAYABLE_FINGERPRINT_V2 = DISPLAYABLE_FINGERPRINT_V1;
+        private static readonly byte[] ALICE_SCANNABLE_FINGERPRINT_V2 = new byte[] { 0x08, 0x02, 0x12, 0x22, 0x0a, 0x20, 0x1e, 0x30, 0x1a, 0x03, 0x53, 0xdc, 0xe3, 0xdb, 0xe7, 0x68, 0x4c, 0xb8, 0x33, 0x6e, 0x85, 0x13, 0x6c, 0xdc, 0x0e, 0xe9, 0x62, 0x19, 0x49, 0x4a, 0xda, 0x30, 0x5d, 0x62, 0xa7, 0xbd, 0x61, 0xdf, 0x1a, 0x22, 0x0a, 0x20, 0xd6, 0x2c, 0xbf, 0x73, 0xa1, 0x15, 0x92, 0x01, 0x5b, 0x6b, 0x9f, 0x16, 0x82, 0xac, 0x30, 0x6f, 0xea, 0x3a, 0xaf, 0x38, 0x85, 0xb8, 0x4d, 0x12, 0xbc, 0xa6, 0x31, 0xe9, 0xd4, 0xfb, 0x3a, 0x4d };
+        private static readonly byte[] BOB_SCANNABLE_FINGERPRINT_V2 = new byte[] { 0x08, 0x02, 0x12, 0x22, 0x0a, 0x20, 0xd6, 0x2c, 0xbf, 0x73, 0xa1, 0x15, 0x92, 0x01, 0x5b, 0x6b, 0x9f, 0x16, 0x82, 0xac, 0x30, 0x6f, 0xea, 0x3a, 0xaf, 0x38, 0x85, 0xb8, 0x4d, 0x12, 0xbc, 0xa6, 0x31, 0xe9, 0xd4, 0xfb, 0x3a, 0x4d, 0x1a, 0x22, 0x0a, 0x20, 0x1e, 0x30, 0x1a, 0x03, 0x53, 0xdc, 0xe3, 0xdb, 0xe7, 0x68, 0x4c, 0xb8, 0x33, 0x6e, 0x85, 0x13, 0x6c, 0xdc, 0x0e, 0xe9, 0x62, 0x19, 0x49, 0x4a, 0xda, 0x30, 0x5d, 0x62, 0xa7, 0xbd, 0x61, 0xdf };
 
-  private static final byte[] ALICE_IDENTITY = {(byte) 0x05, (byte) 0x06, (byte) 0x86, (byte) 0x3b, (byte) 0xc6, (byte) 0x6d, (byte) 0x02, (byte) 0xb4, (byte) 0x0d, (byte) 0x27, (byte) 0xb8, (byte) 0xd4, (byte) 0x9c, (byte) 0xa7, (byte) 0xc0, (byte) 0x9e, (byte) 0x92, (byte) 0x39, (byte) 0x23, (byte) 0x6f, (byte) 0x9d, (byte) 0x7d, (byte) 0x25, (byte) 0xd6, (byte) 0xfc, (byte) 0xca, (byte) 0x5c, (byte) 0xe1, (byte) 0x3c, (byte) 0x70, (byte) 0x64, (byte) 0xd8, (byte) 0x68};
-  private static final byte[] BOB_IDENTITY   = {(byte) 0x05, (byte) 0xf7, (byte) 0x81, (byte) 0xb6, (byte) 0xfb, (byte) 0x32, (byte) 0xfe, (byte) 0xd9, (byte) 0xba, (byte) 0x1c, (byte) 0xf2, (byte) 0xde, (byte) 0x97, (byte) 0x8d, (byte) 0x4d, (byte) 0x5d, (byte) 0xa2, (byte) 0x8d, (byte) 0xc3, (byte) 0x40, (byte) 0x46, (byte) 0xae, (byte) 0x81, (byte) 0x44, (byte) 0x02, (byte) 0xb5, (byte) 0xc0, (byte) 0xdb, (byte) 0xd9, (byte) 0x6f, (byte) 0xda, (byte) 0x90, (byte) 0x7b};
+        [TestMethod]
+        public void testVectorsVersion1()
+        {
+            IdentityKey aliceIdentityKey = new IdentityKey(ALICE_IDENTITY, 0);
+            IdentityKey bobIdentityKey = new IdentityKey(BOB_IDENTITY, 0);
+            byte[] aliceStableId = Encoding.UTF8.GetBytes("+14152222222");
+            byte[] bobStableId = Encoding.UTF8.GetBytes("+14153333333");
 
-  private static final int    VERSION_1                      = 1;
-  private static final String DISPLAYABLE_FINGERPRINT_V1     = "300354477692869396892869876765458257569162576843440918079131";
-  private static final byte[] ALICE_SCANNABLE_FINGERPRINT_V1 = new byte[]{(byte)0x08, (byte)0x01, (byte)0x12, (byte)0x22, (byte)0x0a, (byte)0x20, (byte)0x1e, (byte)0x30, (byte)0x1a, (byte)0x03, (byte)0x53, (byte)0xdc, (byte)0xe3, (byte)0xdb, (byte)0xe7, (byte)0x68, (byte)0x4c, (byte)0xb8, (byte)0x33, (byte)0x6e, (byte)0x85, (byte)0x13, (byte)0x6c, (byte)0xdc, (byte)0x0e, (byte)0xe9, (byte)0x62, (byte)0x19, (byte)0x49, (byte)0x4a, (byte)0xda, (byte)0x30, (byte)0x5d, (byte)0x62, (byte)0xa7, (byte)0xbd, (byte)0x61, (byte)0xdf, (byte)0x1a, (byte)0x22, (byte)0x0a, (byte)0x20, (byte)0xd6, (byte)0x2c, (byte)0xbf, (byte)0x73, (byte)0xa1, (byte)0x15, (byte)0x92, (byte)0x01, (byte)0x5b, (byte)0x6b, (byte)0x9f, (byte)0x16, (byte)0x82, (byte)0xac, (byte)0x30, (byte)0x6f, (byte)0xea, (byte)0x3a, (byte)0xaf, (byte)0x38, (byte)0x85, (byte)0xb8, (byte)0x4d, (byte)0x12, (byte)0xbc, (byte)0xa6, (byte)0x31, (byte)0xe9, (byte)0xd4, (byte)0xfb, (byte)0x3a, (byte)0x4d};
-  private static final byte[] BOB_SCANNABLE_FINGERPRINT_V1   = new byte[]{(byte)0x08, (byte)0x01, (byte)0x12, (byte)0x22, (byte)0x0a, (byte)0x20, (byte)0xd6, (byte)0x2c, (byte)0xbf, (byte)0x73, (byte)0xa1, (byte)0x15, (byte)0x92, (byte)0x01, (byte)0x5b, (byte)0x6b, (byte)0x9f, (byte)0x16, (byte)0x82, (byte)0xac, (byte)0x30, (byte)0x6f, (byte)0xea, (byte)0x3a, (byte)0xaf, (byte)0x38, (byte)0x85, (byte)0xb8, (byte)0x4d, (byte)0x12, (byte)0xbc, (byte)0xa6, (byte)0x31, (byte)0xe9, (byte)0xd4, (byte)0xfb, (byte)0x3a, (byte)0x4d, (byte)0x1a, (byte)0x22, (byte)0x0a, (byte)0x20, (byte)0x1e, (byte)0x30, (byte)0x1a, (byte)0x03, (byte)0x53, (byte)0xdc, (byte)0xe3, (byte)0xdb, (byte)0xe7, (byte)0x68, (byte)0x4c, (byte)0xb8, (byte)0x33, (byte)0x6e, (byte)0x85, (byte)0x13, (byte)0x6c, (byte)0xdc, (byte)0x0e, (byte)0xe9, (byte)0x62, (byte)0x19, (byte)0x49, (byte)0x4a, (byte)0xda, (byte)0x30, (byte)0x5d, (byte)0x62, (byte)0xa7, (byte)0xbd, (byte)0x61, (byte)0xdf};
+            NumericFingerprintGenerator generator = new NumericFingerprintGenerator(5200);
 
-  private static final int    VERSION_2                      = 2;
-  private static final String DISPLAYABLE_FINGERPRINT_V2     = DISPLAYABLE_FINGERPRINT_V1;
-  private static final byte[] ALICE_SCANNABLE_FINGERPRINT_V2 = new byte[]{(byte)0x08, (byte)0x02, (byte)0x12, (byte)0x22, (byte)0x0a, (byte)0x20, (byte)0x1e, (byte)0x30, (byte)0x1a, (byte)0x03, (byte)0x53, (byte)0xdc, (byte)0xe3, (byte)0xdb, (byte)0xe7, (byte)0x68, (byte)0x4c, (byte)0xb8, (byte)0x33, (byte)0x6e, (byte)0x85, (byte)0x13, (byte)0x6c, (byte)0xdc, (byte)0x0e, (byte)0xe9, (byte)0x62, (byte)0x19, (byte)0x49, (byte)0x4a, (byte)0xda, (byte)0x30, (byte)0x5d, (byte)0x62, (byte)0xa7, (byte)0xbd, (byte)0x61, (byte)0xdf, (byte)0x1a, (byte)0x22, (byte)0x0a, (byte)0x20, (byte)0xd6, (byte)0x2c, (byte)0xbf, (byte)0x73, (byte)0xa1, (byte)0x15, (byte)0x92, (byte)0x01, (byte)0x5b, (byte)0x6b, (byte)0x9f, (byte)0x16, (byte)0x82, (byte)0xac, (byte)0x30, (byte)0x6f, (byte)0xea, (byte)0x3a, (byte)0xaf, (byte)0x38, (byte)0x85, (byte)0xb8, (byte)0x4d, (byte)0x12, (byte)0xbc, (byte)0xa6, (byte)0x31, (byte)0xe9, (byte)0xd4, (byte)0xfb, (byte)0x3a, (byte)0x4d};
-  private static final byte[] BOB_SCANNABLE_FINGERPRINT_V2   = new byte[]{(byte)0x08, (byte)0x02, (byte)0x12, (byte)0x22, (byte)0x0a, (byte)0x20, (byte)0xd6, (byte)0x2c, (byte)0xbf, (byte)0x73, (byte)0xa1, (byte)0x15, (byte)0x92, (byte)0x01, (byte)0x5b, (byte)0x6b, (byte)0x9f, (byte)0x16, (byte)0x82, (byte)0xac, (byte)0x30, (byte)0x6f, (byte)0xea, (byte)0x3a, (byte)0xaf, (byte)0x38, (byte)0x85, (byte)0xb8, (byte)0x4d, (byte)0x12, (byte)0xbc, (byte)0xa6, (byte)0x31, (byte)0xe9, (byte)0xd4, (byte)0xfb, (byte)0x3a, (byte)0x4d, (byte)0x1a, (byte)0x22, (byte)0x0a, (byte)0x20, (byte)0x1e, (byte)0x30, (byte)0x1a, (byte)0x03, (byte)0x53, (byte)0xdc, (byte)0xe3, (byte)0xdb, (byte)0xe7, (byte)0x68, (byte)0x4c, (byte)0xb8, (byte)0x33, (byte)0x6e, (byte)0x85, (byte)0x13, (byte)0x6c, (byte)0xdc, (byte)0x0e, (byte)0xe9, (byte)0x62, (byte)0x19, (byte)0x49, (byte)0x4a, (byte)0xda, (byte)0x30, (byte)0x5d, (byte)0x62, (byte)0xa7, (byte)0xbd, (byte)0x61, (byte)0xdf};
+            Fingerprint aliceFingerprint = generator.createFor(VERSION_1,
+                aliceStableId, aliceIdentityKey,
+                bobStableId, bobIdentityKey);
 
-  public void testVectorsVersion1() throws Exception {
-    IdentityKey aliceIdentityKey = new IdentityKey(ALICE_IDENTITY, 0);
-    IdentityKey bobIdentityKey   = new IdentityKey(BOB_IDENTITY, 0);
-    byte[]      aliceStableId    = "+14152222222".getBytes();
-    byte[]      bobStableId      = "+14153333333".getBytes();
+            Fingerprint bobFingerprint = generator.createFor(VERSION_1,
+                bobStableId, bobIdentityKey,
+                aliceStableId, aliceIdentityKey);
 
-    NumericFingerprintGenerator generator = new NumericFingerprintGenerator(5200);
+            Assert.AreEqual(DISPLAYABLE_FINGERPRINT_V1, aliceFingerprint.getDisplayableFingerprint().getDisplayText());
+            Assert.AreEqual(DISPLAYABLE_FINGERPRINT_V1, bobFingerprint.getDisplayableFingerprint().getDisplayText());
 
-    Fingerprint aliceFingerprint = generator.createFor(VERSION_1,
-                                                      aliceStableId, aliceIdentityKey,
-                                                      bobStableId, bobIdentityKey);
+            CollectionAssert.AreEqual(ALICE_SCANNABLE_FINGERPRINT_V1, aliceFingerprint.getScannableFingerprint().getSerialized());
+            CollectionAssert.AreEqual(BOB_SCANNABLE_FINGERPRINT_V1, bobFingerprint.getScannableFingerprint().getSerialized());
+        }
 
-    Fingerprint bobFingerprint = generator.createFor(VERSION_1,
-                                                     bobStableId, bobIdentityKey,
-                                                     aliceStableId, aliceIdentityKey);
+        [TestMethod]
+        public void testVectorsVersion2()
+        {
+            IdentityKey aliceIdentityKey = new IdentityKey(ALICE_IDENTITY, 0);
+            IdentityKey bobIdentityKey = new IdentityKey(BOB_IDENTITY, 0);
+            byte[] aliceStableId = Encoding.UTF8.GetBytes("+14152222222");
+            byte[] bobStableId = Encoding.UTF8.GetBytes("+14153333333");
 
-    assertEquals(aliceFingerprint.getDisplayableFingerprint().getDisplayText(), DISPLAYABLE_FINGERPRINT_V1);
-    assertEquals(bobFingerprint.getDisplayableFingerprint().getDisplayText(), DISPLAYABLE_FINGERPRINT_V1);
+            NumericFingerprintGenerator generator = new NumericFingerprintGenerator(5200);
 
-    assertTrue(Arrays.equals(aliceFingerprint.getScannableFingerprint().getSerialized(), ALICE_SCANNABLE_FINGERPRINT_V1));
-    assertTrue(Arrays.equals(bobFingerprint.getScannableFingerprint().getSerialized(), BOB_SCANNABLE_FINGERPRINT_V1));
-  }
+            Fingerprint aliceFingerprint = generator.createFor(VERSION_2,
+                aliceStableId, aliceIdentityKey,
+                bobStableId, bobIdentityKey);
 
-  public void testVectorsVersion2() throws Exception {
-    IdentityKey aliceIdentityKey = new IdentityKey(ALICE_IDENTITY, 0);
-    IdentityKey bobIdentityKey   = new IdentityKey(BOB_IDENTITY, 0);
-    byte[]      aliceStableId    = "+14152222222".getBytes();
-    byte[]      bobStableId      = "+14153333333".getBytes();
+            Fingerprint bobFingerprint = generator.createFor(VERSION_2,
+                bobStableId, bobIdentityKey,
+                aliceStableId, aliceIdentityKey);
 
-    NumericFingerprintGenerator generator = new NumericFingerprintGenerator(5200);
+            Assert.AreEqual(DISPLAYABLE_FINGERPRINT_V2, aliceFingerprint.getDisplayableFingerprint().getDisplayText());
+            Assert.AreEqual(DISPLAYABLE_FINGERPRINT_V2, bobFingerprint.getDisplayableFingerprint().getDisplayText());
 
-    Fingerprint aliceFingerprint = generator.createFor(VERSION_2,
-                                                      aliceStableId, aliceIdentityKey,
-                                                      bobStableId, bobIdentityKey);
+            CollectionAssert.AreEqual(ALICE_SCANNABLE_FINGERPRINT_V2, aliceFingerprint.getScannableFingerprint().getSerialized());
+            CollectionAssert.AreEqual(BOB_SCANNABLE_FINGERPRINT_V2, bobFingerprint.getScannableFingerprint().getSerialized());
+        }
 
-    Fingerprint bobFingerprint = generator.createFor(VERSION_2,
-                                                     bobStableId, bobIdentityKey,
-                                                     aliceStableId, aliceIdentityKey);
+        [TestMethod]
+        public void testMatchingFingerprints()
+        {
+            ECKeyPair aliceKeyPair = Curve.generateKeyPair();
+            ECKeyPair bobKeyPair = Curve.generateKeyPair();
 
-    assertEquals(aliceFingerprint.getDisplayableFingerprint().getDisplayText(), DISPLAYABLE_FINGERPRINT_V2);
-    assertEquals(bobFingerprint.getDisplayableFingerprint().getDisplayText(), DISPLAYABLE_FINGERPRINT_V2);
+            IdentityKey aliceIdentityKey = new IdentityKey(aliceKeyPair.getPublicKey());
+            IdentityKey bobIdentityKey = new IdentityKey(bobKeyPair.getPublicKey());
 
-    assertTrue(Arrays.equals(aliceFingerprint.getScannableFingerprint().getSerialized(), ALICE_SCANNABLE_FINGERPRINT_V2));
-    assertTrue(Arrays.equals(bobFingerprint.getScannableFingerprint().getSerialized(), BOB_SCANNABLE_FINGERPRINT_V2));
-  }
+            NumericFingerprintGenerator generator = new NumericFingerprintGenerator(1024);
+            Fingerprint aliceFingerprint = generator.createFor(VERSION_1,
+                Encoding.UTF8.GetBytes("+14152222222"), aliceIdentityKey,
+                Encoding.UTF8.GetBytes("+14153333333"), bobIdentityKey);
 
-  public void testMatchingFingerprints() throws FingerprintVersionMismatchException, FingerprintIdentifierMismatchException, FingerprintParsingException {
-    ECKeyPair aliceKeyPair = Curve.generateKeyPair();
-    ECKeyPair bobKeyPair   = Curve.generateKeyPair();
+            Fingerprint bobFingerprint = generator.createFor(VERSION_1,
+                Encoding.UTF8.GetBytes("+14153333333"), bobIdentityKey,
+                Encoding.UTF8.GetBytes("+14152222222"), aliceIdentityKey);
 
-    IdentityKey aliceIdentityKey = new IdentityKey(aliceKeyPair.getPublicKey());
-    IdentityKey bobIdentityKey   = new IdentityKey(bobKeyPair.getPublicKey());
+            Assert.AreEqual<string>(aliceFingerprint.getDisplayableFingerprint().getDisplayText(),
+                         bobFingerprint.getDisplayableFingerprint().getDisplayText());
 
-    NumericFingerprintGenerator generator        = new NumericFingerprintGenerator(1024);
-    Fingerprint                 aliceFingerprint = generator.createFor(VERSION_1,
-                                                                       "+14152222222".getBytes(), aliceIdentityKey,
-                                                                       "+14153333333".getBytes(), bobIdentityKey);
+            Assert.IsTrue(
+                aliceFingerprint.getScannableFingerprint().compareTo(
+                    bobFingerprint.getScannableFingerprint().getSerialized()));
+            Assert.IsTrue(
+                bobFingerprint.getScannableFingerprint().compareTo(
+                    aliceFingerprint.getScannableFingerprint().getSerialized()));
 
-    Fingerprint bobFingerprint = generator.createFor(VERSION_1,
-                                                     "+14153333333".getBytes(), bobIdentityKey,
-                                                     "+14152222222".getBytes(), aliceIdentityKey);
+            Assert.AreEqual<int>(aliceFingerprint.getDisplayableFingerprint().getDisplayText().Length, 60);
+        }
 
-    assertEquals(aliceFingerprint.getDisplayableFingerprint().getDisplayText(),
-                 bobFingerprint.getDisplayableFingerprint().getDisplayText());
+        [TestMethod]
+        public void testMismatchingFingerprints()
+        {
+            ECKeyPair aliceKeyPair = Curve.generateKeyPair();
+            ECKeyPair bobKeyPair = Curve.generateKeyPair();
+            ECKeyPair mitmKeyPair = Curve.generateKeyPair();
 
-    assertTrue(aliceFingerprint.getScannableFingerprint().compareTo(bobFingerprint.getScannableFingerprint().getSerialized()));
-    assertTrue(bobFingerprint.getScannableFingerprint().compareTo(aliceFingerprint.getScannableFingerprint().getSerialized()));
+            IdentityKey aliceIdentityKey = new IdentityKey(aliceKeyPair.getPublicKey());
+            IdentityKey bobIdentityKey = new IdentityKey(bobKeyPair.getPublicKey());
+            IdentityKey mitmIdentityKey = new IdentityKey(mitmKeyPair.getPublicKey());
 
-    assertEquals(aliceFingerprint.getDisplayableFingerprint().getDisplayText().length(), 60);
-  }
+            NumericFingerprintGenerator generator = new NumericFingerprintGenerator(1024);
+            Fingerprint aliceFingerprint = generator.createFor(VERSION_1,
+                Encoding.UTF8.GetBytes("+14152222222"), aliceIdentityKey,
+                Encoding.UTF8.GetBytes("+14153333333"), mitmIdentityKey);
 
-  public void testMismatchingFingerprints() throws FingerprintVersionMismatchException, FingerprintIdentifierMismatchException, FingerprintParsingException {
-    ECKeyPair aliceKeyPair = Curve.generateKeyPair();
-    ECKeyPair bobKeyPair   = Curve.generateKeyPair();
-    ECKeyPair mitmKeyPair  = Curve.generateKeyPair();
+            Fingerprint bobFingerprint = generator.createFor(VERSION_1,
+                Encoding.UTF8.GetBytes("+14153333333"), bobIdentityKey,
+                Encoding.UTF8.GetBytes("+14152222222"), aliceIdentityKey);
 
-    IdentityKey aliceIdentityKey = new IdentityKey(aliceKeyPair.getPublicKey());
-    IdentityKey bobIdentityKey   = new IdentityKey(bobKeyPair.getPublicKey());
-    IdentityKey mitmIdentityKey  = new IdentityKey(mitmKeyPair.getPublicKey());
+            Assert.AreNotEqual(aliceFingerprint.getDisplayableFingerprint().getDisplayText(),
+                          bobFingerprint.getDisplayableFingerprint().getDisplayText());
 
-    NumericFingerprintGenerator generator        = new NumericFingerprintGenerator(1024);
-    Fingerprint                 aliceFingerprint = generator.createFor(VERSION_1,
-                                                                       "+14152222222".getBytes(), aliceIdentityKey,
-                                                                       "+14153333333".getBytes(), mitmIdentityKey);
+            Assert.IsFalse(aliceFingerprint.getScannableFingerprint().compareTo(bobFingerprint.getScannableFingerprint().getSerialized()));
+            Assert.IsFalse(bobFingerprint.getScannableFingerprint().compareTo(aliceFingerprint.getScannableFingerprint().getSerialized()));
+        }
 
-    Fingerprint bobFingerprint = generator.createFor(VERSION_1,
-                                                     "+14153333333".getBytes(), bobIdentityKey,
-                                                     "+14152222222".getBytes(), aliceIdentityKey);
+        [TestMethod]
+        public void testMismatchingIdentifiers()
+        {
+            ECKeyPair aliceKeyPair = Curve.generateKeyPair();
+            ECKeyPair bobKeyPair = Curve.generateKeyPair();
 
-    assertFalse(aliceFingerprint.getDisplayableFingerprint().getDisplayText().equals(
-                bobFingerprint.getDisplayableFingerprint().getDisplayText()));
+            IdentityKey aliceIdentityKey = new IdentityKey(aliceKeyPair.getPublicKey());
+            IdentityKey bobIdentityKey = new IdentityKey(bobKeyPair.getPublicKey());
 
-    assertFalse(aliceFingerprint.getScannableFingerprint().compareTo(bobFingerprint.getScannableFingerprint().getSerialized()));
-    assertFalse(bobFingerprint.getScannableFingerprint().compareTo(aliceFingerprint.getScannableFingerprint().getSerialized()));
-  }
+            NumericFingerprintGenerator generator = new NumericFingerprintGenerator(1024);
+            Fingerprint aliceFingerprint = generator.createFor(VERSION_1,
+                Encoding.UTF8.GetBytes("+141512222222"), aliceIdentityKey,
+                Encoding.UTF8.GetBytes("+14153333333"), bobIdentityKey);
 
-  public void testMismatchingIdentifiers() throws FingerprintVersionMismatchException, FingerprintParsingException {
-    ECKeyPair aliceKeyPair = Curve.generateKeyPair();
-    ECKeyPair bobKeyPair   = Curve.generateKeyPair();
+            Fingerprint bobFingerprint = generator.createFor(VERSION_1,
+                Encoding.UTF8.GetBytes("+14153333333"), bobIdentityKey,
+                Encoding.UTF8.GetBytes("+14152222222"), aliceIdentityKey);
 
-    IdentityKey aliceIdentityKey = new IdentityKey(aliceKeyPair.getPublicKey());
-    IdentityKey bobIdentityKey   = new IdentityKey(bobKeyPair.getPublicKey());
+            Assert.AreNotEqual(aliceFingerprint.getDisplayableFingerprint().getDisplayText(),
+                          bobFingerprint.getDisplayableFingerprint().getDisplayText());
+            Assert.IsFalse(aliceFingerprint.getScannableFingerprint().compareTo(bobFingerprint.getScannableFingerprint().getSerialized()));
+            Assert.IsFalse(bobFingerprint.getScannableFingerprint().compareTo(aliceFingerprint.getScannableFingerprint().getSerialized()));
+        }
 
-    NumericFingerprintGenerator generator        = new NumericFingerprintGenerator(1024);
-    Fingerprint                 aliceFingerprint = generator.createFor(VERSION_1,
-                                                                       "+141512222222".getBytes(), aliceIdentityKey,
-                                                                       "+14153333333".getBytes(), bobIdentityKey);
+        [TestMethod]
+        public void testDifferentVersionsMakeSameFingerPrintsButDifferentScannable()
+        {
+            IdentityKey aliceIdentityKey = new IdentityKey(ALICE_IDENTITY, 0);
+            IdentityKey bobIdentityKey = new IdentityKey(BOB_IDENTITY, 0);
+            byte[] aliceStableId = Encoding.UTF8.GetBytes("+14152222222");
+            byte[] bobStableId = Encoding.UTF8.GetBytes("+14153333333");
 
-    Fingerprint bobFingerprint = generator.createFor(VERSION_1,
-                                                     "+14153333333".getBytes(), bobIdentityKey,
-                                                     "+14152222222".getBytes(), aliceIdentityKey);
+            NumericFingerprintGenerator generator = new NumericFingerprintGenerator(5200);
 
-    assertFalse(aliceFingerprint.getDisplayableFingerprint().getDisplayText().equals(
-                bobFingerprint.getDisplayableFingerprint().getDisplayText()));
+            Fingerprint aliceFingerprintV1 = generator.createFor(VERSION_1,
+                aliceStableId, aliceIdentityKey,
+                bobStableId, bobIdentityKey);
 
-    assertFalse(aliceFingerprint.getScannableFingerprint().compareTo(bobFingerprint.getScannableFingerprint().getSerialized()));
-    assertFalse(bobFingerprint.getScannableFingerprint().compareTo(aliceFingerprint.getScannableFingerprint().getSerialized()));
-  }
+            Fingerprint aliceFingerprintV2 = generator.createFor(VERSION_2,
+                aliceStableId, aliceIdentityKey,
+                bobStableId, bobIdentityKey);
 
-  public void testDifferentVersionsMakeSameFingerPrintsButDifferentScannable() throws Exception {
-    IdentityKey aliceIdentityKey = new IdentityKey(ALICE_IDENTITY, 0);
-    IdentityKey bobIdentityKey   = new IdentityKey(BOB_IDENTITY, 0);
-    byte[]      aliceStableId    = "+14152222222".getBytes();
-    byte[]      bobStableId      = "+14153333333".getBytes();
+            Assert.IsTrue(aliceFingerprintV1.getDisplayableFingerprint().getDisplayText() ==
+                aliceFingerprintV2.getDisplayableFingerprint().getDisplayText());
 
-    NumericFingerprintGenerator generator          = new NumericFingerprintGenerator(5200);
-
-    Fingerprint aliceFingerprintV1 = generator.createFor(VERSION_1,
-                                                         aliceStableId, aliceIdentityKey,
-                                                         bobStableId, bobIdentityKey);
-
-    Fingerprint aliceFingerprintV2 = generator.createFor(VERSION_2,
-                                                         aliceStableId, aliceIdentityKey,
-                                                         bobStableId, bobIdentityKey);
-
-
-    assertTrue(aliceFingerprintV1.getDisplayableFingerprint().getDisplayText().equals(
-               aliceFingerprintV2.getDisplayableFingerprint().getDisplayText()));
-
-    assertFalse(Arrays.equals(aliceFingerprintV1.getScannableFingerprint().getSerialized(),
-                              aliceFingerprintV2.getScannableFingerprint().getSerialized()));
-  }
-
+            CollectionAssert.AreNotEqual(aliceFingerprintV1.getScannableFingerprint().getSerialized(),
+                aliceFingerprintV2.getScannableFingerprint().getSerialized());
+        }
+    }
 }
