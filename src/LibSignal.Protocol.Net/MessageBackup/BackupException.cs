@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 
 namespace LibSignal.MessageBackup;
 
@@ -46,4 +47,7 @@ public sealed class BackupException : Exception
 
     /// <summary>The stage that reported the failure.</summary>
     public BackupError Error { get; }
+
+    /// <summary>Unknown field diagnostics available when this failure was reported.</summary>
+    public IReadOnlyList<UnknownBackupField> UnknownFields { get; internal set; } = Array.Empty<UnknownBackupField>();
 }

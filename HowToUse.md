@@ -2,6 +2,33 @@
 
 Use `LibSignal.Core` for addresses and Curve25519 keys, and `LibSignal.Protocol` for sessions, sender keys, sealed sender and safety numbers. The protocol API takes asynchronous stores. `InMemoryProtocolStore` implements the store interfaces for local use and testing.
 
+## Validate and inspect a message backup
+
+```csharp
+using LibSignal.AccountKeys;
+using LibSignal.Core;
+using LibSignal.MessageBackup;
+
+var entropy = AccountEntropyPool.Parse(recoverySecret);
+var aci = new Aci(accountUuid);
+var key = MessageBackupKey.Derive(entropy, aci, forwardSecrecyToken);
+byte[] container = File.ReadAllBytes(backupPath);
+
+var result = MessageBackup.Validate(container, key, BackupPurpose.RemoteBackup);
+if (result.Error is { } error)
+    throw error;
+
+foreach (var field in result.UnknownFields)
+    Console.WriteLine(field);
+
+using var frames = BackupContainer.Open(container, key);
+string comparableJson = ComparableBackup.Read(frames, BackupPurpose.RemoteBackup).Json;
+```
+
+Omit the forward secrecy token for legacy backups. The overload accepting a `BackupKey` and backup ID supports local backups created with a different ACI. Choose `DeviceTransfer`, `RemoteBackup`, or `TakeoutExport` to match how the backup was created.
+
+Use `BackupFrames.Write` to write a header and frames, then pass the length-delimited stream to `BackupContainer.Encrypt`. Supply the forward secrecy metadata for the modern container format. `LibSignal.MessageBackup.Json.BackupJsonExporter` sanitizes keys and disappearing content from a takeout export. Comparable JSON contains private backup data.
+
 ## Provision a secondary device
 
 The secondary uploads its v2 public key and puts the key hash and preshared key in its QR code. The primary checks the downloaded public key against that QR code hash before encrypting its serialized provisioning message.

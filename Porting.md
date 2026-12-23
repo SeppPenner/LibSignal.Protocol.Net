@@ -31,8 +31,8 @@ interop tests against the official library green, then commit and push to master
 | 5 | Ristretto255, Lizard, Poksho, zkcredential, account keys, zkgroup and usernames | curve25519-dalek, rust/poksho, rust/zkcredential, rust/account-keys, rust/zkgroup, rust/usernames | Rust vectors, libsodium comparisons, bidirectional credential and username interop | done |
 | 6 | Device provisioning, device transfer, attestation, and enclave clients | rust/provisioning, rust/device-transfer, rust/attest, rust/svrb, rust/net (CDSI, SVR2, SVRB) | Rust fixtures, fake transports, and offline Node interop | ported |
 | 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | ported with gaps below |
-| 8 | Media, crypto helpers, and attachment crypto | rust/media, rust/crypto | interop where exposed | open |
-| 11 | message-backup | rust/message-backup | libsignal test cases | open |
+| 8 | Message backup | rust/message-backup | Upstream fixtures and official Node interop | ported with gaps below |
+| 9 | Media, crypto helpers, and attachment crypto | rust/media, rust/crypto | interop where exposed | open |
 
 ## Stage 3c verification
 
@@ -208,3 +208,29 @@ The port has these service and platform differences.
   client. The port omits bidirectional message streaming, per-method remote gRPC overrides,
   the exhaustive service-specific error mappings, and unrelated purchase, donation and payment
   service wrappers.
+
+## Stage 8 verification
+
+The test port includes all 46 resources from `rust/message-backup/tests/res`. The 18 valid
+JSON cases are validated and encrypted in both container formats. The 10 invalid JSON cases
+produce the upstream error text, and the two encrypted upstream cases decrypt to their
+expected protobuf data. The canonical, scrambled, and takeout JSON outputs match the three
+upstream expected files byte for byte after normalizing checkout line endings.
+
+The official Node oracle checks both backup key constructors, validates C# output in both
+container formats, and agrees on HMAC failure, semantic errors, nested unknown fields, and
+compression interval sizing. The published Windows npm native binary omits the
+`ComparableBackup_ReadUnencrypted` testing entry point. The comparable-string check uses the
+upstream Rust fixture on that binary and also exercises the live comparison when the native
+entry point is available.
+
+The managed validator processes frames sequentially and retains recipient and chat metadata.
+The encrypted container API snapshots the authenticated body in memory and uses .NET AES and
+gzip. Low-level protobuf and compression errors can use .NET diagnostic text. The randomized
+padding sampler uses the operating system CSPRNG. The encryption helper follows upstream's
+bucketed export path. The compression interval and randomized padding APIs can be used by a
+writer that controls DEFLATE block boundaries.
+
+The port includes upstream unit vectors for keys, framing, sizing, unknown fields, and
+scrambling, plus the complete resource-based integration matrix. The rest of the Rust unit
+error permutations, randomized property tests, and CLI harness remain upstream.

@@ -13,6 +13,7 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `LibSignal.Provisioning` contains the v1 and hybrid HPKE v2 provisioning ciphers and envelope protobuf. `LibSignal.DeviceTransfer` generates RSA keys and self-signed DER certificates.
 - `LibSignal.Attest` validates SGX DCAP and AWS Nitro evidence, and implements the Noise channels used by CDSI, SVR and HSM enclaves. `LibSignal.Svrb` implements secure backup recovery and its protobufs.
 - `LibSignal.Net` contains TLS trust policies, DNS and proxy routes, chat WebSocket and gRPC clients, the registration service, and live and injectable enclave transports. `LibSignal.KeyTrans` verifies key transparency proofs and serializes verified monitoring state.
+- `LibSignal.MessageBackup` contains the backup protobufs, container and key derivation, frame validation, comparable JSON, takeout export, and fixture scrambling.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 
 The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, `BouncyCastle.Cryptography` for AES-256-GCM-SIV, Argon2, BLAKE2b and offline CRL verification, and `System.Formats.Cbor` for Nitro evidence. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
@@ -48,6 +49,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Files ported from curve25519-dalek also retain its BSD-3-Clause notice. Package `ThirdPartyNotices.txt` with the library.
 - Preserve the fixed-width little-endian bincode layouts, version bytes and rejection of trailing bytes for zkgroup wire values. Preserve each SHO domain label, input ordering, and squeeze size. Credential times are Unix epoch seconds.
 - Bind enclave Noise keys to verified evidence. Keep historical SGX TCB allowances inside fixture tests. Preserve signed JSON, DER and COSE inputs as received when checking signatures. Use the timestamps stored with the recorded evidence.
+- Authenticate the message backup container before opening its compressed payload. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
 
 ## Generated protobuf code
 

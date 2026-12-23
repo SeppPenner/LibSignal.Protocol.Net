@@ -50,7 +50,9 @@ public sealed record UnknownBackupField(ulong FrameIndex, string Path, int? Fiel
                 continue;
 
             var value = field.Accessor.GetValue(message);
-            string fieldPath = path.Length == 0 ? field.Name : $"{path}.{field.Name}";
+            string fieldName = field.ContainingOneof is { IsSynthetic: false } group
+                ? $"{group.Name}.{field.Name}" : field.Name;
+            string fieldPath = path.Length == 0 ? fieldName : $"{path}.{fieldName}";
             if (field.IsMap)
             {
                 var valueField = field.MessageType.FindFieldByNumber(2);

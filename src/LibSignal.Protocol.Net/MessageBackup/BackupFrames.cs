@@ -96,6 +96,10 @@ public static class BackupFrames
         {
             throw new BackupException(BackupError.Parse, error.Message, error);
         }
+        catch (InvalidDataException error)
+        {
+            throw new BackupException(BackupError.Parse, error.Message, error);
+        }
     }
 
     internal static T Parse<T>(MessageParser<T> parser, byte[] data) where T : IMessage<T>

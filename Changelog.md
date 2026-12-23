@@ -11,5 +11,7 @@ Change history
 
   Add production and staging networking with Signal TLS trust anchors, system and HTTPS DNS, static fallback addresses, TCP route racing, and HTTP CONNECT, SOCKS5 and Signal TLS proxies. Add authenticated and unauthenticated chat, delivery acknowledgements, send APIs, registration, and HTTP/2 gRPC calls. Connect CDSI, SVR2 and SVRB to the configured SGX enclaves. Add verification and monitoring for key transparency with the upstream service and auditor keys.
 
+  Add message backup key derivation, legacy and forward secrecy containers, protobuf frame validation, comparable JSON, sanitized JSON Lines export, and deterministic fixture scrambling. Verify backup files and validation errors with the official Node.js bindings and the upstream fixtures.
+
 * **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to AGPL-3.0-only, updated the NuGet packages, moved Google.Protobuf to 3.37.1 and regenerated the protobuf classes, fixed all build warnings (XML documentation for the whole public API) and turned warnings into errors.
 * **Version 1.0.0.0 (2019-06-21)** : 1.0 release.

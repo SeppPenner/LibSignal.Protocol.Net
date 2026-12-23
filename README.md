@@ -4,6 +4,8 @@ LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](htt
 
 The library includes v1 and post-quantum v2 device provisioning, device transfer certificates, SGX DCAP and AWS Nitro attestation, and Noise enclave channels. `LibSignal.Net` provides Signal chat WebSocket and HTTP/2 gRPC clients, registration, and live CDSI, SVR2, and SVRB connections. `LibSignal.KeyTrans` verifies key transparency searches and monitoring proofs.
 
+`LibSignal.MessageBackup` derives message backup keys, reads and writes authenticated backup containers, validates backup frames, and produces comparable JSON and sanitized JSON Lines exports.
+
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)
 [![GitHub stars](https://img.shields.io/github/stars/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/stargazers)

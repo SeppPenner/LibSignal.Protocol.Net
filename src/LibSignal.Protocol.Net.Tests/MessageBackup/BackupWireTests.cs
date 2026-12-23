@@ -9,10 +9,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using LibSignal.AccountKeys;
 using LibSignal.Core;
+using LibSignal.MessageBackup.Json;
 using LibSignal.MessageBackup.Proto;
 using LibSignal.MessageBackup.Proto.Test;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -80,6 +82,28 @@ public sealed class BackupWireTests
         CompareFrames(expected, actual);
     }
 
+    /// <summary>Checks fixed-width hexadecimal argument handling.</summary>
+    [TestMethod]
+    [DataRow("bard", "character r at position 2 is not a hex digit")]
+    [DataRow("ab", "got 2 hex digits, expected 4 (2 bytes)")]
+    [DataRow("abc", "got 3 hex digits, expected 4 (2 bytes)")]
+    public void HexArgumentErrors(string value, string expected)
+    {
+        Assert.AreEqual(expected, Assert.ThrowsExactly<FormatException>(() => BackupArguments.ParseHexBytes(value, 2)).Message);
+    }
+
+    /// <summary>Checks the upstream URL scrambler vectors.</summary>
+    [TestMethod]
+    [DataRow("", "")]
+    [DataRow("https://cdn.signal.org/profiles/abc", "https://zujxzBql3QHxEN/yynvh2SI/CH9")]
+    [DataRow("http://cdn.signal.org/profiles/abc", "http://zujxzBql3QHxEN/yynvh2SI/CH9")]
+    [DataRow("profiles/abc", "zujxzBql/3QH")]
+    [DataRow("/profiles/", "/zujxzBql/")]
+    [DataRow("https://cdn.signal.org//abc", "https://zujxzBql3QHxEN//yyn")]
+    [DataRow("ftp://cdn.signal.org/abc", "zujx//zBql3QHxENyynv/h2S")]
+    [DataRow("https://cdn.signal.org/é", "https://zujxzBql3QHxEN/yy")]
+    public void ScrambleUrl(string url, string expected) => Assert.AreEqual(expected, new ScrambleRandom().Url(url));
+
     /// <summary>Checks the authentication failure and metadata error paths.</summary>
     [TestMethod]
     public void RejectsTampering()
@@ -138,6 +162,27 @@ public sealed class BackupWireTests
         Assert.AreEqual("unexpected end of file", error.Message);
     }
 
+    /// <summary>Reads large frames in chunks and rejects an incomplete frame with a huge length prefix.</summary>
+    [TestMethod]
+    public void LargeDelimitedRecords()
+    {
+        using var incomplete = new MemoryStream([0xff, 0xff, 0xff, 0xff, 0x0f]);
+        var error = Assert.ThrowsExactly<BackupException>(() => BackupFrames.ReadRecord(incomplete));
+        Assert.AreEqual(BackupError.Parse, error.Error);
+        Assert.AreEqual("unexpected end of file", error.Message);
+
+        const int length = 3 * 64 * 1024 + 1;
+        using var full = new MemoryStream();
+        using (var prefix = new CodedOutputStream(full, leaveOpen: true))
+            prefix.WriteLength(length);
+        var expected = new byte[length];
+        expected.AsSpan().Fill(0xab);
+        full.Write(expected);
+        full.Position = 0;
+        CollectionAssert.AreEqual(expected, BackupFrames.ReadRecord(full));
+        Assert.IsNull(BackupFrames.ReadRecord(full));
+    }
+
     /// <summary>Reports unknown tags, nested enum values, and repeated and map paths.</summary>
     [TestMethod]
     public void UnknownFields()
@@ -156,13 +201,50 @@ public sealed class BackupWireTests
             new[]
             {
                 "in frame 7, enum has unknown enum value 3",
-                "in frame 7, oneof_message has unknown field with tag 701",
+                "in frame 7, oneof.oneof_message has unknown field with tag 701",
                 "in frame 7, repeated_message[0] has unknown field with tag 701",
                 "in frame 7, map[\"key\"] has unknown field with tag 701",
                 "in frame 7,  has unknown field with tag 701",
             },
             UnknownBackupField.Collect(message, 7).Select(field => field.ToString()).ToArray());
         Assert.AreEqual(expanded, TestMessageWithExtraFields.Parser.ParseFrom(message.ToByteArray()));
+    }
+
+    /// <summary>Matches the upstream deterministic scrambler fixture.</summary>
+    [TestMethod]
+    public void ScrambledCanonical()
+    {
+        using var source = File.OpenRead(Path.Combine(BackupFixtures.Root, "canonical-backup.binproto"));
+        var scrambler = new BackupScrambler();
+        using var destination = new MemoryStream();
+        BackupFrames.Write(destination, scrambler.Scramble(BackupFrames.ReadHeader(source)),
+            BackupFrames.ReadFrames(source).Select(scrambler.Scramble));
+        destination.Position = 0;
+        var actual = ComparableBackup.Read(destination, BackupPurpose.RemoteBackup).Json;
+        var expected = File.ReadAllText(Path.Combine(BackupFixtures.Root, "canonical-backup.scrambled.expected.json"))
+            .ReplaceLineEndings("\n");
+        Assert.AreEqual(expected, actual);
+    }
+
+    /// <summary>Matches the upstream sanitized JSON lines and completion outcome.</summary>
+    [TestMethod]
+    public void TakeoutCanonical()
+    {
+        using var source = File.OpenRead(Path.Combine(BackupFixtures.Root, "canonical-backup.binproto"));
+        var exporter = new BackupJsonExporter(BackupFrames.ReadRecord(source)!);
+        using var batch = new MemoryStream();
+        source.CopyTo(batch);
+        var actual = new StringBuilder(exporter.HeaderLine);
+        foreach (var line in exporter.ExportFrames(batch.ToArray()))
+        {
+            Assert.IsNull(line.Error);
+            if (line.Line is not null)
+                actual.Append('\n').Append(line.Line);
+        }
+        Assert.IsNull(exporter.Finish());
+        var expected = File.ReadAllText(Path.Combine(BackupFixtures.Root, "canonical-backup.takeout-export.expected.jsonl"))
+            .ReplaceLineEndings("\n");
+        Assert.AreEqual(expected, actual.ToString());
     }
 
     private static void CompareFrames(Stream expected, Stream actual)

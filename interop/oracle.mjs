@@ -248,10 +248,13 @@ const operations = {
   },
 
   async comparableMessageBackup({ backup, purpose }) {
+    if (typeof native.ComparableBackup_ReadUnencrypted !== 'function') {
+      return { available: false };
+    }
     const bytes = decode(backup);
     const result = await messageBackup.ComparableBackup.fromUnencrypted(purpose,
       new BackupInput(bytes), BigInt(bytes.length));
-    return { json: result.comparableString(), unknownFields: result.unknownFields };
+    return { available: true, json: result.comparableString(), unknownFields: result.unknownFields };
   },
 
   messageBackupFlushInterval({ position, estimate }) {
