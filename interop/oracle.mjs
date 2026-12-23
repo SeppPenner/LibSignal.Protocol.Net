@@ -198,6 +198,47 @@ function usmcFields(content) {
 }
 
 const operations = {
+  zkCallLinkParams({ root, aci }) {
+    const secret = zkgroup.CallLinkSecretParams.deriveFromRootKey(decode(root));
+    return { secret: encode(secret.serialize()), publicParams: encode(secret.getPublicParams().serialize()),
+      ciphertext: encode(secret.encryptUserId(signal.Aci.parseFromServiceIdString(aci)).serialize()) };
+  },
+  zkCallLinkRequest({ room, randomness }) {
+    const context = zkgroup.CreateCallLinkCredentialRequestContext.forRoomIdWithRandom(decode(room), decode(randomness));
+    return { context: encode(context.serialize()), request: encode(context.getRequest().serialize()) };
+  },
+  zkCallLinkIssue({ secret, aci, timestamp, request, randomness }) {
+    const server = new zkgroup.GenericServerSecretParams(decode(secret));
+    const user = signal.Aci.parseFromServiceIdString(aci);
+    const random = decode(randomness);
+    const response = request ? new zkgroup.CreateCallLinkCredentialRequest(decode(request)).issueCredentialWithRandom(user, timestamp, server, random)
+      : zkgroup.CallLinkAuthCredentialResponse.issueCredentialWithRandom(user, timestamp, server, random);
+    return { response: encode(response.serialize()) };
+  },
+  zkCallLinkPresent({ publicParams, link, aci, room, context, response, timestamp, randomness }) {
+    const params = new zkgroup.GenericServerPublicParams(decode(publicParams));
+    const secret = new zkgroup.CallLinkSecretParams(decode(link));
+    const user = signal.Aci.parseFromServiceIdString(aci);
+    const random = decode(randomness);
+    if (context) {
+      const credential = new zkgroup.CreateCallLinkCredentialRequestContext(decode(context))
+        .receive(new zkgroup.CreateCallLinkCredentialResponse(decode(response)), user, params, new Date(timestamp * 1000));
+      return { credential: encode(credential.serialize()), presentation: encode(credential.presentWithRandom(decode(room), user, params, secret, random).serialize()) };
+    }
+    const credential = new zkgroup.CallLinkAuthCredentialResponse(decode(response)).receive(user, timestamp, params);
+    return { credential: encode(credential.serialize()), presentation: encode(credential.presentWithRandom(user, timestamp, params, secret, random).serialize()) };
+  },
+  zkCallLinkVerify({ secret, link, room, presentation, now }) {
+    const server = new zkgroup.GenericServerSecretParams(decode(secret));
+    const publicLink = new zkgroup.CallLinkPublicParams(decode(link));
+    const time = new Date(now * 1000);
+    if (room) {
+      new zkgroup.CreateCallLinkCredentialPresentation(decode(presentation)).verify(decode(room), server, publicLink, time);
+    } else {
+      new zkgroup.CallLinkAuthCredentialPresentation(decode(presentation)).verify(server, publicLink, time);
+    }
+    return { valid: true };
+  },
   zkBackupRequest({ key, aci }) {
     const context = zkgroup.BackupAuthCredentialRequestContext.create(decode(key), aci);
     return { context: encode(context.serialize()), request: encode(context.getRequest().serialize()) };
