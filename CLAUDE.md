@@ -7,10 +7,12 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `src/LibSignal.Protocol.Net/LibSignal.Protocol.Net.csproj` targets `net10.0;net11.0`. The package ID and assembly name are `LibSignal.Protocol.Net`. `GeneratePackageOnBuild` is enabled.
 - `LibSignal.Core` contains curve keys, signatures, addresses, service IDs and E164 numbers.
 - `LibSignal.Crypto` contains symmetric helpers and the `LibSignal.Crypto.MlKem` implementation. `LibSignal.Spqr` implements the Sparse Post Quantum Ratchet.
+- `LibSignal.Crypto.Ristretto` contains the managed Ristretto255, scalar and SHA-256 Lizard implementations. `LibSignal.Poksho` contains the SHO and proof primitives. `LibSignal.ZkCredential` implements issuance, presentation, attribute encryption and endorsements.
+- `LibSignal.ZkGroup` contains the group, profile, receipt, backup, call link, avatar and donation credential APIs. `LibSignal.AccountKeys` contains account and backup key derivations, PIN hashing and MFA metadata. `LibSignal.Usernames` implements username hashes, proofs and links.
 - `LibSignal.Protocol` contains PQXDH, session management, the triple ratchet, wire messages, sender keys, safety numbers, incremental MACs and sealed sender v1 and v2. Stores are Task-returning interfaces with in-memory implementations.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 
-The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, and `BouncyCastle.Cryptography` for AES-256-GCM-SIV. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`.
+The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, and `BouncyCastle.Cryptography` for AES-256-GCM-SIV and Argon2. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
 
 ## Build and test
 
@@ -39,6 +41,8 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Keep a candidate session or group update isolated until authentication succeeds. Preserve the upstream ordering of identity callbacks, session writes, and prekey consumption.
 - Comments, commit messages, and configuration comments are English. Use regular hyphens and avoid em dashes and en dashes. German text uses real umlauts and ß.
 - Every file that ports official libsignal code starts with an AGPL-3.0-only header naming the upstream Rust source, for example `// Port of rust/protocol/src/kem.rs (libsignal v0.110.0)`. `License.txt` contains the license text and the package requires license acceptance. Use `//` for license header lines.
+- Files ported from curve25519-dalek also retain its BSD-3-Clause notice. Package `ThirdPartyNotices.txt` with the library.
+- Preserve the fixed-width little-endian bincode layouts, version bytes and rejection of trailing bytes for zkgroup wire values. Preserve each SHO domain label, input ordering, and squeeze size. Credential times are Unix epoch seconds.
 
 ## Generated protobuf code
 

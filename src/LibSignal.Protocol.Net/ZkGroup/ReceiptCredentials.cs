@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/zkgroup/src/api/receipts/*.rs, rust/zkgroup/src/api/server_params.rs, rust/zkgroup/src/crypto/receipt_struct.rs, rust/zkgroup/src/crypto/receipt_credential_request.rs and rust/zkgroup/src/crypto/proofs.rs (libsignal v0.110.0).
+// Port of rust/zkgroup/src/api/receipts/receipt_credential.rs, receipt_credential_request.rs,
+// receipt_credential_request_context.rs, receipt_credential_response.rs, receipt_credential_presentation.rs,
+// rust/zkgroup/src/api/server_params.rs, rust/zkgroup/src/crypto/receipt_struct.rs,
+// rust/zkgroup/src/crypto/receipt_credential_request.rs and rust/zkgroup/src/crypto/proofs.rs (libsignal v0.110.0).
 
 #nullable enable
 

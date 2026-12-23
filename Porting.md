@@ -9,6 +9,7 @@ Reference sources (read only):
 - libsignal v0.110.0: https://github.com/signalapp/libsignal (check out the tag next to this repository to read along)
 - SparsePostQuantumRatchet v1.7.1: https://github.com/signalapp/SparsePostQuantumRatchet 
 - [libcrux-ml-kem 0.0.13](https://github.com/cryspen/libcrux/tree/libcrux-ml-kem-v0.0.13/libcrux-ml-kem) (Apache-2.0)
+- [curve25519-dalek 5.1.0](https://crates.io/crates/curve25519-dalek/5.1.0) with the `lizard` feature (BSD-3-Clause)
 
 The test oracle uses npm `@signalapp/libsignal-client` 0.110.0 and its native binary. Testing is
 local and requires neither Signal servers nor an account.
@@ -27,8 +28,8 @@ interop tests against the official library green, then commit and push to master
 | 3b | Standalone Sparse Post Quantum Ratchet in `LibSignal.Spqr` | spqr v1.7.1 | MSTest port of the upstream suite, byte-identical Rust transcripts and issue 1275 states | done |
 | 3c | Rust protocol stack through PQXDH, the SPQR triple ratchet, Tahini, and current sender keys | rust/core, rust/crypto, rust/protocol | Core and protocol tests, bidirectional sessions and groups, out-of-order SPQR, wire round trips, safety numbers | done |
 | 4 | Sealed sender v1 and v2, certificates, and multi-recipient SentMessage parsing | rust/protocol/src/sealed_sender.rs, rust/protocol/src/crypto.rs, rust/bridge/shared/src/crypto.rs | Rust fixtures and tests, bidirectional certificates and envelopes, native multi-device fan-out | done |
-| 7 | zkgroup, poksho, zkcredential, Ristretto255 | rust/zkgroup, poksho, zkcredential, curve25519-dalek | interop: serialized params, credentials, proofs verify both ways | open |
-| 8 | usernames, account-keys, provisioning (PQ), media, device-transfer, crypto helpers, attachment crypto | rust/usernames, account-keys, provisioning, media, crypto | interop where exposed | open |
+| 5 | Ristretto255, Lizard, Poksho, zkcredential, account keys, zkgroup and usernames | curve25519-dalek, rust/poksho, rust/zkcredential, rust/account-keys, rust/zkgroup, rust/usernames | Rust vectors, libsodium comparisons, bidirectional credential and username interop | done |
+| 8 | provisioning (PQ), media, device-transfer, crypto helpers, attachment crypto | rust/provisioning, media, device-transfer, crypto | interop where exposed | open |
 | 9 | attest (SGX DCAP, Noise), CDSI, SVR2, SVRB | rust/attest, svrb, net (cdsi, svr) | libsignal test vectors | open |
 | 10 | net: chat websocket, REST services, registration, keytrans | rust/net, keytrans | mock servers, test vectors | open |
 | 11 | message-backup | rust/message-backup | libsignal test cases | open |
@@ -78,3 +79,25 @@ hint, absent and present group IDs, and v2 excluded ACI and PNI recipients.
 
 The C# port uses Bouncy Castle for AES-256-GCM-SIV and computes the v2 recipient keys
 sequentially. Protocol failures use the library's existing exception and error-code model.
+
+## Stage 5 verification
+
+Debug and Release build with zero warnings. The solution passes 354 unit cases and 41 interop cases
+with zero skips. The unit suite includes curve25519-dalek generator, scalar, and Lizard fixtures,
+libsodium Ristretto255 comparisons, Poksho transcripts, account key and PIN vectors, and upstream
+zkgroup presentation, signature, blob and ciphertext fixtures. The credential tests exercise
+canonical encodings, expiration boundaries, and rejection of mismatched inputs.
+
+The official Node oracle derives the same group parameters and exchanges ACI, PNI, profile key and
+blob ciphertexts with C#. It issues credentials for C# clients, receives credentials from C# issuers,
+and verifies C# presentations. The reverse verification also passes. The cases include expiring
+profile key, authentication with a real or derived PNI, receipt, backup, call link creation and
+authentication, avatar upload, donation permits and group send endorsements. Tests compare the
+serialized deterministic outputs and cover notary signatures, username hashes and proofs, and
+username link encryption and decryption in both directions.
+
+The C# port uses SHA-256 for Lizard, as libsignal does. It uses sequential point operations for
+endorsement batches and platform randomness for candidate generation. The Rust property and
+performance harnesses remain upstream. The managed field, scalar and point routines use fixed
+iteration counts and mask selection for secret arithmetic. Machine-code timing remains unverified
+across .NET JITs and platforms.

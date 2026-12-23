@@ -1,6 +1,6 @@
 # LibSignal.Protocol.Net
 
-LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](https://github.com/signalapp/libsignal/tree/v0.110.0). It implements PQXDH session establishment, the Double Ratchet with SPQR, sender-key group encryption, safety numbers, and sealed sender v1 and v2. It targets .NET 10 and .NET 11.
+LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](https://github.com/signalapp/libsignal/tree/v0.110.0). It implements PQXDH, the Double Ratchet with SPQR, sender keys, safety numbers, and sealed sender v1 and v2. It also implements zkgroup credentials and endorsements, account and backup key derivation, and username hashes, proofs, and links. It targets .NET 10 and .NET 11.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)
@@ -13,7 +13,7 @@ LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](htt
 dotnet add package LibSignal.Protocol.Net
 ```
 
-[HowToUse.md](HowToUse.md) shows how to publish prekeys, establish a session, and exchange regular or sealed sender messages. [Porting.md](Porting.md) tracks the remaining work toward a full Signal client library.
+[HowToUse.md](HowToUse.md) shows how to exchange session messages, encrypt group attributes, present a group authentication credential, and create a username link. [Porting.md](Porting.md) tracks the port and its verification against official libsignal.
 
 ## Build and test
 
@@ -26,10 +26,10 @@ dotnet build src/LibSignal.Protocol.Net.sln -c Release
 dotnet test src/LibSignal.Protocol.Net.sln
 ```
 
-The interop suite uses official `@signalapp/libsignal-client` 0.110.0. It runs locally without a Signal account or connections to Signal services.
+The interop suite uses official `@signalapp/libsignal-client` 0.110.0. The unit suite also checks the managed Ristretto255 implementation against libsodium. Both run locally without a Signal account or connections to Signal services.
 
 ## License and credits
 
-The port follows Signal Messenger's Rust libsignal sources under AGPL-3.0-only. See [License.txt](License.txt) for the license text. The Curve25519 implementation uses [curve25519-dotnet](https://www.nuget.org/packages/curve25519-dotnet/) for its underlying arithmetic.
+The port follows Signal Messenger's Rust libsignal sources under AGPL-3.0-only. See [License.txt](License.txt) for the license text. The Curve25519 key implementation uses [curve25519-dotnet](https://www.nuget.org/packages/curve25519-dotnet/). The managed Ristretto255 and Lizard port retains curve25519-dalek's BSD-3-Clause notice in the source files and [ThirdPartyNotices.txt](ThirdPartyNotices.txt).
 
 See [Changelog.md](Changelog.md) for the release history.

@@ -125,3 +125,57 @@ byte[] qrPayload = fingerprint.Scannable.Serialize();
 ```
 
 Use `fingerprint.Scannable.Compare(peerQrPayload)` to compare a scanned fingerprint with the local and remote roles reversed.
+
+## Encrypt group attributes
+
+Group members derive the same parameters from their shared master key. The server receives the public parameters and ciphertexts. Keep the master key and secret parameters in client storage.
+
+```csharp
+using System.Security.Cryptography;
+using LibSignal.Core;
+using LibSignal.ZkGroup;
+
+var group = GroupSecretParams.DeriveFromMasterKey(new GroupMasterKey(groupMasterKeyBytes));
+var member = new Aci(memberUuid);
+var profileKey = new ProfileKey(memberProfileKeyBytes);
+
+byte[] groupPublicBytes = group.GetPublicParams().Serialize();
+byte[] encryptedMember = group.EncryptServiceId(member.ToServiceId()).Serialize();
+byte[] encryptedProfileKey = group.EncryptProfileKey(profileKey, member).Serialize();
+
+var recoveredMember = group.DecryptServiceId(UuidCiphertext.Deserialize(encryptedMember));
+var recoveredProfileKey = group.DecryptProfileKey(ProfileKeyCiphertext.Deserialize(encryptedProfileKey), member);
+```
+
+## Present a group authentication credential
+
+Use the redemption day issued by the server, in Unix epoch seconds. Supply 32 fresh random bytes when creating each presentation. The server verifies against the group's public parameters and its current time.
+
+```csharp
+var publicParams = ServerPublicParams.Deserialize(serverPublicBytes);
+var response = AuthCredentialWithPniResponse.Deserialize(responseBytes);
+var credential = response.Receive(publicParams, accountAci, accountPni, redemptionDay);
+byte[] presentation = credential.Present(publicParams, group, RandomNumberGenerator.GetBytes(32)).Serialize();
+
+// On the verifying server
+bool verified = AuthCredentialPresentation.Deserialize(presentation).Verify(
+    serverSecretParams, GroupPublicParams.Deserialize(groupPublicBytes), nowInUnixSeconds);
+```
+
+## Derive account keys and create a username link
+
+```csharp
+using LibSignal.AccountKeys;
+using LibSignal.Usernames;
+
+var accountSecrets = AccountEntropyPool.Parse(recoverySecret);
+var backupKey = accountSecrets.DeriveBackupKey();
+byte[] backupId = backupKey.DeriveBackupId(accountAci);
+
+var username = Username.Parse("Signal_User.42");
+byte[] hash = username.Hash();
+byte[] proof = username.GenerateProof();
+var link = UsernameLink.Create(username.ToString());
+byte[] encryptedUsername = link.GetEncryptedUsername();
+byte[] linkEntropy = link.GetEntropy();
+```
