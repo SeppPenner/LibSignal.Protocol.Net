@@ -8,9 +8,11 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -46,20 +48,23 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                     case "https":
                         handler.ConnectCallback = (context, token) => ConnectHttpProxyAsync(context.DnsEndPoint, proxy, token);
                         break;
-                    case "socks5h":
-                        var address = new UriBuilder(proxy)
-                        {
-                            Scheme = "socks5", Port = proxy.Port == -1 ? 1080 : proxy.Port, UserName = "", Password = "",
-                        };
-                        handler.Proxy = new WebProxy(address.Uri) { Credentials = ProxyCredentials(proxy) };
-                        handler.UseProxy = true;
-                        break;
+                    case "socks4":
+                    case "socks4a":
+                        if (ProxyCredentials(proxy)?.Password.Length > 0)
+                            throw new ArgumentException("SOCKS4 does not support a proxy password.");
+                        goto case "socks5";
                     case "socks":
+                    case "socks5h":
                     case "socks5":
                         handler.ConnectCallback = (context, token) => ConnectSocksAsync(context.DnsEndPoint, proxy, token);
                         break;
                     case "org.signal.tls" when proxy.UserInfo.Length == 0:
                         handler.ConnectCallback = (_, token) => ConnectTransparentAsync(proxy, token);
+                        break;
+                    case "org.signal.tls" when options.AllowUnencryptedSignalProxyForTesting &&
+                        ProxyCredentials(proxy)?.UserName == "UNENCRYPTED_FOR_TESTING":
+                        handler.ConnectCallback = (_, token) =>
+                            ConnectTcpAsync(new DnsEndPoint(proxy.IdnHost, proxy.Port == -1 ? 80 : proxy.Port), [], token);
                         break;
                     default:
                         throw new ArgumentException("Unsupported Signal proxy configuration.");
@@ -94,13 +99,16 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         return await ConnectProxyTlsAsync(transport, proxy.IdnHost, token).ConfigureAwait(false);
     }
 
-    private async ValueTask<Stream> ConnectProxyTlsAsync(Stream transport, string host, CancellationToken token)
+    private async ValueTask<Stream> ConnectProxyTlsAsync(Stream transport, string host, CancellationToken token,
+        bool http = false)
     {
         var tls = new SslStream(transport);
         try
         {
             SslClientAuthenticationOptions auth = options.ProxyTls.CreateOptions();
             auth.TargetHost = host;
+            if (http)
+                auth.ApplicationProtocols = [SslApplicationProtocol.Http11];
             await tls.AuthenticateAsClientAsync(auth, token).ConfigureAwait(false);
             // SocketsHttpHandler treats an SslStream from ConnectCallback as destination TLS.
             return new ProxyTunnel(tls);
@@ -116,7 +124,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     {
         Stream proxyStream = await ConnectTcpAsync(new DnsEndPoint(proxy.IdnHost, proxy.Port), [], token).ConfigureAwait(false);
         if (proxy.Scheme == "https")
-            proxyStream = await ConnectProxyTlsAsync(proxyStream, proxy.IdnHost, token).ConfigureAwait(false);
+            proxyStream = await ConnectProxyTlsAsync(proxyStream, proxy.IdnHost, token, http: true).ConfigureAwait(false);
         try
         {
             string host = destination.Host;
@@ -155,15 +163,28 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
 
     private async ValueTask<Stream> ConnectSocksAsync(DnsEndPoint destination, Uri proxy, CancellationToken token)
     {
-        IPAddress[] addresses = await resolver.ResolveAsync(destination.Host, FallbackFor(destination.Host), token).ConfigureAwait(false);
+        bool socks4 = proxy.Scheme is "socks4" or "socks4a";
+        bool remote = proxy.Scheme is "socks4a" or "socks5h";
+        string host = destination.Host;
+        IPAddress?[] addresses = IPAddress.TryParse(host, out IPAddress? literal) ? [literal]
+            : remote ? new IPAddress?[] { null }
+            : await resolver.ResolveAsync(host, FallbackFor(host), token).ConfigureAwait(false);
+        if (socks4)
+            addresses = addresses.Where(address => address is null || address.AddressFamily == AddressFamily.InterNetwork).ToArray();
+
+        NetworkCredential? credentials = ProxyCredentials(proxy);
         Exception? failure = null;
-        foreach (IPAddress address in addresses)
+        foreach (IPAddress? address in addresses)
         {
             Stream stream = await ConnectTcpAsync(new DnsEndPoint(proxy.IdnHost, proxy.Port == -1 ? 1080 : proxy.Port),
                 [], token).ConfigureAwait(false);
             try
             {
-                await NegotiateSocksAsync(stream, address, destination.Port, ProxyCredentials(proxy), token).ConfigureAwait(false);
+                if (socks4)
+                    await NegotiateSocks4Async(stream, address, host, destination.Port, credentials?.UserName, token)
+                        .ConfigureAwait(false);
+                else
+                    await NegotiateSocks5Async(stream, address, host, destination.Port, credentials, token).ConfigureAwait(false);
                 return stream;
             }
             catch (Exception error) when (error is IOException or OperationCanceledException)
@@ -190,7 +211,24 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             fields.Length == 2 ? Uri.UnescapeDataString(fields[1]) : "");
     }
 
-    private static async Task NegotiateSocksAsync(Stream stream, IPAddress address, int port,
+    private static async Task NegotiateSocks4Async(Stream stream, IPAddress? address, string host, int port,
+        string? userId, CancellationToken token)
+    {
+        byte[] user = Encoding.UTF8.GetBytes(userId ?? "");
+        if (Array.IndexOf(user, (byte)0) >= 0)
+            throw new ArgumentException("The SOCKS4 user ID cannot contain a NUL.");
+        byte[] ip = address?.GetAddressBytes() ?? [0, 0, 0, 1];
+        byte[] domain = address is null ? [.. Encoding.ASCII.GetBytes(host), 0] : [];
+        byte[] request = [4, 1, 0, 0, .. ip, .. user, 0, .. domain];
+        BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(2), (ushort)port);
+        await stream.WriteAsync(request, token).ConfigureAwait(false);
+        byte[] response = new byte[8];
+        await stream.ReadExactlyAsync(response, token).ConfigureAwait(false);
+        if (response[0] != 0 || response[1] != 90)
+            throw new IOException("The SOCKS4 proxy rejected the connection.");
+    }
+
+    private static async Task NegotiateSocks5Async(Stream stream, IPAddress? address, string host, int port,
         NetworkCredential? credentials, CancellationToken token)
     {
         byte method = credentials is null ? (byte)0 : (byte)2;
@@ -212,8 +250,20 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                 throw new IOException("The SOCKS proxy rejected the credentials.");
         }
 
-        byte[] ip = address.GetAddressBytes();
-        byte[] request = [5, 1, 0, ip.Length == 4 ? (byte)1 : (byte)4, .. ip, 0, 0];
+        byte[] target;
+        if (address is null)
+        {
+            byte[] domain = Encoding.ASCII.GetBytes(host);
+            if (domain.Length is 0 or > 255)
+                throw new ArgumentException("Invalid SOCKS5 destination hostname.", nameof(host));
+            target = [3, (byte)domain.Length, .. domain];
+        }
+        else
+        {
+            byte[] ip = address.GetAddressBytes();
+            target = [ip.Length == 4 ? (byte)1 : (byte)4, .. ip];
+        }
+        byte[] request = [5, 1, 0, .. target, 0, 0];
         BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(^2), (ushort)port);
         await stream.WriteAsync(request, token).ConfigureAwait(false);
         await stream.ReadExactlyAsync(response, token).ConfigureAwait(false);

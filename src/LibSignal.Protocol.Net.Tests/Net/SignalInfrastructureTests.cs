@@ -94,10 +94,14 @@ public sealed class SignalInfrastructureTests
     [TestMethod]
     [DataRow("http")]
     [DataRow("https")]
+    [DataRow("socks4")]
+    [DataRow("socks4a")]
+    [DataRow("socks")]
     [DataRow("socks5")]
     [DataRow("socks5h")]
     [DataRow("org.signal.tls")]
-    public async Task ProxiedChat(string scheme)
+    [DataRow("org.signal.tls", true)]
+    public async Task ProxiedChat(string scheme, bool unencrypted = false)
     {
         using var service = new LocalSignalWebSocket();
         using var tlsProxy = new LocalSignalWebSocket();
@@ -120,16 +124,22 @@ public sealed class SignalInfrastructureTests
             await socket.SendAsync(Google.Protobuf.MessageExtensions.ToByteArray(reply).AsMemory(), WebSocketMessageType.Binary, true, token);
         });
 
-        bool useOuterTls = scheme is "https" or "org.signal.tls";
+        bool useOuterTls = !unencrypted && scheme is "https" or "org.signal.tls";
         int port = useOuterTls ? tlsProxy.Uri.Port : ((IPEndPoint)tcpProxy.LocalEndpoint).Port;
-        string login = scheme == "http" ? "proxy:password@" : "";
+        string login = scheme switch
+        {
+            "http" => "proxy:password@",
+            "socks4" or "socks4a" => "test%40proxy@",
+            "org.signal.tls" when unencrypted => "UNENCRYPTED_FOR_TESTING@",
+            _ => "",
+        };
         Task proxy = useOuterTls ? tlsProxy.RunTlsAsync((stream, _) => RunProxyAsync(stream)) : RunTcpProxyAsync();
         try
         {
             var options = new SignalNetworkOptions
             {
                 Tls = service.Trust, ProxyTls = tlsProxy.Trust, Proxy = new Uri($"{scheme}://{login}localhost:{port}"),
-                UseDnsOverHttps = false,
+                UseDnsOverHttps = false, AllowUnencryptedSignalProxyForTesting = unencrypted,
             };
             Task<ChatConnection> connecting = ChatConnection.ConnectAsync(service.Uri,
                 new ChatConnectionOptions { Credentials = new SignalCredentials("chat", "device") }, options, service.Token);
@@ -166,6 +176,26 @@ public sealed class SignalInfrastructureTests
                         StringAssert.Contains(connect, "Proxy-Authorization: Basic cHJveHk6cGFzc3dvcmQ=");
                     Assert.IsFalse(connect.Contains("Y2hhdDpkZXZpY2U=", StringComparison.Ordinal));
                     await client.WriteAsync("HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray(), relay.Token);
+                }
+                else if (scheme is "socks4" or "socks4a")
+                {
+                    byte[] request = new byte[8];
+                    await client.ReadExactlyAsync(request, relay.Token);
+                    Assert.AreEqual(4, request[0]);
+                    Assert.AreEqual(1, request[1]);
+                    Assert.AreEqual(service.Uri.Port, BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(2)));
+                    CollectionAssert.AreEqual(scheme == "socks4a" ? new byte[] { 0, 0, 0, 1 } : new byte[] { 127, 0, 0, 1 },
+                        request[4..]);
+                    byte[] id = new byte[11];
+                    await client.ReadExactlyAsync(id, relay.Token);
+                    CollectionAssert.AreEqual("test@proxy\0"u8.ToArray(), id);
+                    if (scheme == "socks4a")
+                    {
+                        byte[] domain = new byte[10];
+                        await client.ReadExactlyAsync(domain, relay.Token);
+                        CollectionAssert.AreEqual("localhost\0"u8.ToArray(), domain);
+                    }
+                    await client.WriteAsync(new byte[] { 0, 90, 0, 0, 0, 0, 0, 0 }, relay.Token);
                 }
                 else if (scheme.StartsWith("socks", StringComparison.Ordinal))
                 {

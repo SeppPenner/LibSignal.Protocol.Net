@@ -13,10 +13,13 @@ public sealed class SignalNetworkOptions
     /// <summary>The certificate trust policy for destination TLS.</summary>
     public SignalTlsPolicy Tls { get; init; } = SignalTlsPolicy.SignalRoots();
 
-    /// <summary>An HTTP, HTTPS, SOCKS5, SOCKS5h, or org.signal.tls proxy address.</summary>
+    /// <summary>An HTTP, HTTPS, SOCKS4, SOCKS4a, SOCKS, SOCKS5, SOCKS5h, or org.signal.tls proxy address.</summary>
     public Uri? Proxy { get; init; }
 
-    /// <summary>The TLS trust policy for a transparent Signal proxy.</summary>
+    /// <summary>Enables the upstream development-only UNENCRYPTED_FOR_TESTING Signal proxy URL.</summary>
+    public bool AllowUnencryptedSignalProxyForTesting { get; init; }
+
+    /// <summary>The TLS trust policy for an HTTPS or transparent Signal proxy.</summary>
     public SignalTlsPolicy ProxyTls { get; init; } = SignalTlsPolicy.SystemTrust;
 
     /// <summary>Whether routes may use IPv6.</summary>
