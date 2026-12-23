@@ -79,9 +79,13 @@ ignored session, ratchet, and sender key tests as their corresponding stages are
 
 ## Code conventions
 
-- This is an upstream port. Prefer staying faithful to the signal-csharp structure and naming
-  (`libsignal.*` namespaces, Java-style camelCase method names) over restyling it. Pull fixes from
-  upstream rather than diverging.
+- Keep the legacy signal-csharp code in its existing `libsignal.*` namespaces and Java-style
+  naming until the corresponding Rust port replaces it.
+- Put new Rust ports in folders under the existing library project and use PascalCase namespaces
+  that mirror the Rust crates. Start with `Crypto/MlKem` and `LibSignal.Crypto.MlKem`.
+  Later ports include `LibSignal.Spqr`, `LibSignal.Protocol` and `LibSignal.ZkGroup`.
+- Use .NET naming with PascalCase members and enable nullable reference types in new files.
+  Keep the new ports independent of the legacy `libsignal.*` code.
 - The GPL license headers open with `/*`, not `/**`. The compiler reads `/**` as an XML doc comment
   that is attached to nothing, which is a warning and therefore an error.
 

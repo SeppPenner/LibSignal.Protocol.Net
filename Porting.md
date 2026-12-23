@@ -22,6 +22,7 @@ interop tests against the official library green, then commit and push to master
 | 0 | Zero warnings, TreatWarningsAsErrors | - | build, 41 tests | done |
 | 1 | Relicense to AGPL-3.0-only | - | build | done |
 | 2 | Interop test infrastructure (MSTest + Node.js oracle) | - | Keys, signed prekey signatures, and fingerprints pass | done |
+| 3a | ML-KEM-512/768/1024, Kyber1024 round 3, incremental ML-KEM-768 | libcrux-ml-kem 0.0.13 | known answers, .NET ML-KEM interop, SPQR incremental encodings | open |
 | 3 | KEM keys (Kyber1024, ML-KEM-1024), PQXDH, message version 4, Kyber prekey store | rust/protocol | interop sessions both directions | open |
 | 4 | SPQR triple ratchet | spqr crate + rust/protocol | interop multi step ratchet both ways | open |
 | 5 | Sender keys, current format (distribution id) | rust/protocol | interop group messages both ways | open |
