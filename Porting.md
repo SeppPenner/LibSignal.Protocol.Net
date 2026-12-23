@@ -241,10 +241,8 @@ the local Node oracle.
 - The generic HTTPS client uses direct and reflector transport routes. HTTP/1.1 domain-fronted
   path rewriting is wired into the WebSocket connector. See Stage 7c for the connect-state port
   and remaining coverage.
-- The generic descriptors expose calling, credentials, donations, purchases, payments,
-  subscriptions and remote configuration. The corresponding Rust typed wrappers and their
-  method-specific result and error conversions remain upstream. The full service-specific
-  chat, SGX and Nitro error permutation suites remain upstream.
+- See Stage 7c for the typed gRPC surface. Remaining Rust service conversions and chat,
+  SGX and Nitro error permutations still need local coverage.
 - The existing provisioning v1 sender rejects non-contributory public keys. Stage 7b retains
   that validation. Live-service and fixture collection runs are outside the local test suite.
 
@@ -258,6 +256,12 @@ routes when only direct routes succeed, and preserve service backoff across netw
 The virtual-clock tests cover interface monitoring by network event and polling, transport
 success and failure before and during the grace period, and proxy versus direct outcome
 classification. Additional Rust connect-state cases still need C# counterparts.
+
+`SignalGrpcClient` exposes typed requests and responses for all 115 RPCs in the bundled
+service schemas. Local fakes verify every unary route and protobuf type. The receipt,
+donation, credential, configuration, currency, relay and sticker APIs expose converted
+application results. Higher-level conversions and error permutations for some other methods
+still need C# counterparts.
 
 ## Stage 8 verification
 

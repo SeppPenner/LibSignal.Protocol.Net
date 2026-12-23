@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/chat/src/grpc/{profiles,backups,keys}.rs and rust/net/grpc/proto/org/signal/chat/messages.proto (libsignal v0.110.0).
+// Port of rust/net/chat/src/grpc/{profiles,backups,keys,stickers}.rs and
+// rust/net/grpc/proto/org/signal/chat/{calling,messages}.proto (libsignal v0.110.0).
 
 #nullable enable
 
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
@@ -14,11 +16,40 @@ using Backup = LibSignal.Net.Grpc.Backups;
 using Keys = LibSignal.Net.Grpc.Keys;
 using Messages = LibSignal.Net.Grpc.Messages;
 using Profile = LibSignal.Net.Grpc.Profile;
+using Attachments = LibSignal.Net.Grpc.Attachments;
+using Calling = LibSignal.Net.Grpc.Calling;
+using Common = LibSignal.Net.Grpc.Common;
 
 namespace LibSignal.Net;
 
+/// <summary>Upload forms for a sticker pack and its manifest.</summary>
+/// <param name="PackId">The assigned sticker pack identifier.</param>
+/// <param name="Manifest">The upload form for the pack manifest.</param>
+/// <param name="Stickers">The upload forms for the stickers in the requested order.</param>
+public sealed record StickerUploadForms(string PackId, Common.S3UploadForm Manifest, IReadOnlyList<Common.S3UploadForm> Stickers);
+
 public sealed partial class SignalGrpcClient
 {
+    /// <summary>Fetches TURN and STUN relay addresses and credentials for the account.</summary>
+    public async Task<IReadOnlyList<Calling.GetCallingRelaysResponse.Types.Relay>> GetCallingRelaysAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var response = await GetCallingRelaysAsync(new Calling.GetCallingRelaysRequest(), cancellationToken).ConfigureAwait(false);
+        return Array.AsReadOnly(response.Relays.ToArray());
+    }
+
+    /// <summary>Creates upload forms for the specified number of stickers and their manifest.</summary>
+    public async Task<StickerUploadForms> GetStickerUploadFormsAsync(uint stickerCount, CancellationToken cancellationToken = default)
+    {
+        var response = await GetStickerUploadFormAsync(new Attachments.GetStickerUploadFormRequest { StickerCount = stickerCount },
+            cancellationToken).ConfigureAwait(false);
+        if (response.StickerUploadForms.Count != stickerCount)
+            throw new InvalidDataException("The response contained the wrong number of sticker upload forms.");
+        return new StickerUploadForms(response.PackId,
+            response.ManifestUploadForm ?? throw new InvalidDataException("Missing sticker manifest upload form."),
+            Array.AsReadOnly(response.StickerUploadForms.ToArray()));
+    }
+
     /// <summary>Checks identity key fingerprints over the anonymous keys stream.</summary>
     public IAsyncEnumerable<Keys.CheckIdentityKeyResponse> CheckIdentityKeysAsync(
         IAsyncEnumerable<Keys.CheckIdentityKeyRequest> requests, CancellationToken cancellationToken = default) =>
