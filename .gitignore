@@ -33,4 +33,6 @@ packages/
 private-packages/
 InstallFiles.wxs
 node_modules/
+/interop/node_modules/
 package-lock.json
+!/interop/package-lock.json

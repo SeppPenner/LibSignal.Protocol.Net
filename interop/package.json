@@ -1,0 +1,7 @@
+{
+  "name": "libsignal-protocol-net-interop",
+  "private": true,
+  "dependencies": {
+    "@signalapp/libsignal-client": "0.110.0"
+  }
+}
