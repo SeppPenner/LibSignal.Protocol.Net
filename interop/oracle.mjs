@@ -198,6 +198,28 @@ function usmcFields(content) {
 }
 
 const operations = {
+  zkReceiptRequest({ publicParams, serial, randomness }) {
+    const client = new zkgroup.ClientZkReceiptOperations(new zkgroup.ServerPublicParams(decode(publicParams)));
+    const context = client.createReceiptCredentialRequestContextWithRandom(decode(randomness), new zkgroup.ReceiptSerial(decode(serial)));
+    return { context: encode(context.serialize()), request: encode(context.getRequest().serialize()) };
+  },
+  zkReceiptIssue({ secret, request, expiration, level, randomness }) {
+    const server = new zkgroup.ServerZkReceiptOperations(new zkgroup.ServerSecretParams(decode(secret)));
+    const response = server.issueReceiptCredentialWithRandom(decode(randomness), new zkgroup.ReceiptCredentialRequest(decode(request)), expiration, BigInt(level));
+    return { response: encode(response.serialize()) };
+  },
+  zkReceiptPresent({ publicParams, context, response, randomness }) {
+    const client = new zkgroup.ClientZkReceiptOperations(new zkgroup.ServerPublicParams(decode(publicParams)));
+    const credential = client.receiveReceiptCredential(new zkgroup.ReceiptCredentialRequestContext(decode(context)),
+      new zkgroup.ReceiptCredentialResponse(decode(response)));
+    const presentation = client.createReceiptCredentialPresentationWithRandom(decode(randomness), credential);
+    return { credential: encode(credential.serialize()), presentation: encode(presentation.serialize()) };
+  },
+  zkReceiptVerify({ secret, presentation }) {
+    const server = new zkgroup.ServerZkReceiptOperations(new zkgroup.ServerSecretParams(decode(secret)));
+    server.verifyReceiptCredentialPresentation(new zkgroup.ReceiptCredentialPresentation(decode(presentation)));
+    return { valid: true };
+  },
   zkServerParams({ randomness, secret, publicParams, signature, message }) {
     const server = secret ? new zkgroup.ServerSecretParams(decode(secret)) : zkgroup.ServerSecretParams.generateWithRandom(decode(randomness));
     if (signature) {
