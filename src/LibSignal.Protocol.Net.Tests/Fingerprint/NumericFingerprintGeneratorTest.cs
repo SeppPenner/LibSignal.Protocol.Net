@@ -116,7 +116,7 @@ namespace org.whispersystems.libsignal.fingerprint
                 bobFingerprint.getScannableFingerprint().compareTo(
                     aliceFingerprint.getScannableFingerprint().getSerialized()));
 
-            Assert.AreEqual<int>(aliceFingerprint.getDisplayableFingerprint().getDisplayText().Length, 60);
+            Assert.AreEqual<int>(60, aliceFingerprint.getDisplayableFingerprint().getDisplayText().Length);
         }
 
         [TestMethod]

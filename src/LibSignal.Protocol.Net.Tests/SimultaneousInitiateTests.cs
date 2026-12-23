@@ -114,8 +114,8 @@ namespace libsignal_test
             CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
             CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-            Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
-            Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForBob.getType());
+            Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForAlice.getType());
 
             Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
@@ -126,7 +126,7 @@ namespace libsignal_test
 
             CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, aliceResponse.getType());
 
             byte[] responsePlaintext = bobSessionCipher.decrypt(new PreKeySignalMessage(aliceResponse.serialize()));
 
@@ -163,8 +163,8 @@ namespace libsignal_test
             CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
             CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-            Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
-            Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForBob.getType());
+            Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForAlice.getType());
 
             Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
@@ -181,13 +181,13 @@ namespace libsignal_test
 
             CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, aliceResponse.getType());
 
             Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
             CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
 
-            Assert.AreEqual<uint>(finalMessage.getType(), CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, finalMessage.getType());
 
             byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
 
@@ -215,8 +215,8 @@ namespace libsignal_test
             CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
             CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-            Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
-            Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForBob.getType());
+            Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForAlice.getType());
 
             Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
@@ -236,8 +236,8 @@ namespace libsignal_test
                 CiphertextMessage messageForBobRepeat = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
                 CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-                Assert.AreEqual<uint>(messageForBobRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
-                Assert.AreEqual<uint>(messageForAliceRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
+                Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, messageForBobRepeat.getType());
+                Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, messageForAliceRepeat.getType());
 
                 Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
@@ -252,7 +252,7 @@ namespace libsignal_test
 
             CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, aliceResponse.getType());
 
             byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
 
@@ -261,7 +261,7 @@ namespace libsignal_test
 
             CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
 
-            Assert.AreEqual<uint>(finalMessage.getType(), CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, finalMessage.getType());
 
             byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
 
@@ -292,8 +292,8 @@ namespace libsignal_test
                 CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
                 CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-                Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
-                Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
+                Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForBob.getType());
+                Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForAlice.getType());
 
                 Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
@@ -314,8 +314,8 @@ namespace libsignal_test
                 CiphertextMessage messageForBobRepeat = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
                 CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-                Assert.AreEqual<uint>(messageForBobRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
-                Assert.AreEqual<uint>(messageForAliceRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
+                Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, messageForBobRepeat.getType());
+                Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, messageForAliceRepeat.getType());
 
                 Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
@@ -330,7 +330,7 @@ namespace libsignal_test
 
             CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, aliceResponse.getType());
 
             byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
 
@@ -339,7 +339,7 @@ namespace libsignal_test
 
             CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
 
-            Assert.AreEqual<uint>(finalMessage.getType(), CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, finalMessage.getType());
 
             byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
 
@@ -379,8 +379,8 @@ namespace libsignal_test
                 CiphertextMessage messageForBob = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
                 CiphertextMessage messageForAlice = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-                Assert.AreEqual<uint>(messageForBob.getType(), CiphertextMessage.PREKEY_TYPE);
-                Assert.AreEqual<uint>(messageForAlice.getType(), CiphertextMessage.PREKEY_TYPE);
+                Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForBob.getType());
+                Assert.AreEqual<uint>(CiphertextMessage.PREKEY_TYPE, messageForAlice.getType());
 
                 Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
@@ -401,8 +401,8 @@ namespace libsignal_test
                 CiphertextMessage messageForBobRepeat = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("hey there"));
                 CiphertextMessage messageForAliceRepeat = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("sample message"));
 
-                Assert.AreEqual<uint>(messageForBobRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
-                Assert.AreEqual<uint>(messageForAliceRepeat.getType(), CiphertextMessage.WHISPER_TYPE);
+                Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, messageForBobRepeat.getType());
+                Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, messageForAliceRepeat.getType());
 
                 Assert.IsFalse(isSessionIdEqual(aliceStore, bobStore));
 
@@ -417,7 +417,7 @@ namespace libsignal_test
 
             CiphertextMessage aliceResponse = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes("second message"));
 
-            Assert.AreEqual<uint>(aliceResponse.getType(), CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, aliceResponse.getType());
 
             byte[] responsePlaintext = bobSessionCipher.decrypt(new SignalMessage(aliceResponse.serialize()));
 
@@ -426,7 +426,7 @@ namespace libsignal_test
 
             CiphertextMessage finalMessage = bobSessionCipher.encrypt(Encoding.UTF8.GetBytes("third message"));
 
-            Assert.AreEqual<uint>(finalMessage.getType(), CiphertextMessage.WHISPER_TYPE);
+            Assert.AreEqual<uint>(CiphertextMessage.WHISPER_TYPE, finalMessage.getType());
 
             byte[] finalPlaintext = aliceSessionCipher.decrypt(new SignalMessage(finalMessage.serialize()));
 

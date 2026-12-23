@@ -183,7 +183,7 @@ namespace libsignal_test
                 ECPublicKey tooSmall = Curve.decodePoint(serializedPublic, 1);
                 Assert.Fail("Shouldn't decode");
             }
-            catch (InvalidKeyException e)
+            catch (InvalidKeyException)
             {
                 // good
             }
@@ -193,7 +193,7 @@ namespace libsignal_test
                 ECPublicKey empty = Curve.decodePoint(new byte[0], 0);
                 Assert.Fail("Shouldn't parse");
             }
-            catch (InvalidKeyException e)
+            catch (InvalidKeyException)
             {
                 // good
             }
@@ -206,7 +206,7 @@ namespace libsignal_test
                 Curve.decodePoint(badKeyType, 0);
                 Assert.Fail("Should be bad key type");
             }
-            catch (InvalidKeyException e)
+            catch (InvalidKeyException)
             {
                 // good
             }

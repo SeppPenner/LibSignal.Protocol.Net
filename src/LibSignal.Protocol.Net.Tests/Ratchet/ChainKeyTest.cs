@@ -73,7 +73,7 @@ namespace libsignal_test
 
             ChainKey chainKey = new ChainKey(HKDF.createFor(2), seed, 0);
 
-            Assert.AreEqual(seed, chainKey.getKey());
+            CollectionAssert.AreEqual(seed, chainKey.getKey());
             CollectionAssert.AreEqual(messageKey, chainKey.getMessageKeys().getCipherKey());
             CollectionAssert.AreEqual(macKey, chainKey.getMessageKeys().getMacKey());
             CollectionAssert.AreEqual(nextChainKey, chainKey.getNextChainKey().getKey());

@@ -336,7 +336,7 @@ namespace libsignal_test
             SessionCipher aliceSessionCipher = new SessionCipher(aliceStore, BOB_ADDRESS);
             CiphertextMessage outgoingMessage = aliceSessionCipher.encrypt(Encoding.UTF8.GetBytes(originalMessage));
 
-            Assert.AreEqual(outgoingMessage.getType(), CiphertextMessage.PREKEY_TYPE);
+            Assert.AreEqual(CiphertextMessage.PREKEY_TYPE, outgoingMessage.getType());
 
             PreKeySignalMessage incomingMessage = new PreKeySignalMessage(outgoingMessage.serialize());
             Assert.IsFalse(incomingMessage.getPreKeyId().HasValue);
