@@ -26,7 +26,7 @@ interop tests against the official library green, then commit and push to master
 | 3a | ML-KEM-512/768/1024, Kyber1024 round 3, incremental ML-KEM-768 | libcrux-ml-kem 0.0.13 | known answers, .NET ML-KEM interop, SPQR incremental encodings | done |
 | 3b | Standalone Sparse Post Quantum Ratchet in `LibSignal.Spqr` | spqr v1.7.1 | MSTest port of the upstream suite, byte-identical Rust transcripts and issue 1275 states | done |
 | 3c | Rust protocol stack through PQXDH, the SPQR triple ratchet, Tahini, and current sender keys | rust/core, rust/crypto, rust/protocol | Core and protocol tests, bidirectional sessions and groups, out-of-order SPQR, wire round trips, safety numbers | done |
-| 6 | Sealed sender v1 and v2, certificates | rust/protocol | interop seal/unseal both ways | open |
+| 4 | Sealed sender v1 and v2, certificates, and multi-recipient SentMessage parsing | rust/protocol/src/sealed_sender.rs, rust/protocol/src/crypto.rs, rust/bridge/shared/src/crypto.rs | Rust fixtures and tests, bidirectional certificates and envelopes, native multi-device fan-out | done |
 | 7 | zkgroup, poksho, zkcredential, Ristretto255 | rust/zkgroup, poksho, zkcredential, curve25519-dalek | interop: serialized params, credentials, proofs verify both ways | open |
 | 8 | usernames, account-keys, provisioning (PQ), media, device-transfer, crypto helpers, attachment crypto | rust/usernames, account-keys, provisioning, media, crypto | interop where exposed | open |
 | 9 | attest (SGX DCAP, Noise), CDSI, SVR2, SVRB | rust/attest, svrb, net (cdsi, svr) | libsignal test vectors | open |
@@ -44,9 +44,8 @@ The MSTest suite uses the original Rust fingerprint and KEM vectors and exercise
 validation, store callbacks, identity changes, group key limits, and Tahini placement and replay
 handling. The following upstream coverage remains outside the test port.
 
-- Sealed sender tests, including the three `group_sealed_sender*` cases, belong to the sealed
-  sender stage. Kyber768 KEM tests are feature-gated in upstream libsignal and the protocol port
-  uses the default Kyber1024 path and the ML-KEM-1024 encoding.
+- Kyber768 KEM tests are feature-gated in upstream libsignal. The protocol port uses the default
+  Kyber1024 path and the ML-KEM-1024 encoding.
 - The Rust `proptest_session_resets` and Tahini random conversation suites use Rust property-test
   generators and shrinking. The C# tests cover deterministic reset, replay, loss, reordering and
   simultaneous initiation scenarios. The original randomized schedules remain upstream.
@@ -61,3 +60,21 @@ The C# port uses one-shot platform AES-GCM and reports protocol failures through
 error codes. It omits Rust's tracing infrastructure. Generated Google.Protobuf storage classes
 retain unknown fields on reserialization. The stage retains `curve25519-dotnet` for arithmetic
 used by the core X25519 and XEdDSA implementation.
+
+## Stage 4 verification
+
+Debug and Release build with zero warnings. The solution passes 240 unit cases and 22 interop
+cases with zero skips. The ported tests cover revoked and referenced server certificates,
+certificate expiration and tampering, both sealed sender key schedules, v1 and v2 session
+decryption, and the three upstream sealed sender group scenarios. They also cover invalid
+registration IDs, archived sessions, redundant exclusions, and legacy UUID SentMessage parsing.
+
+The official npm oracle verifies certificates in both directions. It exchanges v1 prekey and
+regular session messages and checks the result plaintext, sender UUID, phone number and device
+ID. The official v2 parser and C# parser produce identical ReceivedMessages for two accounts and
+three devices per direction. Each device opens the envelope and decrypts the inner sender-key
+message. The oracle also checks byte-identical USMC encodings, including an unknown content
+hint, absent and present group IDs, and v2 excluded ACI and PNI recipients.
+
+The C# port uses Bouncy Castle for AES-256-GCM-SIV and computes the v2 recipient keys
+sequentially. Protocol failures use the library's existing exception and error-code model.

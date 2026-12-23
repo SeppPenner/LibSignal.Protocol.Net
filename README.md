@@ -1,6 +1,6 @@
 # LibSignal.Protocol.Net
 
-LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](https://github.com/signalapp/libsignal/tree/v0.110.0). It implements PQXDH session establishment, the Double Ratchet with SPQR, sender-key group encryption, and safety numbers. It targets .NET 10 and .NET 11.
+LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](https://github.com/signalapp/libsignal/tree/v0.110.0). It implements PQXDH session establishment, the Double Ratchet with SPQR, sender-key group encryption, safety numbers, and sealed sender v1 and v2. It targets .NET 10 and .NET 11.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)
@@ -13,7 +13,7 @@ LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](htt
 dotnet add package LibSignal.Protocol.Net
 ```
 
-[HowToUse.md](HowToUse.md) shows how to publish prekeys, establish a session, and exchange messages. [Porting.md](Porting.md) tracks sealed sender and the remaining work toward a full Signal client library.
+[HowToUse.md](HowToUse.md) shows how to publish prekeys, establish a session, and exchange regular or sealed sender messages. [Porting.md](Porting.md) tracks the remaining work toward a full Signal client library.
 
 ## Build and test
 

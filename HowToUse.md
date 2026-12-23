@@ -1,6 +1,6 @@
 # Use the Signal protocol API
 
-Use `LibSignal.Core` for addresses and Curve25519 keys, and `LibSignal.Protocol` for sessions, sender keys and safety numbers. The protocol API takes asynchronous stores. `InMemoryProtocolStore` implements the store interfaces for local use and testing.
+Use `LibSignal.Core` for addresses and Curve25519 keys, and `LibSignal.Protocol` for sessions, sender keys, sealed sender and safety numbers. The protocol API takes asynchronous stores. `InMemoryProtocolStore` implements the store interfaces for local use and testing.
 
 ## Publish a prekey bundle and start a session
 
@@ -70,6 +70,45 @@ await GroupCipher.ProcessDistributionAsync(alice, receivedDistribution, bobStore
 var groupMessage = await GroupCipher.EncryptAsync(
     aliceStore, alice, distributionId, Encoding.UTF8.GetBytes("Hello, group"));
 byte[] groupPlaintext = await GroupCipher.DecryptAsync(groupMessage.Serialize(), bobStore, alice);
+```
+
+## Seal session and group messages
+
+Use the sender certificate issued for the local identity and device. The recipient validates the chain against a trust root configured by the client. This example continues the session above, using `senderCertificateBytes` from the issuer and the client's `trustedRootPublicKeyBytes`.
+
+```csharp
+var senderCertificate = SenderCertificate.Deserialize(senderCertificateBytes);
+var trustRoot = PublicKey.Deserialize(trustedRootPublicKeyBytes);
+
+byte[] sealedMessage = await SealedSender.EncryptAsync(bob, senderCertificate,
+    Encoding.UTF8.GetBytes("Hello, Bob"), aliceStore, DateTimeOffset.UtcNow);
+
+var receivedAt = Timestamp.FromDateTimeOffset(DateTimeOffset.UtcNow);
+var result = await SealedSender.DecryptAsync(sealedMessage, trustRoot, receivedAt, null, bob, bobStore);
+Console.WriteLine(Encoding.UTF8.GetString(result.Message));
+```
+
+For v2 group sends, pair each destination address with its active session record and keep devices of the same account adjacent in the list. Pass the application-provided `groupId` and any excluded service IDs when building the SentMessage. The server fans out the message, supplying the same ReceivedMessage to every targeted device of an account.
+
+```csharp
+var nextGroupMessage = await GroupCipher.EncryptAsync(
+    aliceStore, alice, distributionId, Encoding.UTF8.GetBytes("Hello again, group"));
+var content = UnidentifiedSenderMessageContent.Create(
+    nextGroupMessage, senderCertificate, ContentHint.Implicit, groupId);
+ProtocolAddress[] destinations = [bob];
+byte[] sent = await SealedSender.EncryptMultiRecipientAsync(destinations,
+    aliceStore.SessionStore.LoadExistingSessions(destinations), [], content, aliceStore);
+
+var parsed = SealedSenderV2SentMessage.Parse(sent);
+var recipient = parsed.Recipients[ServiceId.Parse(bob.Name)!.Value];
+byte[] delivered = parsed.GetReceivedMessage(recipient);
+
+var opened = await SealedSender.DecryptToUsmcAsync(delivered, bobStore);
+if (!opened.SenderCertificate.Validate(trustRoot, Timestamp.FromDateTimeOffset(DateTimeOffset.UtcNow)))
+    throw new InvalidOperationException("The sender certificate is invalid.");
+
+var verifiedSender = new ProtocolAddress(opened.SenderCertificate.SenderUuid, opened.SenderCertificate.SenderDeviceId);
+byte[] openedGroupMessage = await GroupCipher.DecryptAsync(opened.GetContents(), bobStore, verifiedSender);
 ```
 
 ## Compare safety numbers

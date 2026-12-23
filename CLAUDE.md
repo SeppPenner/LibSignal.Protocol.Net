@@ -7,10 +7,10 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `src/LibSignal.Protocol.Net/LibSignal.Protocol.Net.csproj` targets `net10.0;net11.0`. The package ID and assembly name are `LibSignal.Protocol.Net`. `GeneratePackageOnBuild` is enabled.
 - `LibSignal.Core` contains curve keys, signatures, addresses, service IDs and E164 numbers.
 - `LibSignal.Crypto` contains symmetric helpers and the `LibSignal.Crypto.MlKem` implementation. `LibSignal.Spqr` implements the Sparse Post Quantum Ratchet.
-- `LibSignal.Protocol` contains PQXDH, session management, the triple ratchet, wire messages, sender keys, safety numbers and incremental MACs. Stores are Task-returning interfaces with in-memory implementations.
+- `LibSignal.Protocol` contains PQXDH, session management, the triple ratchet, wire messages, sender keys, safety numbers, incremental MACs and sealed sender v1 and v2. Stores are Task-returning interfaces with in-memory implementations.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 
-The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic and `Google.Protobuf` for wire and storage serialization. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`.
+The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, and `BouncyCastle.Cryptography` for AES-256-GCM-SIV. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`.
 
 ## Build and test
 

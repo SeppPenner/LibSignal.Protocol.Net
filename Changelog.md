@@ -1,7 +1,7 @@
 Change history
 --------------
 
-* **Unreleased** - Replace the signal-csharp API with the port of official libsignal v0.110.0. Add PQXDH, the Double Ratchet with SPQR, Tahini session management, current sender-key groups, safety numbers, and incremental MACs. The current API is under `LibSignal.*` and uses asynchronous stores. Remove the legacy sources, schemas, tests, and May-dotnet dependency.
+* **Unreleased** - Replace the signal-csharp API with the port of official libsignal v0.110.0. Add PQXDH, the Double Ratchet with SPQR, Tahini session management, current sender-key groups, safety numbers, and incremental MACs. Add sealed sender v1 and v2, sender and server certificates, and multi-recipient SentMessage parsing. The current API is under `LibSignal.*` and uses asynchronous stores. Remove the legacy sources, schemas, tests, and May-dotnet dependency.
 
 * **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to AGPL-3.0-only, updated the NuGet packages, moved Google.Protobuf to 3.37.1 and regenerated the protobuf classes, fixed all build warnings (XML documentation for the whole public API) and turned warnings into errors.
 * **Version 1.0.0.0 (2019-06-21)** : 1.0 release.
