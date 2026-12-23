@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/chat/src/grpc.rs request/response tests (libsignal v0.110.0).
+// Port of rust/net/chat/src/grpc.rs and rust/net/chat/src/grpc/keys.rs request/response tests (libsignal v0.110.0).
 
 #nullable enable
 
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -14,7 +15,13 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.Net;
 using LibSignal.Net.Grpc.KeyTransparencyService;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using KeysRpc = LibSignal.Net.Grpc.Keys;
+using MessagesRpc = LibSignal.Net.Grpc.Messages;
 using ProvisioningRpc = LibSignal.Net.Grpc.Provisioning;
 
 namespace LibSignal.Protocol.Net.Tests.Net;
@@ -59,6 +66,70 @@ public sealed class SignalGrpcTests
         Assert.HasCount(2, events);
         Assert.AreEqual("address", events[0].Address.ToStringUtf8());
         Assert.AreEqual("message", events[1].Message.ToStringUtf8());
+    }
+
+    /// <summary>Exchanges frames before the client closes its send stream and observes the final status.</summary>
+    [TestMethod]
+    [DataRow(false, 0)]
+    [DataRow(true, 7)]
+    public async Task BidirectionalStreaming(bool keys, int status)
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var builder = WebApplication.CreateSlimBuilder([]);
+        builder.WebHost.ConfigureKestrel(server =>
+            server.Listen(IPAddress.Loopback, 0, listen => listen.Protocols = HttpProtocols.Http2));
+        await using var app = builder.Build();
+        string path = keys ? "/org.signal.chat.keys.KeysAnonymous/CheckIdentityKeys"
+            : "/org.signal.chat.messages.Messages/GetMessages";
+        app.MapPost(path, async context =>
+        {
+            context.Response.ContentType = "application/grpc";
+            context.Response.DeclareTrailer("grpc-status");
+            byte[] frame = new byte[5];
+            for (int i = 0; i < 2; i++)
+            {
+                await context.Request.Body.ReadExactlyAsync(frame, stop.Token);
+                CollectionAssert.AreEqual(new byte[5], frame);
+                await context.Response.Body.WriteAsync(frame, stop.Token);
+                await context.Response.Body.FlushAsync(stop.Token);
+            }
+            Assert.AreEqual(0, await context.Request.Body.ReadAsync(frame, stop.Token));
+            context.Response.AppendTrailer("grpc-status", status.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        });
+        await app.StartAsync(stop.Token);
+        using var invoker = new HttpMessageInvoker(new SocketsHttpHandler { UseProxy = false });
+        using var client = new SignalGrpcClient(new Uri(System.Linq.Enumerable.Single(app.Urls)), invoker,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        if (keys)
+            await Exchange(KeysRpc.KeysReflection.Descriptor.FindTypeByName<Google.Protobuf.Reflection.ServiceDescriptor>("KeysAnonymous")
+                .FindMethodByName("CheckIdentityKeys"), KeysRpc.CheckIdentityKeyRequest.Parser, KeysRpc.CheckIdentityKeyResponse.Parser);
+        else
+            await Exchange(MessagesRpc.MessagesReflection.Descriptor.FindTypeByName<Google.Protobuf.Reflection.ServiceDescriptor>("Messages")
+                .FindMethodByName("GetMessages"), MessagesRpc.GetMessagesRequest.Parser, MessagesRpc.GetMessagesResponse.Parser);
+
+        async Task Exchange<TRequest, TResponse>(Google.Protobuf.Reflection.MethodDescriptor method,
+            MessageParser<TRequest> requestParser, MessageParser<TResponse> responseParser)
+            where TRequest : IMessage<TRequest> where TResponse : IMessage<TResponse>
+        {
+            var firstReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var replies = client.CallBidirectionalStreamingAsync(method, Requests(), requestParser, responseParser)
+                .GetAsyncEnumerator(stop.Token);
+            Assert.IsTrue(await replies.MoveNextAsync());
+            firstReceived.SetResult();
+            Assert.IsTrue(await replies.MoveNextAsync());
+            if (status == 0)
+                Assert.IsFalse(await replies.MoveNextAsync());
+            else
+                Assert.AreEqual(status, (await Assert.ThrowsExactlyAsync<SignalGrpcException>(async () =>
+                    await replies.MoveNextAsync())).StatusCode);
+
+            async IAsyncEnumerable<TRequest> Requests([EnumeratorCancellation] CancellationToken token = default)
+            {
+                yield return requestParser.ParseFrom(Array.Empty<byte>());
+                await firstReceived.Task.WaitAsync(token);
+                yield return requestParser.ParseFrom(Array.Empty<byte>());
+            }
+        }
     }
 
     private sealed class ProvisioningHandler : HttpMessageHandler
