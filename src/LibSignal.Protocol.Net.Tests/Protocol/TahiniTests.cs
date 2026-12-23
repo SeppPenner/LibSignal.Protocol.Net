@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.Protocol.Proto.Storage;
@@ -133,5 +134,97 @@ public sealed class TahiniTests
         Assert.AreEqual(Origin.Remote, record.ReadArchived(0).Origin);
         Assert.AreEqual(1u, record.TahiniState!.DirectionChangeCtr);
         Assert.AreEqual(LastAct.ReceiveInactive, record.TahiniState.LastAct);
+    }
+
+    /// <summary>Converges after seeded send and delivery schedules, including schedules with archives.</summary>
+    [TestMethod]
+    [DataRow(0, false)]
+    [DataRow(1, false)]
+    [DataRow(707, false)]
+    [DataRow(20261223, false)]
+    [DataRow(0, true)]
+    [DataRow(1, true)]
+    [DataRow(707, true)]
+    [DataRow(20261223, true)]
+    public async Task SeededConversationConverges(int seed, bool archive)
+    {
+        var actions = new Random(seed);
+        var peers = new[] { new ProtocolTestPeer(), new ProtocolTestPeer() };
+        var queues = new[] { new Queue<CiphertextMessage>(), new Queue<CiphertextMessage>() };
+        await peers[0].InitiateAsync(peers[1]);
+        await Send(0, "establish");
+        Assert.AreEqual("establish", await Deliver(0, strict: true));
+
+        int events = actions.Next(archive ? 64 : 32);
+        for (int i = 0; i < events; i++)
+        {
+            int sender = actions.Next(2);
+            switch (actions.Next(archive ? 3 : 2))
+            {
+                case 0:
+                    await Send(sender, "message");
+                    break;
+                case 1:
+                    await Deliver(sender);
+                    break;
+                default:
+                    var state = await peers[sender].Sessions.LoadSessionAsync(peers[1 - sender].Address);
+                    if (state?.Active is not null)
+                        await peers[sender].ArchiveAsync(peers[1 - sender]);
+                    break;
+            }
+        }
+
+        for (int sender = 0; sender < queues.Length; sender++)
+            while (queues[sender].Count > 0)
+                await Deliver(sender);
+
+        for (int round = 0; round < 10 && !await SameActiveSession(); round++)
+        {
+            await peers[0].InitiateAsync(peers[1]);
+            await peers[1].InitiateAsync(peers[0]);
+            for (int sender = 0; sender < peers.Length; sender++)
+            {
+                await Send(sender, "converge");
+                await Deliver(sender);
+            }
+        }
+
+        Assert.IsTrue(await SameActiveSession(), $"Peers did not converge with seed {seed} (archive={archive}).");
+        await Send(0, "post-converge a2b");
+        Assert.AreEqual("post-converge a2b", await Deliver(0, strict: true));
+        await Send(1, "post-converge b2a");
+        Assert.AreEqual("post-converge b2a", await Deliver(1, strict: true));
+
+        async Task Send(int sender, string text)
+        {
+            var origin = peers[sender];
+            var recipient = peers[1 - sender];
+            if ((await origin.Sessions.LoadSessionAsync(recipient.Address))?.Active is null)
+                await origin.InitiateAsync(recipient);
+            queues[sender].Enqueue(await origin.SendAsync(recipient, text));
+        }
+
+        async Task<string?> Deliver(int sender, bool strict = false)
+        {
+            if (!queues[sender].TryDequeue(out var message))
+                return null;
+            try
+            {
+                return await peers[1 - sender].ReceiveAsync(peers[sender], message);
+            }
+            catch (SignalProtocolException error) when (!strict && error.Error is SignalProtocolError.InvalidMessage or
+                SignalProtocolError.InvalidPreKeyId or SignalProtocolError.DuplicatedMessage or SignalProtocolError.SessionNotFound)
+            {
+                return null;
+            }
+        }
+
+        async Task<bool> SameActiveSession()
+        {
+            var first = await peers[0].Sessions.LoadSessionAsync(peers[1].Address);
+            var second = await peers[1].Sessions.LoadSessionAsync(peers[0].Address);
+            return first?.Active is { } current && second?.Active is { } remote && current.AliceBaseKey.Equals(remote.AliceBaseKey);
+        }
     }
 }
