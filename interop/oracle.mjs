@@ -198,6 +198,32 @@ function usmcFields(content) {
 }
 
 const operations = {
+  zkEndorsementsIssue({ secret, members, expiration, randomness }) {
+    const server = new zkgroup.ServerSecretParams(decode(secret));
+    const key = zkgroup.GroupSendDerivedKeyPair.forExpiration(new Date(expiration * 1000), server);
+    const response = zkgroup.GroupSendEndorsementsResponse.issueWithRandom(members.map(value => new zkgroup.UuidCiphertext(decode(value))), key, decode(randomness));
+    return { key: encode(key.serialize()), response: encode(response.serialize()) };
+  },
+  zkEndorsementsReceive({ publicParams, group, members, ciphertexts, localUser, response, now }) {
+    const server = new zkgroup.ServerPublicParams(decode(publicParams));
+    const params = new zkgroup.GroupSecretParams(decode(group));
+    const issued = new zkgroup.GroupSendEndorsementsResponse(decode(response));
+    const ids = members.map(value => signal.ServiceId.parseFromServiceIdString(value));
+    const account = signal.Aci.parseFromServiceIdString(localUser);
+    const time = new Date(now * 1000);
+    const byId = issued.receiveWithServiceIds(ids, account, params, server, time);
+    const byCiphertext = issued.receiveWithCiphertexts(ciphertexts.map(value => new zkgroup.UuidCiphertext(decode(value))),
+      new zkgroup.ClientZkGroupCipher(params).encryptServiceId(account), server, time);
+    return { endorsements: byId.endorsements.map(value => encode(value.serialize())),
+      ciphertextEndorsements: byCiphertext.endorsements.map(value => encode(value.serialize())),
+      combined: encode(byId.combinedEndorsement.serialize()),
+      token: encode(byId.combinedEndorsement.toFullToken(params, issued.getExpiration()).serialize()) };
+  },
+  zkEndorsementsVerify({ key, token, recipients, now }) {
+    new zkgroup.GroupSendFullToken(decode(token)).verify(recipients.map(value => signal.ServiceId.parseFromServiceIdString(value)),
+      new zkgroup.GroupSendDerivedKeyPair(decode(key)), new Date(now * 1000));
+    return { valid: true };
+  },
   zkCallLinkParams({ root, aci }) {
     const secret = zkgroup.CallLinkSecretParams.deriveFromRootKey(decode(root));
     return { secret: encode(secret.serialize()), publicParams: encode(secret.getPublicParams().serialize()),
