@@ -135,12 +135,7 @@ public sealed class GroupSendEndorsementsResponse
     public ulong Expiration { get; }
 
     /// <summary>Returns the default day-aligned expiration given the current Unix time.</summary>
-    public static ulong DefaultExpiration(ulong currentTime)
-    {
-        ulong day = CredentialTime.SecondsPerDay;
-        ulong expiration = checked(currentTime - currentTime % day + 2 * day);
-        return expiration - currentTime < day + 3600 ? checked(expiration + day) : expiration;
-    }
+    public static ulong DefaultExpiration(ulong currentTime) => EndorsementExpiration.Default(currentTime);
 
     /// <summary>Issues endorsements for all members' ciphertexts with 32 bytes of fresh randomness.</summary>
     public static GroupSendEndorsementsResponse Issue(IEnumerable<UuidCiphertext> members, GroupSendDerivedKeyPair key,
@@ -178,8 +173,7 @@ public sealed class GroupSendEndorsementsResponse
 
     private GroupSendEndorsement[] Receive(IEnumerable<RistrettoPoint> members, EndorsementPublicKey root, ulong currentTime)
     {
-        ulong remaining = Expiration > currentTime ? Expiration - currentTime : 0;
-        if (!CredentialTime.IsDayAligned(Expiration) || remaining < 7200 || remaining > 7 * CredentialTime.SecondsPerDay)
+        if (!EndorsementExpiration.IsValid(Expiration, currentTime))
             throw new CryptographicException("Invalid group send endorsement expiration.");
 
         using var tag = GroupSendDerivedKeyPair.Tag(Expiration);

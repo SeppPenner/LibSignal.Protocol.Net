@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import * as signal from '@signalapp/libsignal-client';
 import * as zkgroup from '@signalapp/libsignal-client/zkgroup.js';
+import * as native from '@signalapp/libsignal-client/dist/Native.js';
 import SealedSenderMultiRecipientMessage from '@signalapp/libsignal-client/dist/SealedSenderMultiRecipientMessage.js';
 
 const encode = (bytes) => Buffer.from(bytes).toString('base64');
@@ -198,6 +199,49 @@ function usmcFields(content) {
 }
 
 const operations = {
+  zkAvatarRequest({ aci, keyRandomness, rotationId, randomness }) {
+    const key = zkgroup.ZkCredentialKeyPair.generateWithRandom(decode(keyRandomness));
+    const context = zkgroup.AvatarUploadCredentialRequestContext.createWithRandom(signal.Aci.parseFromServiceIdString(aci),
+      key, BigInt(rotationId), decode(randomness));
+    return { key: encode(key.serialize()), publicKey: encode(key.getPublicKey().serialize()),
+      context: encode(context.serialize()), request: encode(context.getRequest().serialize()) };
+  },
+  zkAvatarIssue({ secret, aci, publicKey, rotationId, redemptionTime, request, randomness }) {
+    const issued = new zkgroup.AvatarUploadCredentialRequest(decode(request)).issueCredentialWithRandom(
+      signal.Aci.parseFromServiceIdString(aci), new zkgroup.ZkCredentialPublicKey(decode(publicKey)), BigInt(rotationId),
+      new Date(redemptionTime * 1000), new zkgroup.GenericServerSecretParams(decode(secret)), decode(randomness));
+    return { response: encode(issued.serialize()) };
+  },
+  zkAvatarPresent({ publicParams, context, response, now, randomness }) {
+    const params = new zkgroup.GenericServerPublicParams(decode(publicParams));
+    const credential = new zkgroup.AvatarUploadCredentialRequestContext(decode(context))
+      .receiveResponse(new zkgroup.AvatarUploadCredentialResponse(decode(response)), params, new Date(now * 1000));
+    return { credential: encode(credential.serialize()), presentation: encode(credential.presentWithRandom(params, decode(randomness)).serialize()) };
+  },
+  zkAvatarVerify({ secret, presentation, now }) {
+    const proof = new zkgroup.AvatarUploadCredentialPresentation(decode(presentation));
+    proof.verify(new zkgroup.GenericServerSecretParams(decode(secret)), new Date(now * 1000));
+    return { commitment: encode(proof.getCommitment()) };
+  },
+  zkDonationRequest({ count, randomness }) {
+    const context = new zkgroup.DonationPermitRequestContext(native.DonationPermitRequestContext_NewDeterministic(count, decode(randomness)));
+    return { context: encode(context.serialize()), request: encode(context.request().serialize()) };
+  },
+  zkDonationIssue({ secret, request, expiration, randomness }) {
+    const key = zkgroup.DonationPermitDerivedKeyPair.forExpiration(new Date(expiration * 1000), new zkgroup.ServerSecretParams(decode(secret)));
+    const response = native.DonationPermitResponse_IssueDeterministic(decode(request), key.serialize(), decode(randomness));
+    return { key: encode(key.serialize()), response: encode(response) };
+  },
+  zkDonationReceive({ publicParams, context, response, now }) {
+    const permits = new zkgroup.DonationPermitRequestContext(decode(context))
+      .receive(new zkgroup.DonationPermitResponse(decode(response)), new zkgroup.ServerPublicParams(decode(publicParams)), new Date(now * 1000));
+    return { permits: permits.map(permit => encode(permit.serialize())) };
+  },
+  zkDonationVerify({ key, permit, now }) {
+    const parsed = new zkgroup.DonationPermit(decode(permit));
+    parsed.verify(new zkgroup.DonationPermitDerivedKeyPair(decode(key)), new Date(now * 1000));
+    return { spendId: encode(parsed.spendId) };
+  },
   usernameProof({ username, randomness, proof, hash }) {
     if (proof) {
       signal.usernames.verifyProof(decode(proof), decode(hash));
