@@ -52,6 +52,17 @@ decoded.CopyTo(destination);
 
 Supply a separate digest stream and a chunk size on encryption to generate incremental MACs. On decryption, pass the concatenated incremental MACs and the same chunk size. Read to the end to validate the final authentication data and any supplied plaintext hash. Use the archive and sticker entry points for their respective ciphertext formats.
 
+## Sanitize an MP4 attachment
+
+```csharp
+using LibSignal.Media;
+
+using var video = File.OpenRead(videoPath);
+SanitizedMp4 result = Mp4Sanitizer.Sanitize(video);
+```
+
+When `result.Metadata` contains replacement bytes, write them first and append exactly `result.Data.Length` bytes from `result.Data.Offset` in the original file. When the metadata is null, use the full original file.
+
 ## Validate and inspect a message backup
 
 ```csharp

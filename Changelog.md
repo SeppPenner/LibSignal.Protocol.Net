@@ -19,6 +19,8 @@ Change history
 
   Add attachment AES-CBC streams with HMAC-SHA256, transmitted SHA-256 digests, incremental MACs, sticker key derivation, and double-layer archived media and thumbnail decryption.
 
+  Add MP4 validation and metadata relocation in `LibSignal.Media`, following libsignal's wrapper and mp4san 0.5.4.
+
   Add production and staging domain fronting, CDN reflector tunnels, SOCKS4 and SOCKS4a, and the upstream Signal TLS proxy configuration. Race resolved routes through the TLS handshake and WebSocket upgrade. Track route outcomes and interface changes, and cache Cloudflare DNS-over-HTTPS results by TTL.
 
   Add bidirectional gRPC for message delivery and identity key checks, additional Signal service descriptors, versioned transport overrides and typed chat and registration error classifications. Verify the TLS route policy with loopback tests and port seeded key transparency, SVRB and message backup properties and validation cases.
