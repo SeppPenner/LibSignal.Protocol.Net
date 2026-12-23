@@ -32,7 +32,7 @@ interop tests against the official library green, then commit and push to master
 | 6 | Device provisioning, device transfer, attestation, and enclave clients | rust/provisioning, rust/device-transfer, rust/attest, rust/svrb, rust/net (CDSI, SVR2, SVRB) | Rust fixtures, fake transports, and offline Node interop | ported |
 | 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | ported with gaps below |
 | 8 | Message backup | rust/message-backup | Upstream fixtures and official Node interop | ported with gaps below |
-| 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/message-backup | ported Rust tests with a virtual clock, local fakes | open |
+| 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
 | 9a | Service layer part 1: all libsignal-service protobufs, attachment and profile crypto, padding, message models | Signal-Android lib/libsignal-service | ported Java/Kotlin tests | open |
 | 9b | Service layer part 2: REST and websocket service APIs on top of `LibSignal.Net` (keys, messages, attachments and CDNs, profiles, groups v2, storage service, devices, registration, linking) | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
 | 9c | Service layer part 3: message sender and receiver pipelines, sync messages, receipts, retries, groups v2 operations, storage service records, account manager, prekey refresh, contact discovery, PIN backup | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
@@ -151,10 +151,11 @@ lengths, and rejects scoped or delta CRLs.
 Nitro requires matching trusted values for PCRs 0, 1, and 2. Libsignal v0.110.0 ships an empty
 deployed Nitro PCR map, so callers supply the trusted values.
 
-The test port uses deterministic scenarios for the Rust property-test ranges and retains fixture
-coverage for the cryptographic wire formats. Stage 7 adds local TLS socket and HTTP upgrade
-coverage for the enclave clients. Exact error permutations and randomized backup scheduling
-remain upstream.
+Stage 7 adds local TLS socket and HTTP upgrade coverage for the enclave clients. Stage 7b runs
+the SVRB restore and migration schedule with fixed seeds, advances the 50 ms backup delays on a
+virtual clock, and compares each restored token with the latest published backup. The suite also
+checks the backup error priority order in both argument orders. The remaining SGX and Nitro
+error permutations are tracked under Stage 7b.
 
 ## Stage 7 verification
 
@@ -186,34 +187,66 @@ the staged ACI, phone and username capture at its recorded time, tampered proofs
 roots, and optional search response fields. The chat tests replay the capture over WebSocket.
 gRPC tests cover unary framing and status trailers, plus server streaming through a fake HTTP handler.
 
-The Rust live DNS, service and fixture collection tests remain upstream. The C# port also does
-not reproduce the Tokio virtual-clock scheduling and network-interface harnesses, the BoringSSL
-error queue assertions, the full chat status matrix, or the Rust randomized key transparency and
-backup harnesses.
+## Stage 7b verification
 
-The port has these service and platform differences.
+The solution builds with zero warnings in Debug and Release. The solution passes 907 unit cases
+and 84 interop cases with zero skips. The tests use loopback servers, fakes, recorded inputs and
+the local Node oracle.
 
-- TLS uses the bundled Signal roots and .NET certificate chains and hostname checks. Platform
-  support determines which Ed25519 and ML-DSA certificate chains can complete TLS. Native
-  trust checks the .NET chain against the eMudhra denylist and checks certificate signatures
-  against the distrusted public keys. BoringSSL sees the raw presented chain, while .NET exposes
-  its verified chain. The library bundles the Google reflector roots.
-- DNS tries the system resolver, wire-format Cloudflare DoH and the upstream static map.
-  The system resolver and HTTP pool manage caching. The Rust lookup deduplication, TTL cache,
-  DNS64 telemetry, and connection history with per-interface backoff remain upstream.
-- The port races IPv4 and IPv6 TCP connections. TLS and HTTP upgrade run on the chosen stream.
-  HTTP CONNECT, HTTPS CONNECT, local and remote resolution for SOCKS5, and transparent Signal
-  TLS proxies are supported. Domain fronting, reflector routes and SOCKS4 remain upstream.
-- WebSocket ping and pong deadlines use .NET's implementation. The app supplies network change
-  notifications and reconnect timing. Rust checks the network interface while requests are
-  outstanding and tracks HTTP/2 shutdown independently.
-- Upstream prefers gRPC for eligible methods when its chat connection shares HTTP/2. The C#
-  typed APIs select gRPC when the WebSocket negotiated HTTP/2 and otherwise use their WebSocket
-  implementations. The bundled descriptors also expose account, profile, keys, device,
-  provisioning, backup and attachment RPCs through the generic unary and server-streaming
-  client. The port omits bidirectional message streaming, per-method remote gRPC overrides,
-  the exhaustive service-specific error mappings, and unrelated purchase, donation and payment
-  service wrappers.
+- Chat and the enclave WebSockets offer the upstream Fastly and Google domain fronting
+  configurations for production and staging. `SignalNetworkOptions.DomainFronting` selects one
+  SNI per provider or every SNI. `EnableCensorshipCircumvention` offers the environment's
+  `/tls-tunnel` or `/tls-tunnel-staging` reflector routes. Explicit proxies take precedence over
+  the reflectors. SOCKS4, SOCKS4a, SOCKS and SOCKS5 use upstream local or remote resolution rules.
+  The `org.signal.tls` plaintext development URL requires an explicit testing option.
+- Route races cover TCP, TLS and the WebSocket upgrade. Tests advance `TimeProvider` through the
+  300 ms address spacing, the 500 ms multiplier per outstanding connection, the five-second DNS
+  ordering window and the network-interface grace period. Network change notifications reset
+  route and service cooldowns. Chat checks the preferred route while a request is outstanding.
+- DNS joins concurrent lookups for the same name. The resolver tries system DNS, Cloudflare DoH
+  over HTTP/2 POST, and the static map. DoH races IPv6 and IPv4 transports, gives the second
+  address family a 100 ms grace period, and can cache a late result. Cache lifetime uses the
+  minimum record TTL capped at five minutes. A network change clears the cache and discards
+  cache writes from earlier lookups. DNS64 detection uses the upstream well-known prefix.
+- The generic gRPC client offers unary, server-streaming and bidirectional calls using the
+  bundled descriptors. HTTP/2 loopback tests interleave messages in both directions for
+  `GetMessages` and `CheckIdentityKeys`. The typed identity key API verifies the response count,
+  order and key encoding. Connection options accept the versioned gRPC method override keys.
+  Tests cover canonical gRPC status, HTTP fallback, Signal `ErrorInfo` and `RetryInfo`, chat
+  upgrade rejection, and the registration session and account error matrices.
+- Signal TLS uses only its selected pinned roots with TLS 1.3 by default. Routes with upstream
+  default TLS settings allow TLS 1.2 and 1.3. The implementation separates SNI from the HTTP
+  authority, requires HTTP/2 ALPN for HTTP/2 routes, and checks the negotiated cipher suite.
+  The seeded key-transparency tests cover tree root, frontier, monitoring paths, next-monitor
+  bounds and VRF encoding termination.
+
+### Platform limits
+
+- The TLS provider controls signature-scheme and key-exchange-group advertisement, ordering and
+  availability. Ed25519, ML-DSA, and X25519MLKEM768 support depends on that provider. Linux and
+  macOS configure the supported cipher allowlist before negotiation. Windows uses Schannel's
+  cipher offer and validates the negotiated cipher before sending application data.
+  [Microsoft CipherSuitesPolicy documentation](https://learn.microsoft.com/en-us/dotnet/api/system.net.security.ciphersuitespolicy.-ctor?view=net-10.0)
+- The native-trust callback checks the validated .NET path against the eMudhra denylist. The
+  .NET path can differ from the raw peer chain that BoringSSL sees. Signal-pinned TLS verifies
+  the final DER trust root explicitly. SGX and Nitro still use platform X.509 validation with
+  offline evidence and pinned roots. BoringSSL error queue assertions stay upstream.
+- WebSocket ping and pong timing and HTTP/2 connection reuse follow the .NET stack.
+  `SocketsHttpHandler` handles HTTP/2 shutdown internally. Chat has no separate GOAWAY
+  notification for a WebSocket sharing that HTTP/2 connection.
+
+### Remaining implementation and test work
+
+- The generic HTTPS client uses direct and reflector transport routes. HTTP/1.1 domain-fronted
+  path rewriting is wired into the WebSocket connector. The upstream TLS preconnect cache and
+  the full connect-state outcome and virtual-clock test matrix, including all timeout-based
+  per-interface cooldown permutations, remain upstream.
+- The generic descriptors expose calling, credentials, donations, purchases, payments,
+  subscriptions and remote configuration. The corresponding Rust typed wrappers and their
+  method-specific result and error conversions remain upstream. The full service-specific
+  chat, SGX and Nitro error permutation suites remain upstream.
+- The existing provisioning v1 sender rejects non-contributory public keys. Stage 7b retains
+  that validation. Live-service and fixture collection runs are outside the local test suite.
 
 ## Stage 8 verification
 
@@ -240,7 +273,11 @@ padding sampler uses the operating system CSPRNG. The encryption helper follows 
 bucketed export path. The compression interval and randomized padding APIs can be used by a
 writer that controls DEFLATE block boundaries.
 
-The port includes upstream unit vectors for keys, framing, sizing, unknown fields,
-scrambling, forward secrecy metadata, and attachment locators and pointers, plus the complete
-resource-based integration matrix. The rest of the Rust unit error permutations, randomized
-property tests, and CLI harness remain upstream.
+The port includes upstream unit vectors for keys, framing, sizing, unknown fields, scrambling,
+forward secrecy metadata, and attachment locators and pointers, plus the complete resource-based
+integration matrix. Stage 7b adds seeded samples for the positive padding, minimum size,
+distribution and spread properties. It adds chat frame, chat item, expiration and contact
+validation permutations. Remaining Rust unit permutations include account settings, group and
+distribution-list records, chat updates, payments, polls, call records and message payload
+variants. The upstream CLI harness stays upstream. The library tests exercise its comparable,
+scramble and takeout output paths against the upstream artifacts.

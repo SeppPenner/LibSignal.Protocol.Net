@@ -13,5 +13,9 @@ Change history
 
   Add message backup key derivation, legacy and forward secrecy containers, protobuf frame validation, comparable JSON, sanitized JSON Lines export, and deterministic fixture scrambling. Verify backup files and validation errors with the official Node.js bindings and the upstream fixtures.
 
+  Add production and staging domain fronting, CDN reflector tunnels, SOCKS4 and SOCKS4a, and the upstream Signal TLS proxy configuration. Race resolved routes through the TLS handshake and WebSocket upgrade. Track route outcomes and interface changes, and cache Cloudflare DNS-over-HTTPS results by TTL.
+
+  Add bidirectional gRPC for message delivery and identity key checks, additional Signal service descriptors, versioned transport overrides and typed chat and registration error classifications. Verify the TLS route policy with loopback tests and port seeded key transparency, SVRB and message backup properties and validation cases.
+
 * **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to AGPL-3.0-only, updated the NuGet packages, moved Google.Protobuf to 3.37.1 and regenerated the protobuf classes, fixed all build warnings (XML documentation for the whole public API) and turned warnings into errors.
 * **Version 1.0.0.0 (2019-06-21)** : 1.0 release.

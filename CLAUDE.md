@@ -12,7 +12,7 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `LibSignal.Protocol` contains PQXDH, session management, the triple ratchet, wire messages, sender keys, safety numbers, incremental MACs and sealed sender v1 and v2. Stores are Task-returning interfaces with in-memory implementations.
 - `LibSignal.Provisioning` contains the v1 and hybrid HPKE v2 provisioning ciphers and envelope protobuf. `LibSignal.DeviceTransfer` generates RSA keys and self-signed DER certificates.
 - `LibSignal.Attest` validates SGX DCAP and AWS Nitro evidence, and implements the Noise channels used by CDSI, SVR and HSM enclaves. `LibSignal.Svrb` implements secure backup recovery and its protobufs.
-- `LibSignal.Net` contains TLS trust policies, DNS and proxy routes, chat WebSocket and gRPC clients, the registration service, and live and injectable enclave transports. `LibSignal.KeyTrans` verifies key transparency proofs and serializes verified monitoring state.
+- `LibSignal.Net` contains TLS trust policies, DNS and route scheduling, explicit and CDN reflector proxies, chat WebSocket and streaming gRPC clients, the registration service, and live and injectable enclave transports. `LibSignal.KeyTrans` verifies key transparency proofs and serializes verified monitoring state.
 - `LibSignal.MessageBackup` contains the backup protobufs, container and key derivation, frame validation, comparable JSON, takeout export, and fixture scrambling.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 
@@ -34,6 +34,7 @@ dotnet test src/LibSignal.Protocol.Net.sln
 - If a registered private feed causes `NU1301`, restore with `dotnet restore src/LibSignal.Protocol.Net.sln --source https://api.nuget.org/v3/index.json`.
 - Report actual test results. Keep the official acceptance tests enabled.
 - Keep network tests local. Use loopback servers with a test root supplied through `SignalTlsPolicy`, or replay recorded data at its recorded verification time.
+- Drive DNS, connection scheduling and backup timing tests with `TimeProvider`. Seed property test inputs explicitly and use the operating system CSPRNG in production.
 
 ### Interop oracle
 
@@ -49,6 +50,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Files ported from curve25519-dalek also retain its BSD-3-Clause notice. Package `ThirdPartyNotices.txt` with the library.
 - Preserve the fixed-width little-endian bincode layouts, version bytes and rejection of trailing bytes for zkgroup wire values. Preserve each SHO domain label, input ordering, and squeeze size. Credential times are Unix epoch seconds.
 - Bind enclave Noise keys to verified evidence. Keep historical SGX TCB allowances inside fixture tests. Preserve signed JSON, DER and COSE inputs as received when checking signatures. Use the timestamps stored with the recorded evidence.
+- Preserve the independent TLS SNI and HTTP authority on fronted routes, and apply the applicable trust anchors and ALPN to each TLS layer. Keep the plaintext Signal proxy URL behind the development testing option.
 - Authenticate the message backup container before opening its compressed payload. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
 
 ## Generated protobuf code
