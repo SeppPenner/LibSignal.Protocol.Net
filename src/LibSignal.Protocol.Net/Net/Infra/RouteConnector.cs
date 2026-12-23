@@ -53,7 +53,8 @@ internal static class RouteConnector
     internal static async Task<T> RaceAsync<T>(
         IReadOnlyList<Func<CancellationToken, Task<Candidate<T>[]>>> providers, TimeProvider clock, RouteHistory history,
         CancellationToken cancellationToken, Func<Exception, bool>? isFatal = null,
-        RouteHistory.RouteKey? service = null, Func<Exception, bool>? coolDownService = null) where T : IAsyncDisposable
+        RouteHistory.RouteKey service = default, RouteHistory? serviceHistory = null,
+        Func<Exception, bool>? coolDownService = null, bool preconnecting = false) where T : IAsyncDisposable
     {
         using var attemptCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CancellationToken token = attemptCancellation.Token;
@@ -66,9 +67,12 @@ internal static class RouteConnector
         TimeSpan? debounceUntil = null;
         TimeSpan failureStart = TimeSpan.MaxValue;
         ExceptionDispatchInfo? failure = null;
+        bool? serviceSucceeded = null;
         history.RemoveExpired();
+        serviceHistory?.RemoveExpired();
         TimeSpan started = history.Now;
-        TimeSpan earliest = service is { } serviceKey ? started + history.Delay(serviceKey, started) : TimeSpan.Zero;
+        TimeSpan earliest = started + (serviceHistory?.Delay(service, serviceHistory.Now) ?? TimeSpan.Zero);
+        TimeSpan serviceStarted = serviceHistory?.Now ?? TimeSpan.Zero;
         try
         {
             while (unresolved.Count != 0 || queue.Count != 0 || pending.Count != 0)
@@ -82,7 +86,6 @@ internal static class RouteConnector
                     queue.Clear();
                     foreach (var item in queued)
                         Enqueue(item.Element, now, item.Priority.Group, item.Priority.Index);
-                    earliest = service is { } key ? now + history.Delay(key, now) : TimeSpan.Zero;
                 }
 
                 int finished = pending.FindIndex(attempt => attempt.Connection.IsCompleted);
@@ -94,8 +97,7 @@ internal static class RouteConnector
                     {
                         T connection = await attempt.Connection.ConfigureAwait(false);
                         outcomes.Add(new RouteHistory.Outcome(attempt.Candidate.Key, attempt.Started, true));
-                        if (service is { } key)
-                            outcomes.Add(new RouteHistory.Outcome(key, started, true));
+                        serviceSucceeded = true;
                         return connection;
                     }
                     catch (Exception error) when (IsRouteFailure(error) && isFatal?.Invoke(error) != true)
@@ -107,9 +109,9 @@ internal static class RouteConnector
                         }
                         outcomes.Add(new RouteHistory.Outcome(attempt.Candidate.Key, attempt.Started, false));
                     }
-                    catch (Exception error) when (service is not null && coolDownService?.Invoke(error) == true)
+                    catch (Exception error) when (coolDownService?.Invoke(error) == true)
                     {
-                        outcomes.Add(new RouteHistory.Outcome(service.Value, started, false));
+                        serviceSucceeded = false;
                         throw;
                     }
                     continue;
@@ -165,7 +167,15 @@ internal static class RouteConnector
         }
         finally
         {
-            history.Record(outcomes);
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                history.Record(preconnecting ? outcomes : ClassifyOutcomes(outcomes));
+                if (!preconnecting && serviceSucceeded is { } succeeded && serviceHistory is not null)
+                {
+                    var serviceOutcome = new RouteHistory.Outcome(service, serviceStarted, succeeded);
+                    serviceHistory.Record([serviceOutcome, serviceOutcome]);
+                }
+            }
             await attemptCancellation.CancelAsync().ConfigureAwait(false);
             foreach (InProgress<T> attempt in pending)
             {
@@ -195,6 +205,15 @@ internal static class RouteConnector
 
         void Enqueue(Candidate<T> route, TimeSpan now, int group, int index) =>
             queue.Enqueue(route, (now + AddressDelay * index + history.Delay(route.Key, now), group, index));
+    }
+
+    internal static IReadOnlyList<RouteHistory.Outcome> ClassifyOutcomes(List<RouteHistory.Outcome> outcomes)
+    {
+        bool directSucceeded = outcomes.Exists(outcome => outcome.Succeeded && outcome.Key.Proxy is null);
+        bool proxySucceeded = outcomes.Exists(outcome => outcome.Succeeded && outcome.Key.Proxy is not null);
+        return directSucceeded && !proxySucceeded
+            ? outcomes.ConvertAll(outcome => outcome with { LongTerm = !outcome.Succeeded && outcome.Key.Proxy is not null })
+            : outcomes;
     }
 
     private static bool IsRouteFailure(Exception error) => error is IOException or SocketException or

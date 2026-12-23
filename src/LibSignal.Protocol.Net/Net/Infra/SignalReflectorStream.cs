@@ -37,7 +37,7 @@ internal sealed class SignalReflectorStream(SignalWebSocket socket, IPAddress? l
         Uri uri = front.Address("wss", "");
         var outer = new SignalSockets(options, [], fixedAddress: address);
         SignalWebSocket connected = await SignalWebSocket.ConnectSingleAsync(uri,
-            outer.CreateHandler(new SignalCensorshipRoutes.Route(front)), options, headers, token, keepAlive: false).ConfigureAwait(false);
+            outer.CreateHandler(new SignalCensorshipRoutes.Route(front), uri), options, headers, token, keepAlive: false).ConfigureAwait(false);
         return new SignalReflectorStream(connected, outer.LocalAddress);
     }
 

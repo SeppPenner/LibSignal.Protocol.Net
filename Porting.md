@@ -33,6 +33,7 @@ interop tests against the official library green, then commit and push to master
 | 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | ported with gaps below |
 | 8 | Message backup | rust/message-backup | Upstream fixtures and official Node interop | ported with gaps below |
 | 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
+| 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | in progress |
 | 9a | Service layer part 1: all libsignal-service protobufs, attachment and profile crypto, padding, message models | Signal-Android lib/libsignal-service | ported Java/Kotlin tests | open |
 | 9b | Service layer part 2: REST and websocket service APIs on top of `LibSignal.Net` (keys, messages, attachments and CDNs, profiles, groups v2, storage service, devices, registration, linking) | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
 | 9c | Service layer part 3: message sender and receiver pipelines, sync messages, receipts, retries, groups v2 operations, storage service records, account manager, prekey refresh, contact discovery, PIN backup | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
@@ -202,7 +203,7 @@ the local Node oracle.
 - Route races cover TCP, TLS and the WebSocket upgrade. Tests advance `TimeProvider` through the
   300 ms address spacing, the 500 ms multiplier per outstanding connection, the five-second DNS
   ordering window and the network-interface grace period. Network change notifications reset
-  route and service cooldowns. Chat checks the preferred route while a request is outstanding.
+  route cooldowns. Chat checks the preferred route while a request is outstanding.
 - DNS joins concurrent lookups for the same name. The resolver tries system DNS, Cloudflare DoH
   over HTTP/2 POST, and the static map. DoH races IPv6 and IPv4 transports, gives the second
   address family a 100 ms grace period, and can cache a late result. Cache lifetime uses the
@@ -238,15 +239,25 @@ the local Node oracle.
 ### Remaining implementation and test work
 
 - The generic HTTPS client uses direct and reflector transport routes. HTTP/1.1 domain-fronted
-  path rewriting is wired into the WebSocket connector. The upstream TLS preconnect cache and
-  the full connect-state outcome and virtual-clock test matrix, including all timeout-based
-  per-interface cooldown permutations, remain upstream.
+  path rewriting is wired into the WebSocket connector. See Stage 7c for the connect-state port
+  and remaining coverage.
 - The generic descriptors expose calling, credentials, donations, purchases, payments,
   subscriptions and remote configuration. The corresponding Rust typed wrappers and their
   method-specific result and error conversions remain upstream. The full service-specific
   chat, SGX and Nitro error permutation suites remain upstream.
 - The existing provisioning v1 sender rejects non-contributory public keys. Stage 7b retains
   that validation. Live-service and fixture collection runs are outside the local test suite.
+
+## Stage 7c verification
+
+`SignalNetwork.PreconnectChatAsync` races the chat routes through TLS and saves the winning
+connection for 1.5 seconds. Authenticated chat can consume that connection once when its
+resolved route and ALPN match. The loopback test upgrades on the same socket. Route races
+discard partial outcomes after an overall deadline, apply long-term penalties to failed proxy
+routes when only direct routes succeed, and preserve service backoff across network changes.
+The virtual-clock tests cover interface monitoring by network event and polling, transport
+success and failure before and during the grace period, and proxy versus direct outcome
+classification. Additional Rust connect-state cases still need C# counterparts.
 
 ## Stage 8 verification
 

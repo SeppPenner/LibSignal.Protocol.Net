@@ -17,5 +17,7 @@ Change history
 
   Add bidirectional gRPC for message delivery and identity key checks, additional Signal service descriptors, versioned transport overrides and typed chat and registration error classifications. Verify the TLS route policy with loopback tests and port seeded key transparency, SVRB and message backup properties and validation cases.
 
+  Add TLS preconnection for authenticated chat. Apply service-level backoff independently of route cooldowns, classify failed proxy routes using the outcome of the route race, and verify interface-change grace periods with a virtual clock.
+
 * **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to AGPL-3.0-only, updated the NuGet packages, moved Google.Protobuf to 3.37.1 and regenerated the protobuf classes, fixed all build warnings (XML documentation for the whole public API) and turned warnings into errors.
 * **Version 1.0.0.0 (2019-06-21)** : 1.0 release.

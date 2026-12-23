@@ -15,7 +15,7 @@ namespace LibSignal.Net;
 internal sealed class RouteInterfaceChangedException() : IOException("The preferred network interface changed while connecting.");
 
 internal sealed class RouteInterfaceMonitor(TimeProvider clock, RouteHistory history,
-    Func<IPAddress, IPAddress>? selectAddress = null)
+    Func<IPAddress, IPAddress>? selectAddress = null, TimeSpan? pollInterval = null, TimeSpan? postChangeTimeout = null)
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PostChangeTimeout = TimeSpan.FromSeconds(1);
@@ -62,7 +62,7 @@ internal sealed class RouteInterfaceMonitor(TimeProvider clock, RouteHistory his
         while (true)
         {
             using var poll = CancellationTokenSource.CreateLinkedTokenSource(token);
-            Task timer = Task.Delay(PollInterval, clock, poll.Token);
+            Task timer = Task.Delay(pollInterval ?? PollInterval, clock, poll.Token);
             await Task.WhenAny(changed, timer).ConfigureAwait(false);
             await poll.CancelAsync().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
@@ -70,7 +70,7 @@ internal sealed class RouteInterfaceMonitor(TimeProvider clock, RouteHistory his
             TimeSpan checkStarted = history.Now;
             if (initial.Equals(selectAddress(target)))
                 continue;
-            TimeSpan remaining = PostChangeTimeout - (history.Now - checkStarted);
+            TimeSpan remaining = (postChangeTimeout ?? PostChangeTimeout) - (history.Now - checkStarted);
             if (remaining > TimeSpan.Zero)
                 await Task.Delay(remaining, clock, token).ConfigureAwait(false);
             return;

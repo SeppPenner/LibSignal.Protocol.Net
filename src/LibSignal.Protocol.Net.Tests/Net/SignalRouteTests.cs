@@ -135,6 +135,124 @@ public sealed class SignalRouteTests
         await Assert.ThrowsExactlyAsync<RouteInterfaceChangedException>(async () => await connecting.WaitAsync(stop.Token));
     }
 
+    /// <summary>Allows completed transport results before detection and during the interface-change grace period.</summary>
+    [TestMethod]
+    [DataRow(false, true, 1000)]
+    [DataRow(false, false, 1000)]
+    [DataRow(false, true, 5000)]
+    [DataRow(false, false, 5000)]
+    [DataRow(false, true, 12500)]
+    [DataRow(false, false, 12500)]
+    [DataRow(true, true, 1000)]
+    [DataRow(true, false, 1000)]
+    [DataRow(true, true, 5000)]
+    [DataRow(true, false, 5000)]
+    [DataRow(true, true, 12500)]
+    [DataRow(true, false, 12500)]
+    public async Task InterfaceMonitorPreservesCompletedResult(bool networkEvent, bool succeeds, int delayMilliseconds)
+    {
+        var clock = new ObservedClock(TimeSpan.FromSeconds(5));
+        var history = new RouteHistory(clock);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var monitor = new RouteInterfaceMonitor(clock, history,
+            _ => history.Now < TimeSpan.FromSeconds(10) ? IPAddress.Loopback : IPAddress.IPv6Loopback,
+            networkEvent ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5));
+        var failure = new IOException("Transport failure");
+        Task<Stream> connecting = monitor.ConnectAsync<Stream>(IPAddress.Loopback, async token =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(delayMilliseconds), clock, token);
+            return succeeds ? new MemoryStream() : throw failure;
+        }, stop.Token);
+
+        if (delayMilliseconds > 10000)
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            if (networkEvent)
+                history.Reset();
+            await clock.TimerRegistered.WaitAsync(stop.Token);
+            clock.Advance(TimeSpan.FromMilliseconds(delayMilliseconds - 10000));
+        }
+        else
+            clock.Advance(TimeSpan.FromMilliseconds(delayMilliseconds));
+
+        if (succeeds)
+        {
+            using Stream connection = await connecting.WaitAsync(stop.Token);
+        }
+        else
+            Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<IOException>(() => connecting.WaitAsync(stop.Token)));
+        Assert.AreEqual(TimeSpan.FromMilliseconds(delayMilliseconds), history.Now);
+    }
+
+    /// <summary>Classifies proxy failures according to the successes across the whole attempt.</summary>
+    [TestMethod]
+    [DataRow("ddpp", "----")]
+    [DataRow("Ddpp", "--LL")]
+    [DataRow("ppdD", "LL--")]
+    [DataRow("pPdd", "----")]
+    [DataRow("pPdD", "----")]
+    [DataRow("dDpP", "----")]
+    public void ClassifiesDirectAndProxiedOutcomes(string outcomes, string expected)
+    {
+        var entries = outcomes.Select((entry, index) => new RouteHistory.Outcome(
+            new RouteHistory.RouteKey("example", 443 + index, "192.0.2.1", entry is 'P' or 'p' ? "socks5" : null),
+            TimeSpan.Zero, char.IsUpper(entry))).ToList();
+        CollectionAssert.AreEqual(expected.Select(value => value == 'L').ToArray(),
+            RouteConnector.ClassifyOutcomes(entries).Select(entry => entry.LongTerm).ToArray());
+    }
+
+    /// <summary>Discards partial outcomes when an overall connection deadline interrupts the race.</summary>
+    [TestMethod]
+    public async Task OverallTimeoutDoesNotApplyPartialOutcomes()
+    {
+        var clock = new FakeTimeProvider();
+        var history = new RouteHistory(clock);
+        var first = new RouteHistory.RouteKey("example", 443, "192.0.2.1");
+        var second = new RouteHistory.RouteKey("example", 443, "192.0.2.2");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1), clock);
+        Task<Stream> race = RouteConnector.RaceAsync<Stream>([_ => Task.FromResult<RouteConnector.Candidate<Stream>[]>(
+        [
+            new(first, _ => Task.FromException<Stream>(new IOException())),
+            new(second, async token =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                throw new InvalidOperationException();
+            }),
+        ])], clock, history, deadline.Token);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () => await race.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.AreEqual(TimeSpan.Zero, history.Delay(first, history.Now));
+        Assert.AreEqual(TimeSpan.Zero, history.Delay(second, history.Now));
+    }
+
+    /// <summary>Applies two service penalties for a fatal server rejection and preserves them across interface resets.</summary>
+    [TestMethod]
+    public async Task ServiceCooldownSurvivesInterfaceReset()
+    {
+        var clock = new FakeTimeProvider();
+        var routes = new RouteHistory(clock);
+        var services = new RouteHistory(clock);
+        var service = new RouteHistory.RouteKey("example", 443, "");
+        var route = service with { Address = "192.0.2.1" };
+        await Assert.ThrowsExactlyAsync<IOException>(() => RouteConnector.RaceAsync<Stream>(
+            [_ => Task.FromResult<RouteConnector.Candidate<Stream>[]>([new(route, _ => Task.FromException<Stream>(new IOException()))])],
+            clock, routes, default, _ => true, service, services, _ => true));
+        TimeSpan cooldown = services.Delay(service, services.Now);
+        Assert.AreEqual(30 * (Math.Pow(10, .4) - 1) / 9, cooldown.TotalSeconds, .00001);
+        Assert.AreEqual(TimeSpan.Zero, routes.Delay(route, routes.Now));
+        routes.Reset();
+        Assert.AreEqual(cooldown, services.Delay(service, services.Now));
+
+        Task<Stream> race = RouteConnector.RaceAsync<Stream>(
+            [_ => Task.FromResult<RouteConnector.Candidate<Stream>[]>([new(route, _ => Task.FromResult<Stream>(new MemoryStream()))])],
+            clock, routes, default, service: service, serviceHistory: services);
+        clock.Advance(cooldown - TimeSpan.FromMilliseconds(1));
+        Assert.IsFalse(race.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        using Stream connection = await race.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(TimeSpan.Zero, services.Delay(service, services.Now));
+    }
+
     /// <summary>Checks the production and staging fronting paths, provider selection, and user proxy precedence.</summary>
     [TestMethod]
     [DataRow(false)]

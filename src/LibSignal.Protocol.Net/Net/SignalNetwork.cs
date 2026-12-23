@@ -33,6 +33,15 @@ public sealed class SignalNetwork
         CancellationToken cancellationToken = default) =>
         ChatConnection.ConnectAsync(environment, chat, options, cancellationToken);
 
+    /// <summary>Warms one TLS route for a subsequent authenticated chat connection without sending device credentials.</summary>
+    public Task PreconnectChatAsync(ChatConnectionOptions? chat = null, CancellationToken cancellationToken = default)
+    {
+        SignalServiceEndpoint service = environment.Chat;
+        return SignalWebSocket.PreconnectAsync(service.Address,
+            new SignalSockets(options, service.StaticAddresses, service.Address.IdnHost), options,
+            (chat ?? new()).Headers()["user-agent"], useHttp2: true, cancellationToken);
+    }
+
     /// <summary>Invalidates cached DNS responses and connection outcomes after a network change.</summary>
     public void NotifyNetworkChanged() => options.NotifyNetworkChanged();
 

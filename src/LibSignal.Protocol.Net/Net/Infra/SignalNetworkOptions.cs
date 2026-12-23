@@ -13,11 +13,18 @@ public sealed class SignalNetworkOptions
 {
     private SignalDns? resolver;
     private RouteHistory? routes;
+    private RouteHistory? services;
+    private TlsPreconnectCache<SignalSockets.TlsRoute, SignalSockets.TlsConnection>? preconnected;
 
     internal SignalDns Resolver => LazyInitializer.EnsureInitialized(ref resolver,
         () => new SignalDns(UseIpv6, UseDnsOverHttps, TimeProvider));
 
     internal RouteHistory Routes => LazyInitializer.EnsureInitialized(ref routes, () => new RouteHistory(TimeProvider));
+
+    internal RouteHistory Services => LazyInitializer.EnsureInitialized(ref services, () => new RouteHistory(TimeProvider));
+
+    internal TlsPreconnectCache<SignalSockets.TlsRoute, SignalSockets.TlsConnection> Preconnected =>
+        LazyInitializer.EnsureInitialized(ref preconnected, () => new(TimeProvider));
 
     internal void NotifyNetworkChanged()
     {

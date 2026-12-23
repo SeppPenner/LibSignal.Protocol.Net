@@ -28,7 +28,8 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
     internal static async Task<SignalWebSocket> ConnectAsync(Uri uri, SignalSockets routes,
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken,
-        bool useHttp2 = false, IReadOnlyList<SignalCensorshipRoutes.Route>? configuredRoutes = null)
+        bool useHttp2 = false, IReadOnlyList<SignalCensorshipRoutes.Route>? configuredRoutes = null,
+        bool usePreconnect = false)
     {
         if (uri.Scheme != "wss")
             throw new ArgumentException("A secure WebSocket URI is required.", nameof(uri));
@@ -47,6 +48,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             return await RouteConnector.RaceAsync(providers, network.TimeProvider, network.Routes, timeout.Token,
                 error => error is RouteInterfaceChangedException or SignalUpgradeException { IsFatal: true },
                 service: new RouteHistory.RouteKey(uri.IdnHost, uri.Port, ""),
+                serviceHistory: network.Services,
                 coolDownService: error => error is SignalUpgradeException upgrade && upgrade.CoolsDownService).ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
@@ -68,21 +70,68 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
             headers.TryGetValue("user-agent", out string? userAgent);
             return peers.Select(peer => new RouteConnector.Candidate<SignalWebSocket>(
-                new RouteHistory.RouteKey(route.Host(uri), route.Port(uri), peer.Address.ToString(),
-                    route.Reflector?.TlsName ?? network.Proxy?.Scheme, peer.ProxyTarget),
+                routes.RouteKey(uri, route, peer),
                 stop => interfaceMonitor.ConnectAsync(peer.Address, attempt => ConnectAsync(peer, attempt), stop))).ToArray();
 
             async Task<SignalWebSocket> ConnectAsync(SignalSockets.Peer peer, CancellationToken attempt)
             {
                 SignalSockets sockets = routes.ForPeer(peer);
                 SignalWebSocket connected = await ConnectSingleAsync(connectUri,
-                    sockets.CreateHandler(route, uri, userAgent, useHttp2), network, connectHeaders, attempt,
+                    sockets.CreateHandler(route, uri, userAgent, useHttp2, usePreconnect), network, connectHeaders, attempt,
                     useHttp2: useHttp2 && route.DomainFront is null, requireConfirmation: useHttp2).ConfigureAwait(false);
                 if (sockets.LocalAddress is { } local)
                     connected.NetworkAddresses = (peer.Address, local);
                 return connected;
             }
         }
+    }
+
+    internal static async Task PreconnectAsync(Uri uri, SignalSockets sockets, SignalNetworkOptions network,
+        string userAgent, bool useHttp2, CancellationToken cancellationToken,
+        IReadOnlyList<SignalCensorshipRoutes.Route>? configuredRoutes = null)
+    {
+        using var deadline = new CancellationTokenSource(network.ConnectTimeout, network.TimeProvider);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var monitor = new RouteInterfaceMonitor(network.TimeProvider, network.Routes);
+        var providers = (configuredRoutes ?? SignalCensorshipRoutes.ForService(uri, network,
+            () => RandomNumberGenerator.GetInt32(int.MaxValue))).Select(route =>
+                (Func<CancellationToken, Task<RouteConnector.Candidate<Preconnection>[]>>)(token => ResolveAsync(route, token)))
+            .ToArray();
+        try
+        {
+            Preconnection winner = await RouteConnector.RaceAsync(providers, network.TimeProvider, network.Routes,
+                stop.Token, error => error is RouteInterfaceChangedException,
+                service: new RouteHistory.RouteKey(uri.IdnHost, uri.Port, ""), serviceHistory: network.Services,
+                preconnecting: true).ConfigureAwait(false);
+            network.Preconnected.Save(winner.Route, winner.Connection, winner.Established);
+        }
+        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException("The TLS preconnection timed out.", error);
+        }
+
+        async Task<RouteConnector.Candidate<Preconnection>[]> ResolveAsync(SignalCensorshipRoutes.Route route,
+            CancellationToken token)
+        {
+            var peers = await sockets.ResolvePeersAsync(uri, route, token).ConfigureAwait(false);
+            return peers.Select(peer => new RouteConnector.Candidate<Preconnection>(sockets.RouteKey(uri, route, peer),
+                attempt => monitor.ConnectAsync(peer.Address, connect => OpenAsync(peer, connect), attempt))).ToArray();
+
+            async Task<Preconnection> OpenAsync(SignalSockets.Peer peer, CancellationToken connect)
+            {
+                var connection = await sockets.ForPeer(peer)
+                    .ConnectServiceTlsAsync(route, uri, userAgent, useHttp2, true, connect).ConfigureAwait(false);
+                var savedRoute = new SignalSockets.TlsRoute(sockets.RouteKey(uri, route, peer), useHttp2 && route.DomainFront is null);
+                return new Preconnection(savedRoute, connection, network.TimeProvider.GetTimestamp());
+            }
+        }
+    }
+
+    private sealed record Preconnection(SignalSockets.TlsRoute Route, SignalSockets.TlsConnection Connection, long Established)
+        : IAsyncDisposable
+    {
+        /// <inheritdoc/>
+        public ValueTask DisposeAsync() => Connection.DisposeAsync();
     }
 
     internal static async Task<SignalWebSocket> ConnectSingleAsync(Uri uri, SocketsHttpHandler handler,

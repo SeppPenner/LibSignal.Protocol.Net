@@ -192,7 +192,8 @@ public sealed partial class ChatConnection : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(network);
         var routes = new SignalSockets(network, fallback);
         var headers = chat.Headers();
-        var socket = await SignalWebSocket.ConnectAsync(uri, routes, network, headers, token, useHttp2).ConfigureAwait(false);
+        var socket = await SignalWebSocket.ConnectAsync(uri, routes, network, headers, token, useHttp2,
+            usePreconnect: chat.Credentials is not null).ConfigureAwait(false);
         SignalGrpcClient? grpc = chat.UseGrpc && socket.SharedHttp2Transport is { } transport
             ? new SignalGrpcClient(new UriBuilder(uri) { Scheme = "https" }.Uri, transport, headers, network, ownsTransport: false)
             : null;
