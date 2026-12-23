@@ -3,6 +3,7 @@
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import * as signal from '@signalapp/libsignal-client';
+import SealedSenderMultiRecipientMessage from '@signalapp/libsignal-client/dist/SealedSenderMultiRecipientMessage.js';
 
 const encode = (bytes) => Buffer.from(bytes).toString('base64');
 
@@ -183,18 +184,30 @@ function senderKeyFields(message) {
     serialized: encode(message.serialize()) };
 }
 
+function usmcFields(content) {
+  const groupId = content.groupId();
+  return {
+    serialized: encode(content.serialize()),
+    ciphertext: encode(content.contents()),
+    certificate: encode(content.senderCertificate().serialize()),
+    type: content.msgType(),
+    contentHint: content.contentHint(),
+    groupId: groupId === null ? null : encode(groupId),
+  };
+}
+
 const operations = {
   ping() {
     return {};
   },
 
-  createParty({ name, registrationId, deviceId }) {
+  createParty({ name, registrationId, deviceId, serviceName = name, identityFrom }) {
     if (parties.has(name)) {
       throw new Error(`Party already exists: ${name}`);
     }
 
-    const localAddress = address({ name, deviceId });
-    const pair = signal.IdentityKeyPair.generate();
+    const localAddress = address({ name: serviceName, deviceId });
+    const pair = identityFrom == null ? signal.IdentityKeyPair.generate() : party(identityFrom).identity.pair;
     parties.set(name, {
       address: localAddress,
       identity: new IdentityStore(pair, registrationId),
@@ -336,6 +349,103 @@ const operations = {
   async groupDecrypt({ name, senderAddress, ciphertext }) {
     return { plaintext: encode(await signal.groupDecrypt(
       address(senderAddress), party(name).senderKey, decode(ciphertext))) };
+  },
+
+  createSealedSenderCertificates({ senderUuid, senderE164, deviceId, identityKey, expires, keyId }) {
+    const trustRoot = signal.PrivateKey.generate();
+    const serverKey = signal.PrivateKey.generate();
+    const server = signal.ServerCertificate.new(keyId, serverKey.getPublicKey(), trustRoot);
+    const sender = signal.SenderCertificate.new(senderUuid, senderE164, deviceId, publicKey(identityKey),
+      expires, server, serverKey);
+    return {
+      trustRoot: encode(trustRoot.getPublicKey().serialize()),
+      server: encode(server.serialize()),
+      sender: encode(sender.serialize()),
+    };
+  },
+
+  validateSealedSenderCertificates({ trustRoot, server, sender, timestamp }) {
+    const root = publicKey(trustRoot);
+    const serverCert = signal.ServerCertificate.deserialize(decode(server));
+    const senderCert = signal.SenderCertificate.deserialize(decode(sender));
+    return {
+      serverSignature: root.verify(serverCert.certificateData(), serverCert.signature()),
+      embeddedServer: encode(senderCert.serverCertificate().serialize()),
+      senderValid: senderCert.validate(root, timestamp),
+      senderUuid: senderCert.senderUuid(),
+      senderE164: senderCert.senderE164(),
+      deviceId: senderCert.senderDeviceId(),
+      expires: senderCert.expiration(),
+      keyId: serverCert.keyId(),
+    };
+  },
+
+  async sealedSenderEncryptMessage({ name, remoteAddress, plaintext, certificate }) {
+    const local = party(name);
+    const sender = signal.SenderCertificate.deserialize(decode(certificate));
+    return { ciphertext: encode(await signal.sealedSenderEncryptMessage(decode(plaintext), address(remoteAddress),
+      sender, local.session, local.identity)) };
+  },
+
+  async sealedSenderDecryptMessage({ name, ciphertext, trustRoot, timestamp, localE164 }) {
+    const local = party(name);
+    const result = await signal.sealedSenderDecryptMessage(decode(ciphertext), publicKey(trustRoot), timestamp,
+      localE164, local.address.name(), local.address.deviceId(), local.session, local.identity, local.preKey,
+      local.signedPreKey, local.kyberPreKey);
+    return {
+      plaintext: encode(result.message()),
+      senderUuid: result.senderUuid(),
+      senderAci: result.senderAci()?.getServiceIdString() ?? null,
+      senderE164: result.senderE164(),
+      deviceId: result.deviceId(),
+    };
+  },
+
+  async sealedSenderDecryptToUsmc({ name, ciphertext }) {
+    return usmcFields(await signal.sealedSenderDecryptToUsmc(decode(ciphertext), party(name).identity));
+  },
+
+  createUsmc({ ciphertext, certificate, contentHint, groupId }) {
+    const inner = signal.PlaintextContent.deserialize(decode(ciphertext)).asCiphertextMessage();
+    const sender = signal.SenderCertificate.deserialize(decode(certificate));
+    return usmcFields(signal.UnidentifiedSenderMessageContent.new(inner, sender, contentHint,
+      groupId == null ? null : decode(groupId)));
+  },
+
+  async groupEncryptUsmc({ name, distributionId, plaintext, certificate, contentHint, groupId }) {
+    const local = party(name);
+    const sender = signal.SenderCertificate.deserialize(decode(certificate));
+    const inner = await signal.groupEncrypt(local.address, distributionId, local.senderKey, decode(plaintext));
+    return usmcFields(signal.UnidentifiedSenderMessageContent.new(inner, sender, contentHint, decode(groupId)));
+  },
+
+  parseUsmc({ serialized }) {
+    return usmcFields(signal.UnidentifiedSenderMessageContent.deserialize(decode(serialized)));
+  },
+
+  async sealedSenderEncryptMultiRecipient({ name, recipients, excludedRecipients, serialized }) {
+    const local = party(name);
+    const ciphertext = await signal.sealedSenderMultiRecipientEncrypt({
+      content: signal.UnidentifiedSenderMessageContent.deserialize(decode(serialized)),
+      recipients: recipients.map(address),
+      excludedRecipients: excludedRecipients.map(id => signal.ServiceId.parseFromServiceIdString(id)),
+      sessionStore: local.session,
+      identityStore: local.identity,
+    });
+    return { ciphertext: encode(ciphertext) };
+  },
+
+  fanOutSealedSender({ ciphertext }) {
+    const message = new SealedSenderMultiRecipientMessage(decode(ciphertext));
+    return {
+      recipients: Object.entries(message.recipientsByServiceIdString()).map(([serviceId, recipient]) => ({
+        serviceId,
+        deviceIds: recipient.deviceIds,
+        registrationIds: recipient.registrationIds,
+        ciphertext: encode(message.messageForRecipient(recipient)),
+      })),
+      excluded: message.excludedRecipientServiceIdStrings(),
+    };
   },
 
   messageVersion({ message }) {

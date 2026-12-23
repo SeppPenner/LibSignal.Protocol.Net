@@ -6,16 +6,15 @@
 
 using System;
 using System.Security.Cryptography;
-using LibSignal.Crypto;
 
-namespace LibSignal.Protocol;
+namespace LibSignal.Crypto;
 
-internal static class ProtocolCrypto
+internal static class Aes256CtrHmacSha256
 {
     private static readonly byte[] ZeroNonce = new byte[Aes256Ctr32.NonceSize];
     private const int MacSize = 10;
 
-    internal static byte[] EncryptCtrHmac(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> cipherKey,
+    internal static byte[] Encrypt(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> cipherKey,
         ReadOnlySpan<byte> macKey)
     {
         byte[] output = new byte[checked(plaintext.Length + MacSize)];
@@ -29,7 +28,7 @@ internal static class ProtocolCrypto
         return output;
     }
 
-    internal static byte[] DecryptCtrHmac(ReadOnlySpan<byte> input, ReadOnlySpan<byte> cipherKey,
+    internal static byte[] Decrypt(ReadOnlySpan<byte> input, ReadOnlySpan<byte> cipherKey,
         ReadOnlySpan<byte> macKey)
     {
         if (input.Length < MacSize)

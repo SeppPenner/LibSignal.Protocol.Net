@@ -27,24 +27,30 @@ internal sealed record InteropCiphertext(uint Type, byte[] Ciphertext)
 
 internal sealed class OfficialParty
 {
-    private OfficialParty(ProtocolAddress address, byte[] identityKey)
+    private OfficialParty(string name, ProtocolAddress address, byte[] identityKey, uint registrationId)
     {
+        Name = name;
         Address = address;
         IdentityKey = identityKey;
+        RegistrationId = registrationId;
     }
 
     internal ProtocolAddress Address { get; }
-    internal string Name => Address.Name;
+    internal string Name { get; }
     internal byte[] IdentityKey { get; }
+    internal uint RegistrationId { get; }
 
     internal static object EncodeAddress(ProtocolAddress address) => new { address.Name, DeviceId = address.DeviceId.Value };
 
-    internal static async Task<OfficialParty> createAsync()
+    internal static async Task<OfficialParty> createAsync(ProtocolAddress? address = null, uint registrationId = 1001,
+        OfficialParty? identityFrom = null)
     {
-        var address = new ProtocolAddress(Guid.NewGuid().ToString(), new DeviceId(1));
+        address ??= new ProtocolAddress(Guid.NewGuid().ToString(), new DeviceId(1));
+        string name = identityFrom is null ? address.Name : $"{address.Name}.{address.DeviceId}";
         JsonElement result = await Oracle.Instance.callAsync("createParty",
-            new { address.Name, registrationId = 1001, deviceId = address.DeviceId.Value });
-        return new OfficialParty(address, result.GetProperty("identityKey").GetBytesFromBase64());
+            new { name, serviceName = address.Name, registrationId, deviceId = address.DeviceId.Value,
+                identityFrom = identityFrom?.Name });
+        return new OfficialParty(name, address, result.GetProperty("identityKey").GetBytesFromBase64(), registrationId);
     }
 
     internal Task<InteropPreKeyBundle> createPreKeyBundleAsync(uint preKeyId = 11, uint signedPreKeyId = 21,
@@ -67,12 +73,17 @@ internal sealed class OfficialParty
 
 internal sealed class NetParty
 {
-    private const uint RegistrationId = 2002;
+    internal NetParty(ProtocolAddress? address = null, IdentityKeyPair? identity = null, uint registrationId = 2002)
+    {
+        Address = address ?? new ProtocolAddress(Guid.NewGuid().ToString(), new DeviceId(2));
+        Identity = identity ?? IdentityKeyPair.Generate();
+        RegistrationId = registrationId;
+        Store = new InMemoryProtocolStore(Identity, registrationId);
+    }
 
-    internal NetParty() => Store = new InMemoryProtocolStore(Identity, RegistrationId);
-
-    internal IdentityKeyPair Identity { get; } = IdentityKeyPair.Generate();
-    internal ProtocolAddress Address { get; } = new(Guid.NewGuid().ToString(), new DeviceId(2));
+    internal IdentityKeyPair Identity { get; }
+    internal ProtocolAddress Address { get; }
+    internal uint RegistrationId { get; }
     internal InMemoryProtocolStore Store { get; }
 
     internal async Task<InteropPreKeyBundle> createPreKeyBundleAsync(uint preKeyId = 11, uint signedPreKeyId = 21,

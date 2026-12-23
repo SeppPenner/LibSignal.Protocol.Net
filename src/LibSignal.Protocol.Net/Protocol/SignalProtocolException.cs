@@ -77,6 +77,14 @@ public enum SignalProtocolError
     BadKemPublicKey,
     /// <summary>The KEM ciphertext length is invalid.</summary>
     BadKemCiphertextLength,
+    /// <summary>The sealed sender envelope failed authentication or was invalid.</summary>
+    InvalidSealedSenderMessage,
+    /// <summary>The sealed sender version is unsupported.</summary>
+    UnknownSealedSenderVersion,
+    /// <summary>The sender and receiver are the same device.</summary>
+    SealedSenderSelfSend,
+    /// <summary>The sender certificate refers to an unknown server certificate.</summary>
+    UnknownSealedSenderServerCertificateId,
 }
 
 /// <summary>Reports a Signal protocol failure.</summary>
