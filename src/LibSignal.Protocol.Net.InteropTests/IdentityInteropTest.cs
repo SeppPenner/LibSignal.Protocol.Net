@@ -5,8 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using libsignal;
-using libsignal.ecc;
-using libsignal.util;
+using LibSignal.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using org.whispersystems.libsignal.fingerprint;
 
@@ -29,7 +28,7 @@ namespace libsignal_interop_test
             byte[] publicKey = pair.GetProperty("publicKey").GetBytesFromBase64();
             CollectionAssert.AreEqual(official.IdentityKey, publicKey);
             assertPublicKeyFormat(publicKey);
-            CollectionAssert.AreEqual(publicKey, Curve.decodePoint(publicKey, 0).serialize());
+            CollectionAssert.AreEqual(publicKey, PublicKey.Deserialize(publicKey).Serialize());
         }
 
         /// <summary>
@@ -38,7 +37,7 @@ namespace libsignal_interop_test
         [TestMethod]
         public async Task testDotNetPublicKeyToOfficial()
         {
-            byte[] key = KeyHelper.generateIdentityKeyPair().getPublicKey().serialize();
+            byte[] key = KeyPair.Generate().PublicKey.Serialize();
             assertPublicKeyFormat(key);
             JsonElement result = await Oracle.Instance.callAsync("deserializePublicKey", new { key });
             CollectionAssert.AreEqual(key, result.GetProperty("key").GetBytesFromBase64());
@@ -52,12 +51,12 @@ namespace libsignal_interop_test
         {
             OfficialParty official = await OfficialParty.createAsync();
             InteropPreKeyBundle bundle = await official.createPreKeyBundleAsync();
-            ECPublicKey identity = Curve.decodePoint(bundle.IdentityKey, 0);
+            PublicKey identity = PublicKey.Deserialize(bundle.IdentityKey);
 
-            Assert.IsTrue(Curve.verifySignature(identity, bundle.SignedPreKey, bundle.SignedPreKeySignature));
+            Assert.IsTrue(identity.VerifySignature(bundle.SignedPreKey, bundle.SignedPreKeySignature));
             byte[] modifiedSignature = (byte[])bundle.SignedPreKeySignature.Clone();
             modifiedSignature[0] ^= 1;
-            Assert.IsFalse(Curve.verifySignature(identity, bundle.SignedPreKey, modifiedSignature));
+            Assert.IsFalse(identity.VerifySignature(bundle.SignedPreKey, modifiedSignature));
         }
 
         /// <summary>
@@ -66,10 +65,10 @@ namespace libsignal_interop_test
         [TestMethod]
         public async Task testVerifyDotNetSignedPreKey()
         {
-            InteropPreKeyBundle bundle = new NetParty().createPreKeyBundle();
-            byte[] publicKey = bundle.IdentityKey;
-            byte[] message = bundle.SignedPreKey;
-            byte[] signature = bundle.SignedPreKeySignature;
+            KeyPair identity = KeyPair.Generate();
+            byte[] publicKey = identity.PublicKey.Serialize();
+            byte[] message = KeyPair.Generate().PublicKey.Serialize();
+            byte[] signature = identity.CalculateSignature(message);
 
             JsonElement verified = await Oracle.Instance.callAsync("verifySignature", new { publicKey, message, signature });
             Assert.IsTrue(verified.GetProperty("valid").GetBoolean());
