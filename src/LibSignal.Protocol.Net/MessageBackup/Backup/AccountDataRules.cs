@@ -209,7 +209,7 @@ internal sealed class AccountDataRules
         !EqualityComparer<T>.Default.Equals(value, default) && Enum.IsDefined(value)
             ? value.ToString() : throw Error($"{field} is UNKNOWN");
 
-    private static void CheckAvatarUrl(string url)
+    internal static void CheckAvatarUrl(string url)
     {
         if (!url.StartsWith("http://", StringComparison.Ordinal) && !url.StartsWith("https://", StringComparison.Ordinal))
             throw Error("avatar URL does not start with http:// or https://");
@@ -224,7 +224,9 @@ internal sealed class AccountDataRules
         var authorityAndPath = url.AsSpan(url.IndexOf("://", StringComparison.Ordinal) + 3);
         int authorityEnd = authorityAndPath.IndexOfAny('/', '?', '#');
         var authority = authorityEnd >= 0 ? authorityAndPath[..authorityEnd] : authorityAndPath;
-        if (!authority.IsEmpty && authority[0] == ':')
+        int userInfoEnd = authority.LastIndexOf('@');
+        var hostAndPort = authority[(userInfoEnd + 1)..];
+        if (!hostAndPort.IsEmpty && hostAndPort[0] == ':')
             throw Error("avatar URL has no host");
         // The Rust URI parser accepts a raw port string even when the port is out of range.
         int hostEnd = authority.IndexOf(':');

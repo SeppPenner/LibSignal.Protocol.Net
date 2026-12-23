@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/message-backup/src/backup/chat/{update_message,group,pinned,standard_message,voice_message,
+// view_once_message,story_reply,admin_deleted}.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using Google.Protobuf;
+using LibSignal.MessageBackup.Backup;
+using LibSignal.MessageBackup.Proto;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PinDetails = LibSignal.MessageBackup.Proto.ChatItem.Types.PinDetails;
+using UpdateType = LibSignal.MessageBackup.Proto.SimpleChatUpdate.Types.Type;
+
+namespace LibSignal.MessageBackup.Tests;
+
+/// <summary>Exercises backup update and message payload conversion with recipient references.</summary>
+[TestClass]
+public sealed class BackupUpdatePayloadTests
+{
+    private const ulong Recorded = 1_715_636_551_000;
+    private const ulong TooLate = 8_640_000_000_000_001;
+
+    /// <summary>Enumerates valid and malformed chat update variants.</summary>
+    public static IEnumerable<(ChatUpdateMessage Update, string? Error)> UpdateCases()
+    {
+        yield return (new(), "ChatUpdateMessage.update is a oneof but is empty");
+        yield return (new() { SimpleUpdate = new() { Type = UpdateType.IdentityVerified } }, null);
+        yield return (new() { ExpirationTimerChange = new() }, null);
+        yield return (new() { ProfileChange = new() }, "must have both a previousName and a newName");
+        yield return (new() { ProfileChange = new() { PreviousName = "Kon" } }, "must have both a previousName and a newName");
+        yield return (new() { ProfileChange = new() { NewName = "Bak" } }, "must have both a previousName and a newName");
+        yield return (new() { ProfileChange = new() { PreviousName = "Kon", NewName = "Bak" } }, null);
+        yield return (new() { ThreadMerge = new() }, "invalid e164");
+        yield return (new() { SessionSwitchover = new() }, "invalid e164");
+        yield return (new() { LearnedProfileChange = new() }, "no e164 or name");
+        yield return (new() { PinMessage = new() }, "author id is not present");
+        yield return (new() { PinMessage = new() { AuthorId = 1, TargetSentTimestamp = Recorded } }, null);
+        yield return (new() { PollTerminate = new() { Question = "To be or not to be", TargetSentTimestamp = Recorded } }, null);
+        yield return (new()
+        {
+            IndividualCall = new IndividualCall
+            {
+                Type = IndividualCall.Types.Type.VideoCall, Direction = IndividualCall.Types.Direction.Outgoing,
+                State = IndividualCall.Types.State.Accepted, StartedCallTimestamp = Recorded,
+            },
+        }, null);
+        yield return (new() { GroupCall = new() { State = GroupCall.Types.State.Accepted, StartedCallRecipientId = 2, RingerRecipientId = 2 } }, null);
+        yield return (new() { GroupCall = new() { State = GroupCall.Types.State.Accepted, RingerRecipientId = 2 } }, null);
+        yield return (new() { GroupCall = new() { State = GroupCall.Types.State.Accepted, StartedCallRecipientId = 99 } }, "call starter RecipientId(99) not found");
+    }
+
+    /// <summary>Converts each chat update or reports its specific validation error.</summary>
+    [TestMethod]
+    [DynamicData(nameof(UpdateCases))]
+    public void UpdateVariants(ChatUpdateMessage update, string? error) => Check(() => new UpdateRules(Recipients()).Parse(update), error);
+
+    /// <summary>Allows session switchover updates from self and rejects those from Release Notes.</summary>
+    [TestMethod]
+    [DataRow(1, null)]
+    [DataRow(5, "session switchover from release notes")]
+    public void SessionSwitchoverAuthor(int author, string? error)
+    {
+        var update = new ChatUpdateMessage { SessionSwitchover = new() { E164 = 1234567890 } };
+        var recipients = Recipients();
+        _ = new UpdateRules(recipients).Parse(update);
+        Check(() =>
+        {
+            UpdateRules.Author(update, recipients.Find((ulong)author)!);
+            return update;
+        }, error);
+    }
+
+    /// <summary>Accepts block state updates in all chat destination kinds.</summary>
+    [TestMethod]
+    [DataRow(UpdateType.Blocked, 1)]
+    [DataRow(UpdateType.Blocked, 2)]
+    [DataRow(UpdateType.Blocked, 3)]
+    [DataRow(UpdateType.Blocked, 5)]
+    [DataRow(UpdateType.Blocked, 7)]
+    [DataRow(UpdateType.Unblocked, 1)]
+    [DataRow(UpdateType.Unblocked, 2)]
+    [DataRow(UpdateType.Unblocked, 3)]
+    [DataRow(UpdateType.Unblocked, 5)]
+    [DataRow(UpdateType.Unblocked, 7)]
+    public void BlockUpdateDestination(UpdateType type, int destination)
+    {
+        var update = new ChatUpdateMessage { SimpleUpdate = new SimpleChatUpdate { Type = type } };
+        var recipients = Recipients();
+        _ = new UpdateRules(recipients).Parse(update);
+        UpdateRules.Destination(update, recipients.Find((ulong)destination)!);
+    }
+
+    /// <summary>Checks presence and encoding of inviter and updater account IDs.</summary>
+    [TestMethod]
+    [DataRow(false, false, null)]
+    [DataRow(false, true, null)]
+    [DataRow(true, true, null)]
+    [DataRow(true, false, "inviter ACI is present but hadOpenInvitation is false")]
+    public void GroupUpdateInviter(bool inviter, bool openInvitation, string? error)
+    {
+        var update = new GroupMemberAddedUpdate { NewMemberAci = ByteString.CopyFrom(new byte[16]), HadOpenInvitation = openInvitation };
+        if (inviter)
+            update.InviterAci = ByteString.CopyFrom(new byte[16]);
+        Check(() => ParseGroupUpdate(new() { GroupMemberAddedUpdate = update }), error);
+    }
+
+    /// <summary>Distinguishes an omitted updater from an empty or valid encoded updater.</summary>
+    [TestMethod]
+    [DataRow(-1, null)]
+    [DataRow(16, null)]
+    [DataRow(0, "GroupTerminateChangeUpdate.updaterAci: invalid ACI")]
+    [DataRow(17, "GroupTerminateChangeUpdate.updaterAci: invalid ACI")]
+    public void GroupUpdateAccountId(int length, string? error)
+    {
+        var update = new GroupTerminateChangeUpdate();
+        if (length >= 0)
+            update.UpdaterAci = ByteString.CopyFrom(new byte[length]);
+        Check(() => ParseGroupUpdate(new() { GroupTerminateChangeUpdate = update }), error);
+    }
+
+    /// <summary>Checks group update access levels, required counts and nested invitee identifiers.</summary>
+    [TestMethod]
+    [DataRow("zero count", "count must be nonzero")]
+    [DataRow("positive count", null)]
+    [DataRow("unknown access", "accessLevel is UNKNOWN")]
+    [DataRow("unsatisfiable access", "accessLevel is UNSATISFIABLE")]
+    [DataRow("member access", null)]
+    [DataRow("empty invitees", "count must be nonzero")]
+    [DataRow("invalid inviter", "GroupInvitationRevokedUpdate.invitees: invitee has invalid inviter ACI")]
+    [DataRow("invalid invitee ACI", "invalid ACI for invitee")]
+    [DataRow("invalid invitee PNI", "invalid PNI for invitee")]
+    [DataRow("valid invitee", null)]
+    [DataRow("valid service ID", null)]
+    [DataRow("invalid service ID", "invalid binary service ID")]
+    public void GroupUpdateFields(string scenario, string? error)
+    {
+        var aci = ByteString.CopyFrom(new byte[16]);
+        var update = new GroupChangeChatUpdate.Types.Update();
+        switch (scenario)
+        {
+            case "zero count":
+            case "positive count":
+                update.GroupUnknownInviteeUpdate = new GroupUnknownInviteeUpdate { InviteeCount = scenario == "zero count" ? 0u : 123u };
+                break;
+            case "unknown access":
+            case "unsatisfiable access":
+            case "member access":
+                update.GroupMembershipAccessLevelChangeUpdate = new GroupMembershipAccessLevelChangeUpdate
+                {
+                    AccessLevel = scenario == "unknown access" ? GroupV2AccessLevel.Unknown :
+                        scenario == "unsatisfiable access" ? GroupV2AccessLevel.Unsatisfiable : GroupV2AccessLevel.Member,
+                };
+                break;
+            case "valid service ID":
+            case "invalid service ID":
+                update.SelfInvitedOtherUserToGroupUpdate = new SelfInvitedOtherUserToGroupUpdate
+                {
+                    InviteeServiceId = scenario == "valid service ID" ? aci : ByteString.Empty,
+                };
+                break;
+            default:
+                update.GroupInvitationRevokedUpdate = new GroupInvitationRevokedUpdate();
+                if (scenario != "empty invitees")
+                    update.GroupInvitationRevokedUpdate.Invitees.Add(new GroupInvitationRevokedUpdate.Types.Invitee
+                    {
+                        InviterAci = scenario == "invalid inviter" ? ByteString.Empty : aci,
+                        InviteeAci = scenario == "invalid invitee ACI" ? ByteString.Empty : aci,
+                        InviteePni = scenario == "invalid invitee PNI" ? ByteString.CopyFrom(new byte[17]) : aci,
+                    });
+                break;
+        }
+        Check(() => ParseGroupUpdate(update), error);
+    }
+
+    /// <summary>Checks pin update authors and target timestamps.</summary>
+    [TestMethod]
+    [DataRow(1, false, null)]
+    [DataRow(2, false, null)]
+    [DataRow(1, true, "'PinMessageUpdate.targetSentTimestamp' was too far")]
+    [DataRow(99, false, "author id is not present")]
+    [DataRow(3, false, "author id is not self nor an existing contact")]
+    [DataRow(4, false, "author id is not self nor an existing contact")]
+    [DataRow(5, false, "author id is not self nor an existing contact")]
+    [DataRow(6, false, "author id is not self nor an existing contact")]
+    public void PinUpdate(int author, bool badTime, string? error) => Check(() => new UpdateRules(Recipients()).Parse(new ChatUpdateMessage
+    {
+        PinMessage = new PinMessageUpdate { AuthorId = (ulong)author, TargetSentTimestamp = badTime ? TooLate : Recorded },
+    }), error);
+
+    /// <summary>Checks the allowed pin expiry and date range permutations.</summary>
+    [TestMethod]
+    [DataRow("expires", null)]
+    [DataRow("never expires", null)]
+    [DataRow("missing expiry", "pin expiration is not set")]
+    [DataRow("false never expires", "pin expiration is not set")]
+    [DataRow("invalid pin time", "'PinDetails.pinAtTimestamp' was too far")]
+    [DataRow("invalid expiry time", "'PinDetails.pinExpiry.pinExpiresAtTimestamp' was too far")]
+    [DataRow("expiry precedes pin", "pin message expires before it is pinned")]
+    public void PinExpiry(string scenario, string? error)
+    {
+        var pin = new PinDetails { PinnedAtTimestamp = scenario == "invalid pin time" ? TooLate : Recorded };
+        switch (scenario)
+        {
+            case "never expires": pin.PinNeverExpires = true; break;
+            case "false never expires": pin.PinNeverExpires = false; break;
+            case "missing expiry": break;
+            case "invalid expiry time": pin.PinExpiresAtTimestamp = TooLate; break;
+            case "expiry precedes pin": pin.PinExpiresAtTimestamp = Recorded - 1; break;
+            default: pin.PinExpiresAtTimestamp = Recorded + 1000; break;
+        }
+        Check(() => UpdateRules.PinDetails(pin), error);
+    }
+
+    /// <summary>Accepts or rejects admin deletion according to the referenced recipient kind.</summary>
+    [TestMethod]
+    [DataRow(1, null)]
+    [DataRow(2, null)]
+    [DataRow(3, "admin id is not self nor contact")]
+    [DataRow(4, "admin id is not self nor contact")]
+    [DataRow(5, "admin id is not self nor contact")]
+    [DataRow(6, null)]
+    [DataRow(99, "unknown admin id")]
+    public void AdminDeleted(int recipient, string? error) => Check(
+        () => new MessageRules(Recipients()).AdminDeleted(new AdminDeletedMessage { AdminId = (ulong)recipient }), error);
+
+    /// <summary>Checks inline text, attachment and long text combinations.</summary>
+    [TestMethod]
+    [DataRow(true, true, 12, null)]
+    [DataRow(true, false, 0, null)]
+    [DataRow(false, true, 12, null)]
+    [DataRow(true, true, 0, "has longText but no body text")]
+    [DataRow(false, true, 2048, null)]
+    [DataRow(false, true, 2049, "body was 2049 bytes")]
+    [DataRow(false, false, 0, "has neither text nor attachments")]
+    public void StandardMessageFields(bool attachment, bool longText, int textLength, string? error)
+    {
+        var message = new StandardMessage { Reactions = { MakeReaction() } };
+        if (attachment)
+            message.Attachments.Add(MakeAttachment());
+        if (longText)
+            message.LongText = MakePointer();
+        if (textLength != 0)
+            message.Text = new Text { Body = new string('x', textLength) };
+        Check(() => new MessageRules(Recipients()).Standard(message), error);
+    }
+
+    /// <summary>Checks presence and validation of attachments and reactions for view-once messages.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("no reactions", null)]
+    [DataRow("invalid reaction", "\"emoji\" is an empty string")]
+    [DataRow("already viewed", null)]
+    [DataRow("invalid attachment", "missing file pointer")]
+    public void ViewOnceMessageFields(string scenario, string? error)
+    {
+        var message = new ViewOnceMessage { Attachment = MakeAttachment(), Reactions = { MakeReaction() } };
+        switch (scenario)
+        {
+            case "no reactions": message.Reactions.Clear(); break;
+            case "invalid reaction": message.Reactions.Add(new Reaction()); break;
+            case "already viewed": message.Attachment = null; break;
+            case "invalid attachment": message.Attachment = new MessageAttachment(); break;
+        }
+        Check(() => new MessageRules(Recipients()).ViewOnce(message), error);
+    }
+
+    /// <summary>Validates text and emoji story reply variants along with attachments and reactions.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("missing reply", "has neither textReply nor emoji")]
+    [DataRow("empty text", "reply text is missing")]
+    [DataRow("invalid text", "mention")]
+    [DataRow("long text", null)]
+    [DataRow("invalid long text", "FilePointer.locatorInfo is missing")]
+    [DataRow("long text with long body", "body was 4000 bytes")]
+    [DataRow("empty emoji", "reply emoji is missing")]
+    [DataRow("valid emoji", null)]
+    [DataRow("no reactions", null)]
+    [DataRow("invalid reaction", "\"emoji\" is an empty string")]
+    public void StoryReplyFields(string scenario, string? error)
+    {
+        var message = new DirectStoryReplyMessage
+        {
+            TextReply = new() { Text = new Text { Body = "story reply" } },
+            Reactions = { MakeReaction() },
+        };
+        switch (scenario)
+        {
+            case "missing reply": message.ClearReply(); break;
+            case "empty text": message.TextReply.Text = null; break;
+            case "invalid text": message.TextReply.Text.BodyRanges.Add(new BodyRange { MentionAci = ByteString.Empty }); break;
+            case "long text": message.TextReply.LongText = MakePointer(); break;
+            case "invalid long text": message.TextReply.LongText = new FilePointer(); break;
+            case "long text with long body":
+                message.TextReply.LongText = MakePointer();
+                message.TextReply.Text.Body = new string('x', 4000);
+                break;
+            case "empty emoji": message.Emoji = ""; break;
+            case "valid emoji": message.Emoji = "x"; break;
+            case "no reactions": message.Reactions.Clear(); break;
+            case "invalid reaction": message.Reactions.Add(new Reaction()); break;
+        }
+        Check(() => new MessageRules(Recipients()).StoryReply(message), error);
+    }
+
+    /// <summary>Checks voice attachment count, quote presence and reactions.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("no reactions", null)]
+    [DataRow("invalid reaction", "\"emoji\" is an empty string")]
+    [DataRow("no quote", null)]
+    [DataRow("no attachments", "has 0 attachments")]
+    [DataRow("extra attachment", "has 2 attachments")]
+    public void VoiceMessageFields(string scenario, string? error)
+    {
+        var attachment = MakeAttachment();
+        attachment.Flag = MessageAttachment.Types.Flag.VoiceMessage;
+        var message = new StandardMessage
+        {
+            Attachments = { attachment }, Reactions = { MakeReaction() },
+            Quote = new Quote { AuthorId = 2, Type = Quote.Types.Type.Normal, Text = new Text { Body = "quoted text" } },
+        };
+        switch (scenario)
+        {
+            case "no reactions": message.Reactions.Clear(); break;
+            case "invalid reaction": message.Reactions.Add(new Reaction()); break;
+            case "no quote": message.Quote = null; break;
+            case "no attachments": message.Attachments.Clear(); break;
+            case "extra attachment": message.Attachments.Add(new MessageAttachment()); break;
+        }
+        Check(() => new MessageRules(Recipients()).Voice(message), error);
+    }
+
+    private static FilePointer MakePointer() => new()
+    {
+        LocatorInfo = new FilePointer.Types.LocatorInfo
+        {
+            Key = ByteString.CopyFromUtf8("key"), PlaintextHash = ByteString.CopyFromUtf8("hash"), Size = 123,
+        },
+    };
+
+    private static MessageAttachment MakeAttachment() => new() { Pointer = MakePointer() };
+
+    private static Reaction MakeReaction() => new() { AuthorId = 2, Emoji = "👍", SentTimestamp = Recorded };
+
+    private static object ParseGroupUpdate(GroupChangeChatUpdate.Types.Update update) =>
+        GroupUpdateRules.Change(new GroupChangeChatUpdate { Updates = { update } });
+
+    private static RecipientRules Recipients()
+    {
+        var recipients = new RecipientRules();
+        recipients.Add(new Recipient { Id = 1, Self = new Self() });
+        recipients.Add(new Recipient { Id = 2, Contact = new Contact { Aci = ByteString.CopyFrom(new byte[16]), Registered = new() } });
+        recipients.Add(new Recipient { Id = 3, Group = new Group { MasterKey = ByteString.CopyFrom(new byte[32]), Snapshot = new() } });
+        recipients.Add(new Recipient { Id = 4, CallLink = new CallLink { RootKey = ByteString.CopyFrom(new byte[16]), ExpirationMs = Recorded } });
+        recipients.Add(new Recipient { Id = 5, ReleaseNotes = new ReleaseNotes() });
+        recipients.Add(new Recipient { Id = 6, DeletedContact = new DeletedContact() });
+        recipients.Add(new Recipient { Id = 7, Contact = new Contact { E164 = 18005550101, Registered = new() } });
+        return recipients;
+    }
+
+    private static void Check(Func<object> parse, string? expected)
+    {
+        if (expected is null)
+            Assert.AreEqual(JsonValueKind.Object, JsonSerializer.SerializeToElement(parse()).ValueKind);
+        else
+        {
+            BackupException error = Assert.ThrowsExactly<BackupException>(() => parse());
+            Assert.AreEqual(BackupError.BackupValidation, error.Error);
+            Assert.IsTrue(error.Message.Contains(expected, StringComparison.OrdinalIgnoreCase), error.Message);
+        }
+    }
+}

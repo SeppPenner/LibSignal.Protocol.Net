@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/message-backup/src/backup/account_data.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using Google.Protobuf;
+using LibSignal.MessageBackup.Backup;
+using LibSignal.MessageBackup.Proto;
+using LibSignal.ZkGroup;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Data = LibSignal.MessageBackup.Proto.AccountData.Types;
+using Download = LibSignal.MessageBackup.Proto.AccountData.Types.AutoDownloadSettings.Types.AutoDownloadOption;
+
+namespace LibSignal.MessageBackup.Tests;
+
+/// <summary>Exercises account settings, subscription state, usernames and avatar URLs.</summary>
+[TestClass]
+public sealed class BackupAccountPermutationTests
+{
+    /// <summary>Enumerates changes to the upstream valid account fixture.</summary>
+    public static IEnumerable<(string Name, Action<AccountData> Modify, string? Error)> AccountCases()
+    {
+        yield return ("empty profile key", account => account.ProfileKey = ByteString.Empty, "profile key was invalid");
+        yield return ("invalid username", account => account.Username = "invalid", "invalid username");
+        yield return ("no username", account => { account.ClearUsername(); account.UsernameLink = null; }, null);
+        yield return ("no link", account => account.UsernameLink = null, null);
+        yield return ("unknown username link color", account => account.UsernameLink.Color = default, null);
+        yield return ("username link only", account => account.ClearUsername(), "username link is present without username");
+        yield return ("missing settings", account => account.AccountSettings = null, "no account settings found");
+        yield return ("short subscriber ID", account => account.BackupsSubscriberData.SubscriberId = ByteString.CopyFrom([123]),
+            "subscriber ID should have 32 bytes but had 1");
+        yield return ("empty subscriber ID", account => account.BackupsSubscriberData.SubscriberId = ByteString.Empty,
+            "subscriber ID should have 32 bytes but had 0");
+        yield return ("missing subscription ID", account => account.BackupsSubscriberData.ClearIapSubscriptionId(),
+            "missing IAP subscription ID");
+        yield return ("no subscriptions", account => account.BackupsSubscriberData = null, null);
+        yield return ("missing currency", account => account.DonationSubscriberData = new Data.SubscriberData
+        {
+            SubscriberId = Bytes(55, 32),
+        }, "subscriber ID was present but not the currency code");
+        yield return ("missing custom color", account => account.AccountSettings.CustomChatColors.Clear(),
+            "referenced unknown custom color ID");
+        yield return ("unknown tier", account => account.AccountSettings.BackupTier = 999, "unknown backup tier value: 999");
+        yield return ("no tier or subscription", account =>
+        {
+            account.AccountSettings.ClearBackupTier();
+            account.BackupsSubscriberData = null;
+        }, null);
+        yield return ("free tier with subscription", account => account.AccountSettings.BackupTier = (ulong)BackupLevel.Free, null);
+        yield return ("disabled tier with subscription", account => account.AccountSettings.ClearBackupTier(), null);
+        yield return ("optimize free tier", account =>
+        {
+            account.AccountSettings.OptimizeOnDeviceStorage = true;
+            account.AccountSettings.BackupTier = (ulong)BackupLevel.Free;
+            account.BackupsSubscriberData = null;
+        }, "optimize on device storage is enabled without paid tier");
+        yield return ("optimize disabled tier", account =>
+        {
+            account.AccountSettings.OptimizeOnDeviceStorage = true;
+            account.AccountSettings.ClearBackupTier();
+            account.BackupsSubscriberData = null;
+        }, "optimize on device storage is enabled without paid tier");
+        yield return ("optimize paid tier", account => account.AccountSettings.OptimizeOnDeviceStorage = true, null);
+        yield return ("count unread chats", account => account.AccountSettings.UnreadBadgeType =
+            Data.AccountSettings.Types.UnreadBadgeType.UnreadChats, null);
+        yield return ("unknown unread badge type", account => account.AccountSettings.UnreadBadgeType = default, null);
+        yield return ("free tier without optimization or subscription", account =>
+        {
+            account.AccountSettings.BackupTier = (ulong)BackupLevel.Free;
+            account.BackupsSubscriberData = null;
+        }, null);
+        yield return ("iOS settings absent", account => account.IosSpecificSettings = null, null);
+        yield return ("iOS settings present", account => account.IosSpecificSettings = new() { IsSystemCallLogEnabled = true }, null);
+        yield return ("Android settings absent", account => account.AndroidSpecificSettings = null, null);
+        yield return ("Android settings present", account => account.AndroidSpecificSettings = MakeAndroidSettings(), null);
+        yield return ("empty avatar URL", account => account.AvatarUrl = "", null);
+        yield return ("relative avatar URL", account => account.AvatarUrl = "profiles/avatarUrl", "does not start with http:// or https://");
+    }
+
+    /// <summary>Checks account validation using the corresponding upstream mutation.</summary>
+    [TestMethod]
+    [DynamicData(nameof(AccountCases))]
+    public void AccountDataVariants(string name, Action<AccountData> modify, string? expected)
+    {
+        AccountData account = MakeAccount();
+        modify(account);
+        if (expected is not null)
+        {
+            BackupException error = Assert.ThrowsExactly<BackupException>(() => AccountDataRules.Parse(account), name);
+            Assert.AreEqual(BackupError.BackupValidation, error.Error);
+            StringAssert.Contains(error.Message, expected);
+            return;
+        }
+
+        JsonElement data = JsonSerializer.SerializeToElement(AccountDataRules.Parse(account).Comparable);
+        Assert.AreEqual(account.HasUsername, data.GetProperty("username").ValueKind != JsonValueKind.Null, name);
+        Assert.AreEqual(account.BackupsSubscriberData is not null, data.GetProperty("backup_subscription").ValueKind != JsonValueKind.Null, name);
+        Assert.AreEqual(account.IosSpecificSettings is not null, data.GetProperty("ios_specific_settings").ValueKind != JsonValueKind.Null, name);
+        Assert.AreEqual(account.AndroidSpecificSettings is not null, data.GetProperty("android_specific_settings").ValueKind != JsonValueKind.Null, name);
+        Assert.AreEqual(account.AvatarUrl, data.GetProperty("avatar_url").GetString(), name);
+        JsonElement settings = data.GetProperty("account_settings");
+        Assert.AreEqual(account.AccountSettings.OptimizeOnDeviceStorage, settings.GetProperty("optimize_on_device_storage").GetBoolean(), name);
+        Assert.AreEqual(account.AccountSettings.UnreadBadgeType == Data.AccountSettings.Types.UnreadBadgeType.UnreadChats
+            ? "UnreadChats" : "UnreadMessages", settings.GetProperty("unread_badge_type").GetString(), name);
+    }
+
+    /// <summary>Checks the account fixture's serialized values and the canonical custom color order.</summary>
+    [TestMethod]
+    public void ComparableAccountData()
+    {
+        AccountData account = MakeAccount();
+        account.AccountSettings.CustomChatColors.Add(new ChatStyle.Types.CustomChatColor { Id = 12345, Solid = 0xffaa3377 });
+        JsonElement first = JsonSerializer.SerializeToElement(AccountDataRules.Parse(account).Comparable);
+        var saved = account.AccountSettings.CustomChatColors[0];
+        account.AccountSettings.CustomChatColors.RemoveAt(0);
+        account.AccountSettings.CustomChatColors.Add(saved);
+        JsonElement second = JsonSerializer.SerializeToElement(AccountDataRules.Parse(account).Comparable);
+        Assert.AreEqual(first.GetRawText(), second.GetRawText());
+        var settings = first.GetProperty("account_settings");
+        Assert.AreEqual("WithEverybody", settings.GetProperty("phone_number_sharing").GetString());
+        Assert.AreEqual("Paid", settings.GetProperty("backup_level").GetString());
+        Assert.AreEqual(42UL * 60000, settings.GetProperty("screen_lock_timeout").GetUInt64());
+        CollectionAssert.AreEqual(new[] { "42", "12345" }, settings.GetProperty("custom_chat_colors").EnumerateObject()
+            .Select(property => property.Name).ToArray());
+        Assert.AreEqual(5UL, first.GetProperty("backup_subscription").GetProperty("subscription_id")
+            .GetProperty("IosAppStoreOriginalTransactionId").GetUInt64());
+        Assert.AreEqual("abc.123", first.GetProperty("username").GetProperty("username").GetString());
+    }
+
+    /// <summary>Checks the upstream URL syntax, authorization and path cases.</summary>
+    [TestMethod]
+    [DataRow("https://cdn.signal.org/profiles/abc", null)]
+    [DataRow("http://cdn.signal.org/profiles/abc", null)]
+    [DataRow("https://cdn.signal.org/profiles/abc?x=1", null)]
+    [DataRow("", "does not start with")]
+    [DataRow("https://cdn.signal.org/profiles/é", "contains non-ASCII")]
+    [DataRow("profiles/abc", "does not start with")]
+    [DataRow("/profiles/abc", "does not start with")]
+    [DataRow("cdn.signal.org", "does not start with")]
+    [DataRow("ftp://cdn.signal.org/profiles/abc", "does not start with")]
+    [DataRow("ftp://cdn.signal.org/profiles/é", "does not start with")]
+    [DataRow("HTTPS://cdn.signal.org/profiles/abc", "does not start with")]
+    [DataRow("https://cdn.signal.org/profiles/../abc", "contains '../' or '/..'")]
+    [DataRow("https://cdn.signal.org/a b", "is not a valid URL")]
+    [DataRow("https:///profiles/abc", "is not a valid URL")]
+    [DataRow("https://:443/profiles/abc", "has no host")]
+    [DataRow("https://user@:443/profiles/abc", "has no host")]
+    [DataRow("https://user@cdn.signal.org/profiles/abc", "has a user name or a port")]
+    [DataRow("https://@cdn.signal.org/profiles/abc", "has a user name or a port")]
+    [DataRow("https://user:pw@cdn.signal.org/profiles/abc", "has a user name or a port")]
+    [DataRow("https://cdn.signal.org:443/profiles/abc", "has a user name or a port")]
+    [DataRow("https://cdn.signal.org:99999/profiles/abc", "has a user name or a port")]
+    [DataRow("https://cdn.signal.org:invalid/profiles/abc", "has a user name or a port")]
+    [DataRow("https://cdn.signal.org:/profiles/abc", "has a user name or a port")]
+    [DataRow("https://[::1]/profiles/abc", null)]
+    [DataRow("https://[::1]:443/profiles/abc", "has a user name or a port")]
+    [DataRow("https://cdn.signal.org", "has no path")]
+    [DataRow("https://cdn.signal.org/", "has no path")]
+    [DataRow("https://cdn.signal.org?x=1", "has no path")]
+    [DataRow("https://cdn.signal.org/?x=1", "has no path")]
+    public void AvatarUrl(string input, string? expected)
+    {
+        if (expected is null)
+            AccountDataRules.CheckAvatarUrl(input);
+        else
+            StringAssert.Contains(Assert.ThrowsExactly<BackupException>(() => AccountDataRules.CheckAvatarUrl(input)).Message, expected);
+    }
+
+    private static AccountData MakeAccount() => new()
+    {
+        ProfileKey = Bytes(0xaa, 32),
+        Username = "abc.123",
+        UsernameLink = new Data.UsernameLink { Color = Data.UsernameLink.Types.Color.Blue, Entropy = Bytes(12, 32), ServerId = Bytes(10, 16) },
+        BackupsSubscriberData = new Data.IAPSubscriberData { SubscriberId = Bytes(55, 32), OriginalTransactionId = 5 },
+        AccountSettings = new Data.AccountSettings
+        {
+            PhoneNumberSharingMode = Data.PhoneNumberSharingMode.Everybody,
+            CustomChatColors = { new ChatStyle.Types.CustomChatColor { Id = 42, Solid = 0xff225588 } },
+            DefaultChatStyle = new ChatStyle { CustomColorId = 42, DimWallpaperInDarkMode = true },
+            BackupTier = (ulong)BackupLevel.Paid,
+            AutoDownloadSettings = new Data.AutoDownloadSettings
+            {
+                Images = Download.Never, Audio = Download.Never, Video = Download.Wifi, Documents = Download.WifiAndCellular,
+                AutoDownloadLargeFiles = true,
+            },
+            ScreenLockTimeoutMinutes = 42,
+            DefaultSentMediaQuality = Data.SentMediaQuality.Standard,
+            AppTheme = Data.AppTheme.System,
+            CallsUseLessDataSetting = Data.CallsUseLessDataSetting.MobileDataOnly,
+            UnreadBadgeType = Data.AccountSettings.Types.UnreadBadgeType.UnreadMessages,
+        },
+        AndroidSpecificSettings = MakeAndroidSettings(),
+        IosSpecificSettings = new Data.IOSSpecificSettings { IsSystemCallLogEnabled = true },
+        AvatarUrlPath = "profiles/avatarUrlPath",
+        AvatarUrl = "https://cdn.signal.org/profiles/avatarUrl",
+    };
+
+    private static Data.AndroidSpecificSettings MakeAndroidSettings() => new()
+    {
+        UseSystemEmoji = true,
+        NavigationBarSize = Data.AndroidSpecificSettings.Types.NavigationBarSize.Compact,
+    };
+
+    private static ByteString Bytes(byte value, int count) => ByteString.CopyFrom(Enumerable.Repeat(value, count).ToArray());
+}

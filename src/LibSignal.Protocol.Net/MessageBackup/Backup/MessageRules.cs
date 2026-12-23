@@ -128,7 +128,7 @@ internal sealed class MessageRules(RecipientRules recipients)
     internal static bool IsVoice(StandardMessage input) =>
         input.Attachments.Count == 1 && EnumName(input.Attachments[0].Flag) == "VOICE_MESSAGE";
 
-    private object Voice(StandardMessage input)
+    internal object Voice(StandardMessage input)
     {
         if (input.Text is not null)
             throw Error("has unexpected field text");
@@ -136,7 +136,11 @@ internal sealed class MessageRules(RecipientRules recipients)
             throw Error("has unexpected field longText");
         if (input.LinkPreview.Count != 0)
             throw Error("has unexpected field linkPreview");
+        if (input.Attachments.Count != 1)
+            throw Error($"has {input.Attachments.Count} attachments");
         var attachment = WithContext("attachment: ", () => FilePointerRules.Attachment(input.Attachments[0]));
+        if (!IsVoice(input))
+            throw Error($"attachment should be a VOICE_MESSAGE, but was {EnumName(input.Attachments[0].Flag)}");
         var quote = input.Quote is { } source ? WithContext("invalid quote: ", () => QuoteData(source)) : null;
         var reactions = Reactions(input.Reactions, "invalid reaction: ");
         return new { Voice = new { quote, reactions, attachment, _limit_construction_to_module = (object?)null } };

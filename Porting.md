@@ -263,6 +263,11 @@ donation, credential, configuration, currency, relay and sticker APIs expose con
 application results. Higher-level conversions and error permutations for some other methods
 still need C# counterparts.
 
+The message backup tests exercise account settings and avatar URLs, group snapshots and
+membership records, distribution-list privacy and deletion, chat updates and pin expiry,
+MobileCoin payments, poll records, call records, and standard, voice, view-once and story-reply
+payloads. Additional upstream payload and utility permutations remain open.
+
 ## Stage 8 verification
 
 Debug and Release build with zero warnings. The solution passes 703 unit cases and 84 interop
@@ -292,7 +297,6 @@ The port includes upstream unit vectors for keys, framing, sizing, unknown field
 forward secrecy metadata, and attachment locators and pointers, plus the complete resource-based
 integration matrix. Stage 7b adds seeded samples for the positive padding, minimum size,
 distribution and spread properties. It adds chat frame, chat item, expiration and contact
-validation permutations. Remaining Rust unit permutations include account settings, group and
-distribution-list records, chat updates, payments, polls, call records and message payload
-variants. The upstream CLI harness stays upstream. The library tests exercise its comparable,
+validation permutations. Stage 7c adds the record and payload permutations described above.
+The upstream CLI harness stays upstream. The library tests exercise its comparable,
 scramble and takeout output paths against the upstream artifacts.
