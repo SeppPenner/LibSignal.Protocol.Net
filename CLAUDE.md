@@ -14,6 +14,7 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `LibSignal.Attest` validates SGX DCAP and AWS Nitro evidence, and implements the Noise channels used by CDSI, SVR and HSM enclaves. `LibSignal.Svrb` implements secure backup recovery and its protobufs.
 - `LibSignal.Net` contains TLS trust policies, DNS and route scheduling, explicit and CDN reflector proxies, chat WebSocket and streaming gRPC clients, the registration service, and live and injectable enclave transports. `LibSignal.KeyTrans` verifies key transparency proofs and serializes verified monitoring state.
 - `LibSignal.MessageBackup` contains the backup protobufs, container and key derivation, frame validation, comparable JSON, takeout export, and fixture scrambling.
+- `LibSignal.Service` contains the Signal-Android service layer in the existing `LibSignal.Protocol.Net` assembly and NuGet package. Its generated schemas use `LibSignal.Service.Proto` and its subnamespaces so their types can coexist with the Rust libsignal schemas. Service code uses `LibSignal.Net` for libsignal-net calls.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 
 The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, `BouncyCastle.Cryptography` for AES-256-GCM-SIV, Argon2, BLAKE2b and offline CRL verification, and `System.Formats.Cbor` for Nitro evidence. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
@@ -47,6 +48,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Keep a candidate session or group update isolated until authentication succeeds. Preserve the upstream ordering of identity callbacks, session writes, and prekey consumption.
 - Comments, commit messages, and configuration comments are English. Use regular hyphens and avoid em dashes and en dashes. German text uses real umlauts and ß.
 - Every file that ports official libsignal code starts with an AGPL-3.0-only header naming the upstream Rust source, for example `// Port of rust/protocol/src/kem.rs (libsignal v0.110.0)`. `License.txt` contains the license text and the package requires license acceptance. Use `//` for license header lines.
+- Signal-Android ports use the same header convention and name the upstream file under `lib/libsignal-service` and the Signal-Android tag.
 - Files ported from curve25519-dalek also retain its BSD-3-Clause notice. Package `ThirdPartyNotices.txt` with the library.
 - Preserve the fixed-width little-endian bincode layouts, version bytes and rejection of trailing bytes for zkgroup wire values. Preserve each SHO domain label, input ordering, and squeeze size. Credential times are Unix epoch seconds.
 - Bind enclave Noise keys to verified evidence. Keep historical SGX TCB allowances inside fixture tests. Preserve signed JSON, DER and COSE inputs as received when checking signatures. Use the timestamps stored with the recorded evidence.
@@ -81,6 +83,14 @@ Use the same compiler for the schemas under `Attest/Proto`, `Svrb/Proto` and `Ne
 Run the compiler separately in `KeyTrans/Proto` for `wire.proto`, `store.proto` and `chat.proto`. For `Net/Grpc/Proto`, pass that directory as a proto path along with the compiler's `include` directory for the Google protobuf imports. Pass the schemas under `org/signal/chat` and the two schemas in the root. Preserve the upstream packages, field numbers and service descriptors, and keep the C# namespace declarations in the schemas.
 
 Run the compiler separately in `MessageBackup/Proto` for `backup.proto`, `LocalBackup.proto` and `test.proto`. Keep the backup namespaces and source headers on the generated files.
+
+Run the same compiler in `Service/Proto` for all 14 Signal-Android v8.40.2 service schemas together.
+
+```powershell
+protoc --proto_path=. --csharp_out=. (Get-ChildItem -Name -Filter '*.proto')
+```
+
+Keep the upstream protobuf packages, field presence, oneofs and imports. Restore each generated file's source header after regeneration.
 
 ## Git and releases
 

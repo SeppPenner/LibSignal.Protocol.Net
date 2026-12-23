@@ -2,6 +2,21 @@
 
 Use `LibSignal.Core` for addresses and Curve25519 keys, and `LibSignal.Protocol` for sessions, sender keys, sealed sender and safety numbers. The protocol API takes asynchronous stores. `InMemoryProtocolStore` implements the store interfaces for local use and testing.
 
+## Read Signal service protobufs
+
+Use the service protobufs to encode and decode messages using the Signal-Android v8.40.2 schema. Google.Protobuf retains unknown fields when a parsed message is serialized again.
+
+```csharp
+using Google.Protobuf;
+using LibSignal.Service.Proto;
+
+var content = Content.Parser.ParseFrom(decryptedMessageBytes);
+if (content.DataMessage is { HasBody: true } message)
+    Console.WriteLine(message.Body);
+
+byte[] serialized = content.ToByteArray();
+```
+
 ## Validate and inspect a message backup
 
 ```csharp

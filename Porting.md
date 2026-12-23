@@ -7,6 +7,7 @@ built (library only, a UI can come later). License AGPL-3.0-only (decided by the
 Reference sources (read only):
 
 - libsignal v0.110.0: https://github.com/signalapp/libsignal (check out the tag next to this repository to read along)
+- [Signal-Android v8.40.2](https://github.com/signalapp/Signal-Android/tree/v8.40.2/lib/libsignal-service) for the service layer
 - SparsePostQuantumRatchet v1.7.1: https://github.com/signalapp/SparsePostQuantumRatchet 
 - [libcrux-ml-kem 0.0.13](https://github.com/cryspen/libcrux/tree/libcrux-ml-kem-v0.0.13/libcrux-ml-kem) (Apache-2.0)
 - [curve25519-dalek 5.1.0](https://crates.io/crates/curve25519-dalek/5.1.0) with the `lizard` feature (BSD-3-Clause)
@@ -35,7 +36,7 @@ interop tests against the official library green, then commit and push to master
 | 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
 | 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | partially complete |
 | 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | ported with coverage gaps listed below |
-| 9a | Service layer part 1: all libsignal-service protobufs, attachment and profile crypto, padding, message models | Signal-Android lib/libsignal-service | ported Java/Kotlin tests | open |
+| 9a | Service layer part 1: all libsignal-service protobufs, attachment and profile crypto, padding, message models, and media sanitization | Signal-Android lib/libsignal-service; rust/media, mp4san 0.5.4 and webpsan 0.5.4 | upstream Java/Kotlin and Rust tests | in progress |
 | 9b | Service layer part 2: REST and websocket service APIs on top of `LibSignal.Net` (keys, messages, attachments and CDNs, profiles, groups v2, storage service, devices, registration, linking) | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
 | 9c | Service layer part 3: message sender and receiver pipelines, sync messages, receipts, retries, groups v2 operations, storage service records, account manager, prekey refresh, contact discovery, PIN backup | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
 | 9d | Service layer part 4: remaining libsignal-service tests and gaps | Signal-Android lib/libsignal-service | all ported tests green | open |

@@ -7,7 +7,7 @@
 using System;
 using Google.Protobuf;
 using LibSignal.Core;
-using Service = LibSignal.Protocol.Proto.Service;
+using ServiceProto = LibSignal.Protocol.Proto.Service;
 
 namespace LibSignal.Protocol;
 
@@ -28,7 +28,7 @@ public sealed class PlaintextContent : CiphertextMessage
     /// <summary>Wraps a decryption error report in plaintext service content.</summary>
     public static PlaintextContent FromDecryptionError(DecryptionErrorMessage message)
     {
-        var content = new Service.Content { DecryptionErrorMessage = ByteString.CopyFrom(message.Serialize()) };
+        var content = new ServiceProto.Content { DecryptionErrorMessage = ByteString.CopyFrom(message.Serialize()) };
         return new([Identifier, .. content.ToByteArray(), PaddingBoundary]);
     }
 
@@ -47,7 +47,7 @@ public sealed class PlaintextContent : CiphertextMessage
     {
         if (body.IsEmpty || body[^1] != PaddingBoundary)
             throw SignalProtocolException.InvalidProtobuf();
-        var content = SignalProtocolException.Parse(Service.Content.Parser, body[..^1]);
+        var content = SignalProtocolException.Parse(ServiceProto.Content.Parser, body[..^1]);
         if (!content.HasDecryptionErrorMessage)
             throw SignalProtocolException.InvalidProtobuf();
         return DecryptionErrorMessage.Deserialize(content.DecryptionErrorMessage.Span);
@@ -91,7 +91,7 @@ public sealed class DecryptionErrorMessage
             _ => throw new SignalProtocolException(SignalProtocolError.InvalidArgument,
                 "A decryption error requires an encrypted message."),
         };
-        var message = new Service.DecryptionErrorMessage
+        var message = new ServiceProto.DecryptionErrorMessage
         {
             Timestamp = timestamp.EpochMilliseconds,
             DeviceId = senderDeviceId,
@@ -104,7 +104,7 @@ public sealed class DecryptionErrorMessage
     /// <summary>Reads an encoded decryption error report.</summary>
     public static DecryptionErrorMessage Deserialize(ReadOnlySpan<byte> bytes)
     {
-        var message = SignalProtocolException.Parse(Service.DecryptionErrorMessage.Parser, bytes);
+        var message = SignalProtocolException.Parse(ServiceProto.DecryptionErrorMessage.Parser, bytes);
         if (!message.HasTimestamp)
             throw SignalProtocolException.InvalidProtobuf();
         PublicKey? ratchetKey = message.HasRatchetKey ? SignalProtocolException.ReadPublicKey(message.RatchetKey.Span) : null;
