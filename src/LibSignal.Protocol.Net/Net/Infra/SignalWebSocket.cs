@@ -19,6 +19,8 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
     internal IReadOnlyDictionary<string, IEnumerable<string>> Headers =>
         socket.HttpResponseHeaders ?? new Dictionary<string, IEnumerable<string>>();
 
+    internal HttpMessageInvoker? SharedHttp2Transport => socket.HttpStatusCode == HttpStatusCode.OK ? invoker : null;
+
     internal static async Task<SignalWebSocket> ConnectAsync(Uri uri, SignalSockets routes,
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken,
         bool useHttp2 = false)

@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using LibSignal.Attest;
+using LibSignal.KeyTrans;
 
 namespace LibSignal.Net;
 
@@ -71,6 +72,9 @@ public sealed class SignalEnvironment
     /// <summary>The backup transfer service authority.</summary>
     public SignalServiceEndpoint BackupTransfer { get; }
 
+    /// <summary>The key transparency verifier with the service and auditor keys for this environment.</summary>
+    public KeyTransparency KeyTransparency { get; }
+
     internal string CdsiMeasurement { get; }
     internal string Svr2Measurement { get; }
     internal string? PreviousSvr2Measurement { get; }
@@ -84,6 +88,23 @@ public sealed class SignalEnvironment
         Svr2 = svr2;
         Svrb = svrb;
         BackupTransfer = backupTransfer;
+        KeyTransparency = staging
+            ? new KeyTransparency(
+            Convert.FromHexString("ac0de1fd7f33552bbeb6ebc12b9d4ea10bf5f025c45073d3fb5f5648955a749e"),
+            Convert.FromHexString("ec3a268237cf5c47115cf222405d5f90cc633ebe05caf82c0dd5acf9d341dadb"),
+            [
+                Convert.FromHexString("1123b13ee32479ae6af5739e5d687b51559abf7684120511f68cde7a21a0e755"),
+                Convert.FromHexString("bd1e26a0fbdbfa923486ccc9296f4227db490b4add29f5507775171ea0fb7a4e"),
+                Convert.FromHexString("093ee42d95502b3e81f4e604179c82c149fffb96167642b9eb81b03d6e2dd636"),
+            ])
+            : new KeyTransparency(
+            Convert.FromHexString("a3973067984382cfa89ec26d7cc176680aefe92b3d2eba85159dad0b8354b622"),
+            Convert.FromHexString("3849cf116c7bc9aef5f13f0c61a7c246e5bade4eb7e1c7b0efcacdd8c1e6a6ff"),
+            [
+                Convert.FromHexString("2d973608e909a09e12cbdbd21ad58775fd72fe1034a5a079f26541d5764ce17f"),
+                Convert.FromHexString("2f217a86cd2dbc95d46a84420942a95877b3723f634bc64bb9e406796df746ef"),
+                Convert.FromHexString("7fe5d91de235188486d8fb836a6da37e625e2b10eb6d144185b9364cc83cbbb6"),
+            ]);
         CdsiMeasurement = staging ? EnclaveConstants.CdsiStaging : EnclaveConstants.CdsiProduction;
         Svr2Measurement = staging ? EnclaveConstants.SvrQ3Staging : EnclaveConstants.SvrQ3Production;
         PreviousSvr2Measurement = staging ? null : EnclaveConstants.Svr2Q2Production;

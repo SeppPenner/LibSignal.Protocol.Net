@@ -35,6 +35,9 @@ public sealed class ChatConnectionOptions
     /// <summary>The application's HTTP User-Agent header value.</summary>
     public string UserAgent { get; init; } = "LibSignal.Protocol.Net";
 
+    /// <summary>Whether to use available gRPC APIs when the chat upgrade negotiates HTTP/2.</summary>
+    public bool UseGrpc { get; init; } = true;
+
     internal IReadOnlyDictionary<string, string> Headers()
     {
         var headers = new Dictionary<string, string> { ["user-agent"] = UserAgent };
@@ -92,6 +95,7 @@ public sealed class ChatDisconnectedException : IOException
 public sealed partial class ChatConnection : IAsyncDisposable
 {
     private readonly SignalWebSocket socket;
+    internal SignalGrpcClient? Grpc { get; }
     private readonly Func<CancellationToken, Task<ChatConnection>> connect;
     private readonly TimeSpan requestTimeout;
     private readonly CancellationTokenSource stop = new();
@@ -108,11 +112,12 @@ public sealed partial class ChatConnection : IAsyncDisposable
     private int stopped;
 
     private ChatConnection(SignalWebSocket socket, Func<CancellationToken, Task<ChatConnection>> connect,
-        TimeSpan requestTimeout)
+        TimeSpan requestTimeout, SignalGrpcClient? grpc)
     {
         this.socket = socket;
         this.connect = connect;
         this.requestTimeout = requestTimeout;
+        Grpc = grpc;
         stoppedToken = stop.Token;
         if (socket.Headers.TryGetValue("x-signal-timestamp", out var timestamps) &&
             ulong.TryParse(timestamps.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong timestamp))
@@ -147,9 +152,13 @@ public sealed partial class ChatConnection : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(chat);
         ArgumentNullException.ThrowIfNull(network);
         var routes = new SignalSockets(network, fallback);
-        var socket = await SignalWebSocket.ConnectAsync(uri, routes, network, chat.Headers(), token, useHttp2).ConfigureAwait(false);
+        var headers = chat.Headers();
+        var socket = await SignalWebSocket.ConnectAsync(uri, routes, network, headers, token, useHttp2).ConfigureAwait(false);
+        SignalGrpcClient? grpc = chat.UseGrpc && socket.SharedHttp2Transport is { } transport
+            ? new SignalGrpcClient(new UriBuilder(uri) { Scheme = "https" }.Uri, transport, headers, network, ownsTransport: false)
+            : null;
         return new ChatConnection(socket, cancellation => ConnectCoreAsync(uri, chat, network, fallback, useHttp2, cancellation),
-            network.RequestTimeout);
+            network.RequestTimeout, grpc);
     }
 
     /// <summary>Whether the chat connection is still accepting requests.</summary>
@@ -279,6 +288,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
             Interlocked.Exchange(ref stopped, 1);
             await stop.CancelAsync().ConfigureAwait(false);
             events.Writer.TryComplete(failure);
+            Grpc?.Dispose();
             await socket.DisposeAsync().ConfigureAwait(false);
         }
         return failure;

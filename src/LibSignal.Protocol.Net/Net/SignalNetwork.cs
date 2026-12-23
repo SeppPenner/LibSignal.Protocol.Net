@@ -33,6 +33,15 @@ public sealed class SignalNetwork
         CancellationToken cancellationToken = default) =>
         ChatConnection.ConnectAsync(environment, chat, options, cancellationToken);
 
+    /// <summary>Creates a pinned HTTP/2 client for unary gRPC methods on the chat service.</summary>
+    public SignalGrpcClient CreateGrpcClient(ChatConnectionOptions? chat = null)
+    {
+        SignalServiceEndpoint service = environment.Chat;
+        return new SignalGrpcClient(service.Address,
+            new HttpMessageInvoker(new SignalSockets(options, service.StaticAddresses).CreateHandler()),
+            (chat ?? new()).Headers(), options, ownsTransport: true);
+    }
+
     /// <summary>Creates a reusable HTTP client for the selected service, with Signal TLS trust and route settings.</summary>
     public HttpClient CreateHttpClient(SignalServiceEndpoint endpoint)
     {
