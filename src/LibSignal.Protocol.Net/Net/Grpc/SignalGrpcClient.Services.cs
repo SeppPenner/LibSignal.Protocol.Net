@@ -77,8 +77,7 @@ public sealed partial class SignalGrpcClient
             CredentialType = Profile.CredentialType.ExpiringProfileKey,
             UnidentifiedAccessKey = ByteString.CopyFrom(context.ProfileKey.DeriveAccessKey()),
         };
-        var response = await CallCoreAsync("/org.signal.chat.profile.ProfileAnonymous/GetProfileKeyCredential", request,
-            Profile.GetProfileKeyCredentialResponse.Parser, false, cancellationToken).ConfigureAwait(false);
+        var response = await GetProfileKeyCredentialAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.Result is { } result)
             return context.Receive(server, ExpiringProfileKeyCredentialResponse.Deserialize(result.ProfileKeyCredential.Span),
                 checked((ulong)now.ToUnixTimeSeconds()));
@@ -94,9 +93,8 @@ public sealed partial class SignalGrpcClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(authentication);
-        var response = await CallCoreAsync("/org.signal.chat.backup.BackupsAnonymous/GetSvrBCredentials",
-            new Backup.GetSvrBCredentialsRequest { SignedPresentation = authentication }, Backup.GetSvrBCredentialsResponse.Parser,
-            false, cancellationToken).ConfigureAwait(false);
+        var response = await GetSvrBCredentialsAsync(new Backup.GetSvrBCredentialsRequest { SignedPresentation = authentication },
+            cancellationToken).ConfigureAwait(false);
         if (response.SvrbCredentials is { } credentials)
             return new EnclaveAuth(credentials.Username, credentials.Password);
         if (response.FailedAuthentication is not null)

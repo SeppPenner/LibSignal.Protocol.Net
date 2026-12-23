@@ -25,5 +25,9 @@ Change history
 
   Preserve the untrusted certificate diagnosis when a chat route race exhausts its routes. Check chat upgrade backoff and the SGX and Nitro evidence rejection paths against local fixtures.
 
+  Add typed device management, username mutations, prekey upload and retrieval, and post-quantum provisioning sessions. Verify device IDs, username link handles, downloaded key bundles, and the provisioning public key and stream outcomes against local gRPC responses.
+
+  Exercise Tahini convergence with seeded message, delivery and archive schedules.
+
 * **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to AGPL-3.0-only, updated the NuGet packages, moved Google.Protobuf to 3.37.1 and regenerated the protobuf classes, fixed all build warnings (XML documentation for the whole public API) and turned warnings into errors.
 * **Version 1.0.0.0 (2019-06-21)** : 1.0 release.

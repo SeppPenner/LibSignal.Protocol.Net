@@ -22,7 +22,8 @@ namespace LibSignal.Net;
 /// <typeparam name="TError">The service method's rejection codes.</typeparam>
 public sealed class SignalServiceException<TError> : IOException where TError : struct, Enum
 {
-    internal SignalServiceException(TError error) : base($"The Signal service rejected the request ({error}).") => Error = error;
+    internal SignalServiceException(TError error, Exception? inner = null)
+        : base($"The Signal service rejected the request ({error}).", inner) => Error = error;
 
     /// <summary>The rejection code reported by the service.</summary>
     public TError Error { get; }

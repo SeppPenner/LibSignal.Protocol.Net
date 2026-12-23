@@ -33,7 +33,7 @@ interop tests against the official library green, then commit and push to master
 | 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | ported with gaps below |
 | 8 | Message backup | rust/message-backup | Upstream fixtures and official Node interop | ported with gaps below |
 | 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
-| 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | in progress |
+| 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | partially complete |
 | 9a | Service layer part 1: all libsignal-service protobufs, attachment and profile crypto, padding, message models | Signal-Android lib/libsignal-service | ported Java/Kotlin tests | open |
 | 9b | Service layer part 2: REST and websocket service APIs on top of `LibSignal.Net` (keys, messages, attachments and CDNs, profiles, groups v2, storage service, devices, registration, linking) | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
 | 9c | Service layer part 3: message sender and receiver pipelines, sync messages, receipts, retries, groups v2 operations, storage service records, account manager, prekey refresh, contact discovery, PIN backup | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
@@ -54,9 +54,10 @@ handling. The following upstream coverage remains outside the test port.
 
 - Kyber768 KEM tests are feature-gated in upstream libsignal. The protocol port uses the default
   Kyber1024 path and the ML-KEM-1024 encoding.
-- The Rust `proptest_session_resets` and Tahini random conversation suites use Rust property-test
-  generators and shrinking. The C# tests cover deterministic reset, replay, loss, reordering and
-  simultaneous initiation scenarios. The original randomized schedules remain upstream.
+- The Rust `proptest_session_resets` harness still needs a C# counterpart for its participant
+  event runner. Stage 7c ports the Tahini random conversation scenarios with seeded send,
+  delivery and archive schedules and checks that messaging works after convergence. The Rust
+  property-test generator and shrinking remain part of the upstream harness.
 - Some Rust scenarios share parameterized C# fixtures. The isolated `test_signedprekey_not_saved`
   sequence is represented by the regression that verifies an unauthenticated candidate cannot
   replace an active session. The matching-identifier, mismatching-identifier and mismatching-key
@@ -155,8 +156,8 @@ deployed Nitro PCR map, so callers supply the trusted values.
 Stage 7 adds local TLS socket and HTTP upgrade coverage for the enclave clients. Stage 7b runs
 the SVRB restore and migration schedule with fixed seeds, advances the 50 ms backup delays on a
 virtual clock, and compares each restored token with the latest published backup. The suite also
-checks the backup error priority order in both argument orders. The remaining SGX and Nitro
-error permutations are tracked under Stage 7b.
+  checks the backup error priority order in both argument orders. Stage 7c adds SGX signature
+  and report-data rejection cases, and checks Nitro failures at the specific validation step.
 
 ## Stage 7 verification
 
@@ -236,17 +237,19 @@ the local Node oracle.
   `SocketsHttpHandler` handles HTTP/2 shutdown internally. Chat has no separate GOAWAY
   notification for a WebSocket sharing that HTTP/2 connection.
 
-### Remaining implementation and test work
+### Stage 7b follow-up
 
 - The generic HTTPS client uses direct and reflector transport routes. HTTP/1.1 domain-fronted
   path rewriting is wired into the WebSocket connector. See Stage 7c for the connect-state port
   and remaining coverage.
-- See Stage 7c for the typed gRPC surface. Remaining Rust service conversions and chat,
-  SGX and Nitro error permutations still need local coverage.
+- See Stage 7c for the typed gRPC surface and the remaining service and attestation coverage.
 - The existing provisioning v1 sender rejects non-contributory public keys. Stage 7b retains
   that validation. Live-service and fixture collection runs are outside the local test suite.
 
 ## Stage 7c verification
+
+The solution builds with zero warnings in Debug and Release. The full local test run passes
+1,488 unit cases and 84 interop cases with zero skips.
 
 `SignalNetwork.PreconnectChatAsync` races the chat routes through TLS and saves the winning
 connection for 1.5 seconds. Authenticated chat can consume that connection once when its
@@ -262,19 +265,27 @@ statuses, including how Retry-After controls service backoff. Additional Rust co
 cases still need C# counterparts.
 
 `SignalGrpcClient` exposes typed requests and responses for all 115 RPCs in the bundled
-service schemas. Local fakes verify every unary route and protobuf type. The receipt,
+service schemas. Local fakes verify every unary route and protobuf type. The transport follows
+the service descriptors' anonymous authentication policy when creating gRPC requests. The receipt,
 donation, credential, configuration, currency, relay and sticker APIs expose converted
-application results. Higher-level conversions and error permutations for some other methods
-still need C# counterparts.
+application results, as do the device, username mutation and prekey APIs. The provisioning
+wrapper verifies the secondary public key against the QR-code hash, maps peer expiration and
+envelope failures, and decrypts one envelope in its single-use receive session. Local fakes
+exercise both provisioning modes and the stream's event ordering and closure details. The
+application-level accounts and MFA, backup media, and profiles and avatars wrappers still need
+remaining Rust response conversions and service-specific fake coverage.
 
 SGX tests check the separate report, signature and report-data rejection paths using recorded
 quotes. Nitro tests assert document, COSE, certificate and signature failures at their respective
 validation steps. Additional upstream SGX collateral and chat-service cases remain open.
 
-The message backup tests exercise account settings and avatar URLs, group snapshots and
+Stage 7c adds 302 message backup cases covering account settings and avatar URLs, group snapshots and
 membership records, distribution-list privacy and deletion, chat updates and pin expiry,
 MobileCoin payments, poll records, call records, and standard, voice, view-once and story-reply
-payloads. Additional upstream payload and utility permutations remain open.
+payloads. Additional upstream cases remain open for chat style, quotes, links, reactions,
+stickers, contact attachments, gift badges, and backup utility and frame tests. The resource
+fixtures and Node oracle exercise some of those paths, with incomplete upstream unit-case
+coverage.
 
 ## Stage 8 verification
 

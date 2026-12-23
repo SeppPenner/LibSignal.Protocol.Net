@@ -52,6 +52,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Bind enclave Noise keys to verified evidence. Keep historical SGX TCB allowances inside fixture tests. Preserve signed JSON, DER and COSE inputs as received when checking signatures. Use the timestamps stored with the recorded evidence.
 - Preserve the independent TLS SNI and HTTP authority on fronted routes, and apply the applicable trust anchors and ALPN to each TLS layer. Keep the plaintext Signal proxy URL behind the development testing option.
 - Match preconnected TLS sockets by resolved route and ALPN. Consume them only for authenticated chat, and retain service cooldowns across local network changes.
+- Keep the bundled gRPC method paths and protobuf types aligned with the service descriptors. Apply the descriptor's authentication requirement when constructing requests and verify service-specific conversions with local fakes.
 - Authenticate the message backup container before opening its compressed payload. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
 
 ## Generated protobuf code

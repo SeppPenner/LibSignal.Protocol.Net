@@ -96,8 +96,7 @@ public sealed partial class ChatConnection
             {
                 Destination = ToGrpcServiceId(destination), Urgent = urgent, Messages = bundle,
             };
-            sealedResponse = await grpc.CallCoreAsync(AnonymousMessagesRpc + "SendStory", story, Messages.SendMessageResponse.Parser,
-                false, cancellationToken).ConfigureAwait(false);
+            sealedResponse = await grpc.SendStoryAsync(story, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -112,8 +111,7 @@ public sealed partial class ChatConnection
             else
                 request.UnidentifiedAccessKey = ByteString.FromBase64(authorization.Value!);
 
-            sealedResponse = await grpc.CallCoreAsync(AnonymousMessagesRpc + "SendSingleRecipientMessage", request,
-                Messages.SendMessageResponse.Parser, false, cancellationToken).ConfigureAwait(false);
+            sealedResponse = await grpc.SendSingleRecipientMessageAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
         if (sealedResponse.Success is not null)
@@ -140,7 +138,7 @@ public sealed partial class ChatConnection
                 GroupSendToken = ByteString.FromBase64(authorization.Value!),
             };
         var response = await grpc.CallCoreAsync(AnonymousMessagesRpc + (story ? "SendMultiRecipientStory" : "SendMultiRecipientMessage"),
-            request, Messages.SendMultiRecipientMessageResponse.Parser, false, cancellationToken).ConfigureAwait(false);
+            request, Messages.SendMultiRecipientMessageResponse.Parser, false, cancellationToken, anonymous: true).ConfigureAwait(false);
         if (response.Success is { } success)
             return success.UnresolvedRecipients.Select(ParseGrpcServiceId).ToArray();
         if (response.MismatchedDevices is { } devices && devices.MismatchedDevices.Count != 0)

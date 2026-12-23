@@ -26,18 +26,18 @@ internal static class SignalGrpcStatus
         if (status == 0)
             return null;
 
-        var (reason, delay) = ReadDetails(FirstHeader(response, "grpc-status-details-bin"));
+        var (reason, delay, details) = ReadDetails(FirstHeader(response, "grpc-status-details-bin"));
         if (reason is not null)
         {
             return reason switch
             {
                 "UPGRADE_REQUIRED" or "INVALID_CREDENTIALS" =>
-                    new SignalGrpcException(status, ChatFailureKind.ConnectionInvalidated, reason: reason),
+                    new SignalGrpcException(status, ChatFailureKind.ConnectionInvalidated, reason: reason, details: details),
                 "RESOURCE_EXHAUSTED" or "UNAVAILABLE" when delay is not null =>
-                    new SignalGrpcException(status, ChatFailureKind.RetryLater, delay, reason),
+                    new SignalGrpcException(status, ChatFailureKind.RetryLater, delay, reason, details),
                 "RESOURCE_EXHAUSTED" or "UNAVAILABLE" =>
-                    new SignalGrpcException(status, ChatFailureKind.ServerSideError, reason: reason),
-                _ => new SignalGrpcException(status, ChatFailureKind.Unexpected, reason: reason),
+                    new SignalGrpcException(status, ChatFailureKind.ServerSideError, reason: reason, details: details),
+                _ => new SignalGrpcException(status, ChatFailureKind.Unexpected, reason: reason, details: details),
             };
         }
 
@@ -65,7 +65,7 @@ internal static class SignalGrpcStatus
         response.TrailingHeaders.TryGetValues(name, out var trailer) ? trailer.FirstOrDefault() :
         response.Headers.TryGetValues(name, out var header) ? header.FirstOrDefault() : null;
 
-    private static (string? Reason, uint? Delay) ReadDetails(string? encoded)
+    private static (string? Reason, uint? Delay, IReadOnlyList<Any>? Details) ReadDetails(string? encoded)
     {
         if (string.IsNullOrEmpty(encoded))
             return default;
@@ -105,10 +105,10 @@ internal static class SignalGrpcStatus
             if (!haveRetryInfo && IsType(message, "google.rpc.RetryInfo") && TryReadDelay(message.Value, out delay))
                 haveRetryInfo = true;
         }
-        return (reason, delay);
+        return (reason, delay, messages);
     }
 
-    private static bool IsType(Any detail, string name) =>
+    internal static bool IsType(Any detail, string name) =>
         detail.TypeUrl == "/" + name || detail.TypeUrl == "type.googleapis.com/" + name;
 
     private static string? ReadReason(ByteString bytes)

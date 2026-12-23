@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/chat/src/grpc.rs and rust/net/chat/src/grpc/{credentials,donations,login_purchase,
-// one_time_donations,payments,remote_configuration,subscriptions}.rs (libsignal v0.110.0).
+// Port of rust/net/chat/src/grpc.rs and rust/net/chat/src/grpc/{credentials,devices,donations,keys,login_purchase,
+// one_time_donations,payments,provisioning,remote_configuration,stickers,subscriptions,usernames}.rs (libsignal v0.110.0).
 
 #nullable enable
 
@@ -17,15 +17,23 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using Google.Protobuf.WellKnownTypes;
+using LibSignal.Core;
 using LibSignal.Net;
+using LibSignal.Protocol;
+using LibSignal.Provisioning;
+using LibSignal.Usernames;
 using LibSignal.ZkGroup;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Attachments = LibSignal.Net.Grpc.Attachments;
 using Common = LibSignal.Net.Grpc.Common;
+using Account = LibSignal.Net.Grpc.Account;
 using Credentials = LibSignal.Net.Grpc.Credentials;
+using Device = LibSignal.Net.Grpc.Device;
 using Donations = LibSignal.Net.Grpc.Donations;
 using Errors = LibSignal.Net.Grpc.Errors;
+using Keys = LibSignal.Net.Grpc.Keys;
+using ProvisioningRpc = LibSignal.Net.Grpc.Provisioning;
 using Purchase = LibSignal.Net.Grpc.Purchase;
 using Remote = LibSignal.Net.Grpc.RemoteConfiguration;
 
@@ -35,6 +43,9 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 [TestClass]
 public sealed class SignalGrpcServiceTests
 {
+    private static readonly Lazy<ByteString> EncodedKemKey = new(
+        () => ByteString.CopyFrom(KemKeyPair.Generate(KemKeyType.MlKem1024).PublicKey.Serialize()));
+
     private static readonly FileDescriptor[] DescriptorFiles =
     [
         LibSignal.Net.Grpc.KeyTransparencyService.KeyTransparencyServiceReflection.Descriptor,
@@ -243,6 +254,115 @@ public sealed class SignalGrpcServiceTests
             await Assert.ThrowsExactlyAsync<InvalidDataException>(Receive);
     }
 
+    /// <summary>Checks subscription and Login receipt errors, including the optional provider details.</summary>
+    [TestMethod]
+    [DataRow(false, "not found", ReceiptCredentialError.SubscriberNotFound)]
+    [DataRow(false, "not paid", ReceiptCredentialError.NoPaidInvoice)]
+    [DataRow(false, "already issued", ReceiptCredentialError.ReceiptAlreadyIssued)]
+    [DataRow(false, "payment required", ReceiptCredentialError.PaymentRequired)]
+    [DataRow(false, "charge failed", ReceiptCredentialError.PaymentRequired)]
+    [DataRow(false, "unknown processor", null)]
+    [DataRow(false, "unspecified processor", null)]
+    [DataRow(false, "empty", null)]
+    [DataRow(true, "not found", ReceiptCredentialError.PaymentNotFound)]
+    [DataRow(true, "processing", ReceiptCredentialError.PaymentStillProcessing)]
+    [DataRow(true, "already issued", ReceiptCredentialError.ReceiptAlreadyIssued)]
+    [DataRow(true, "payment required", ReceiptCredentialError.PaymentRequired)]
+    [DataRow(true, "charge failed", ReceiptCredentialError.PaymentRequired)]
+    [DataRow(true, "unknown processor", null)]
+    [DataRow(true, "unspecified processor", null)]
+    [DataRow(true, "empty", null)]
+    public async Task ReceiptServiceErrors(bool login, string scenario, ReceiptCredentialError? expected)
+    {
+        var server = ServerSecretParams.Generate(new byte[32]);
+        var context = ReceiptCredentialRequestContext.Create(new byte[16], new byte[32]);
+        var credentialRequest = ByteString.CopyFrom(context.Request.Serialize());
+        var provider = scenario switch
+        {
+            "unknown processor" => (Purchase.PaymentProvider)999,
+            "unspecified processor" => Purchase.PaymentProvider.Unknown,
+            _ => Purchase.PaymentProvider.Stripe,
+        };
+        var chargeFailure = new Purchase.ChargeFailure
+        {
+            Processor = provider, Code = "declined", Message = "Declined", OutcomeType = "issuer_declined",
+        };
+        var paymentRequired = new Purchase.PaymentRequired { ChargeFailure = scenario == "payment required" ? null : chargeFailure };
+        var loginRequest = new Purchase.CreateLoginReceiptCredentialRequest
+        {
+            Processor = Purchase.PaymentProvider.Stripe, PurchaseIdentifier = "purchase", ReceiptCredentialRequest = credentialRequest,
+        };
+        var subscriptionRequest = new Purchase.GetReceiptCredentialRequest
+        {
+            SubscriberId = ByteString.CopyFrom(new byte[32]), ReceiptCredentialRequest = credentialRequest,
+        };
+        var loginResponse = new Purchase.CreateLoginReceiptCredentialResponse();
+        var subscriptionResponse = new Purchase.GetReceiptCredentialResponse();
+        switch (scenario)
+        {
+            case "not found": loginResponse.PaymentNotFound = new(); subscriptionResponse.SubscriberNotFound = new(); break;
+            case "processing": loginResponse.PaymentStillProcessing = new(); break;
+            case "not paid": subscriptionResponse.NoPaidInvoice = new(); break;
+            case "already issued": loginResponse.ReceiptAlreadyIssued = new(); subscriptionResponse.AlreadyRedeemed = new(); break;
+            case "empty": break;
+            default: loginResponse.PaymentRequired = paymentRequired; subscriptionResponse.PaymentRequired = paymentRequired; break;
+        }
+
+        using var fake = login
+            ? new Reply("/org.signal.chat.purchase.LoginPurchase/CreateLoginReceiptCredential", loginRequest, loginResponse)
+            : new Reply("/org.signal.chat.purchase.Subscriptions/GetReceiptCredential", subscriptionRequest, subscriptionResponse);
+        using var client = fake.CreateClient();
+        Task<ReceiptCredential> Receive() => login ? client.CreateLoginReceiptCredentialAsync(loginRequest.Processor,
+            loginRequest.PurchaseIdentifier, context, server.GetPublicParams(), new Timestamp(0)) :
+            client.GetSubscriptionReceiptCredentialAsync(subscriptionRequest.SubscriberId.Memory, context, server.GetPublicParams());
+        if (expected is null)
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(Receive);
+        else
+        {
+            var error = await Assert.ThrowsExactlyAsync<ReceiptCredentialException>(Receive);
+            Assert.AreEqual(expected.Value, error.Error);
+            Assert.AreEqual(scenario == "charge failed" ? chargeFailure : null, error.ChargeFailure);
+        }
+    }
+
+    /// <summary>Requires the expected Login receipt level and expiry based on the purchase timestamp.</summary>
+    [TestMethod]
+    [DataRow(LoginReceiptLevel.Normal, 0, false, true)]
+    [DataRow(LoginReceiptLevel.Normal, 7, false, true)]
+    [DataRow(LoginReceiptLevel.Normal, 8, false, false)]
+    [DataRow(LoginReceiptLevel.Sandbox, 0, false, true)]
+    [DataRow(LoginReceiptLevel.Sandbox, -8, false, false)]
+    [DataRow(LoginReceiptLevel.Sandbox, 0, true, false)]
+    public async Task LoginReceiptExpiration(LoginReceiptLevel level, int expirationOffsetDays, bool wrongLevel, bool accepted)
+    {
+        var purchaseTime = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
+        ulong expiration = (ulong)purchaseTime.AddDays((level == LoginReceiptLevel.Normal ? 5 * 366 : 2) +
+            expirationOffsetDays).ToUnixTimeSeconds();
+        var server = ServerSecretParams.Generate(new byte[32]);
+        var context = ReceiptCredentialRequestContext.Create(new byte[16], new byte[32]);
+        var request = new Purchase.CreateLoginReceiptCredentialRequest
+        {
+            Processor = Purchase.PaymentProvider.AppleAppStore, PurchaseIdentifier = "purchase",
+            ReceiptCredentialRequest = ByteString.CopyFrom(context.Request.Serialize()),
+        };
+        var response = new Purchase.CreateLoginReceiptCredentialResponse
+        {
+            Result = new()
+            {
+                ReceiptCredentialResponse = ByteString.CopyFrom(context.Request.Issue(server, expiration,
+                    wrongLevel ? 200 : (ulong)level, new byte[32]).Serialize()),
+            },
+        };
+        using var fake = new Reply("/org.signal.chat.purchase.LoginPurchase/CreateLoginReceiptCredential", request, response);
+        using var client = fake.CreateClient();
+        Task<ReceiptCredential> Receive() => client.CreateLoginReceiptCredentialAsync(request.Processor,
+            request.PurchaseIdentifier, context, server.GetPublicParams(), Timestamp.FromDateTimeOffset(purchaseTime), level);
+        if (accepted)
+            Assert.AreEqual(expiration, (await Receive()).ExpirationTime);
+        else
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(Receive);
+    }
+
     /// <summary>Checks sticker form count, order and manifest presence.</summary>
     [TestMethod]
     [DataRow(3, true)]
@@ -268,13 +388,358 @@ public sealed class SignalGrpcServiceTests
         }
     }
 
-    private sealed class Reply(string path, IMessage expectedRequest, IMessage response) : HttpMessageHandler
+    /// <summary>Checks validated identifiers and encrypted metadata in the device listing.</summary>
+    [TestMethod]
+    [DataRow(1, 123, null)]
+    [DataRow(127, 65535, null)]
+    [DataRow(0, 123, "Invalid device ID.")]
+    [DataRow(128, 123, "Invalid device ID.")]
+    [DataRow(1, 65536, "Invalid registration ID.")]
+    public async Task LinkedDeviceVariants(int id, int registrationId, string? error)
+    {
+        var wireDevice = new Device.GetDevicesResponse.Types.LinkedDevice
+        {
+            Id = (uint)id,
+            RegistrationId = (uint)registrationId,
+            Name = ByteString.CopyFromUtf8("encrypted name"),
+            CreatedAtCiphertext = ByteString.CopyFromUtf8("encrypted time"),
+            LastSeen = 1_715_636_551_000,
+        };
+        using var fake = new Reply("/org.signal.chat.device.Devices/GetDevices", new Device.GetDevicesRequest(),
+            new Device.GetDevicesResponse { Devices = { wireDevice } });
+        using var client = fake.CreateClient();
+        if (error is not null)
+            Assert.AreEqual(error, (await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.GetDevicesAsync())).Message);
+        else
+        {
+            var linked = (await client.GetDevicesAsync()).Single();
+            Assert.AreEqual(new DeviceId(id), linked.Id);
+            Assert.AreEqual((ushort)registrationId, linked.RegistrationId);
+            Assert.AreEqual(wireDevice.Name, linked.EncryptedName);
+            Assert.AreEqual(wireDevice.CreatedAtCiphertext, linked.CreatedAtCiphertext);
+            Assert.AreEqual(wireDevice.LastSeen, linked.LastSeen.EpochMilliseconds);
+        }
+    }
+
+    /// <summary>Distinguishes a missing target device from success and an absent response.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task SetDeviceNameVariants(int result)
+    {
+        var name = ByteString.CopyFromUtf8("encrypted");
+        var request = new Device.SetDeviceNameRequest { Id = 2, Name = name };
+        var response = new Device.SetDeviceNameResponse();
+        if (result == 1)
+            response.Success = new Empty();
+        if (result == 2)
+            response.TargetDeviceNotFound = new Errors.NotFound();
+        using var fake = new Reply("/org.signal.chat.device.Devices/SetDeviceName", request, response);
+        using var client = fake.CreateClient();
+        Task Rename() => client.SetDeviceNameAsync(new DeviceId(2), name.Memory);
+        if (result == 0)
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(Rename);
+        else if (result == 2)
+            Assert.AreEqual(new DeviceId(2), (await Assert.ThrowsExactlyAsync<DeviceNotFoundException>(Rename)).Id);
+        else
+            await Rename();
+    }
+
+    /// <summary>Sends device capabilities as an ordered set.</summary>
+    [TestMethod]
+    public async Task SetDeviceCapabilities()
+    {
+        using var fake = new Reply("/org.signal.chat.device.Devices/SetCapabilities",
+            new Device.SetCapabilitiesRequest { Capabilities = { Common.DeviceCapability.Storage, Common.DeviceCapability.Transfer } },
+            new Device.SetCapabilitiesResponse());
+        using var client = fake.CreateClient();
+        await client.SetCapabilitiesAsync([Common.DeviceCapability.Transfer, Common.DeviceCapability.Storage, Common.DeviceCapability.Transfer]);
+    }
+
+    /// <summary>Encodes the platform-specific push token oneof.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PlatformPushTokens(bool apns)
+    {
+        var request = new Device.SetPushTokenRequest();
+        if (apns)
+            request.ApnsTokenRequest = new() { ApnsToken = "token" };
+        else
+            request.FcmTokenRequest = new() { FcmToken = "token" };
+        using var fake = new Reply("/org.signal.chat.device.Devices/SetPushToken", request, new Device.SetPushTokenResponse());
+        using var client = fake.CreateClient();
+        await (apns ? client.SetApnsPushTokenAsync("token") : client.SetFcmPushTokenAsync("token"));
+    }
+
+    /// <summary>Checks the confirmed link handle and method-specific username errors.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
+    public async Task ConfirmUsernameVariants(int result)
+    {
+        Username username = Username.Parse("test.123");
+        ByteString hash = ByteString.CopyFrom(username.Hash());
+        ByteString ciphertext = ByteString.CopyFromUtf8("encrypted");
+        Guid handle = Guid.Parse("aabbccdd-eeff-1234-5678-abcdef123456");
+        var response = new Account.ConfirmUsernameHashResponse();
+        switch (result)
+        {
+            case 1:
+            case 4:
+                response.ConfirmedUsernameHash = new()
+                {
+                    UsernameLinkHandle = result == 1 ? ByteString.CopyFrom(handle.ToByteArray(bigEndian: true)) : ByteString.Empty,
+                };
+                break;
+            case 2: response.ReservationNotFound = new Errors.FailedPrecondition(); break;
+            case 3: response.UsernameNotAvailable = new Account.UsernameNotAvailable(); break;
+        }
+        using var fake = new Reply("/org.signal.chat.account.Accounts/ConfirmUsernameHash",
+            new Account.ConfirmUsernameHashRequest(), response, message =>
+            {
+                var request = (Account.ConfirmUsernameHashRequest)message;
+                Assert.AreEqual(hash, request.UsernameHash);
+                Assert.AreEqual(ciphertext, request.UsernameCiphertext);
+                Assert.IsTrue(Username.VerifyProof(request.ZkProof.Span, request.UsernameHash.Span));
+            });
+        using var client = fake.CreateClient();
+        Task<Guid> Confirm() => client.ConfirmUsernameAsync(username, ciphertext.Memory);
+        if (result == 1)
+            Assert.AreEqual(handle, await Confirm());
+        else if (result is 0 or 4)
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(Confirm);
+        else
+            Assert.AreEqual(result == 2 ? UsernameMutationError.ReservationNotFound : UsernameMutationError.UsernameNotAvailable,
+                (await Assert.ThrowsExactlyAsync<SignalServiceException<UsernameMutationError>>(Confirm)).Error);
+    }
+
+    /// <summary>Preserves username candidate order and validates reserved hashes and error variants.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    public async Task ReserveUsernameVariants(int result)
+    {
+        ByteString first = ByteString.CopyFrom(new byte[32]);
+        ByteString second = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 32).ToArray());
+        var request = new Account.ReserveUsernameHashRequest { UsernameHashes = { first, second } };
+        var response = new Account.ReserveUsernameHashResponse();
+        if (result == 1)
+            response.UsernameHash = second;
+        if (result == 2)
+            response.UsernameNotAvailable = new Account.UsernameNotAvailable();
+        if (result == 3)
+            response.UsernameHash = ByteString.Empty;
+        using var fake = new Reply("/org.signal.chat.account.Accounts/ReserveUsernameHash", request, response);
+        using var client = fake.CreateClient();
+        Task<ByteString> Reserve() => client.ReserveUsernameHashAsync([first.Memory, second.Memory]);
+        if (result == 1)
+            Assert.AreEqual(second, await Reserve());
+        else if (result == 2)
+            Assert.AreEqual(UsernameMutationError.UsernameNotAvailable,
+                (await Assert.ThrowsExactlyAsync<SignalServiceException<UsernameMutationError>>(Reserve)).Error);
+        else
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(Reserve);
+    }
+
+    /// <summary>Validates returned key encodings, required signatures, device IDs and delivery order.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("fingerprint absent", null)]
+    [DataRow("missing optional EC key", null)]
+    [DataRow("invalid identity", "Invalid public key in identityKey.")]
+    [DataRow("invalid EC key", "Invalid public key in ecSignedPreKey.")]
+    [DataRow("invalid one-time EC key", "Invalid public key in ecOneTimePreKey.")]
+    [DataRow("invalid KEM key", "Invalid public key in kemPreKey.")]
+    [DataRow("invalid device", "Invalid device ID.")]
+    [DataRow("missing signed EC key", "Missing ecSignedPreKey.")]
+    [DataRow("empty EC signature", "Empty ecSignedPreKey signature.")]
+    [DataRow("negative EC key ID", "Invalid prekey ID.")]
+    [DataRow("negative one-time key ID", "Invalid prekey ID.")]
+    [DataRow("missing KEM key", "Missing kemPreKey.")]
+    [DataRow("empty KEM signature", "Empty kemPreKey signature.")]
+    [DataRow("negative KEM key ID", "Invalid prekey ID.")]
+    [DataRow("invalid fingerprint", "Invalid unidentified access key fingerprint.")]
+    public async Task PreKeyBundleVariants(string scenario, string? error)
+    {
+        var target = new Aci(Guid.Parse("aabbccdd-eeff-1234-5678-abcdef123456"));
+        var curveKey = ByteString.CopyFrom(KeyPair.Generate().PublicKey.Serialize());
+        var signed = new Common.EcSignedPreKey { KeyId = 123, PublicKey = curveKey, Signature = ByteString.CopyFrom([1]) };
+        var oneTime = new Common.EcPreKey { KeyId = 124, PublicKey = curveKey };
+        var kem = new Common.KemSignedPreKey { KeyId = 125, PublicKey = EncodedKemKey.Value, Signature = ByteString.CopyFrom([2]) };
+        var bundle = new Keys.DevicePreKeyBundle
+        {
+            EcSignedPreKey = signed, EcOneTimePreKey = oneTime, KemPreKey = kem, RegistrationId = 42,
+        };
+        var payload = new Keys.AccountPreKeyBundles
+        {
+            IdentityKey = curveKey, DevicePreKeys = { { 2, bundle }, { 1, bundle.Clone() } },
+            UnidentifiedAccessKeyFingerprint = ByteString.CopyFrom(new byte[32]), UnrestrictedUnidentifiedAccess = true,
+        };
+        switch (scenario)
+        {
+            case "fingerprint absent": payload.UnidentifiedAccessKeyFingerprint = ByteString.Empty; break;
+            case "missing optional EC key": bundle.EcOneTimePreKey = null; break;
+            case "invalid identity": payload.IdentityKey = ByteString.Empty; break;
+            case "invalid EC key": signed.PublicKey = ByteString.Empty; break;
+            case "invalid one-time EC key": oneTime.PublicKey = ByteString.Empty; break;
+            case "invalid KEM key": kem.PublicKey = ByteString.Empty; break;
+            case "invalid device": payload.DevicePreKeys[0] = bundle; break;
+            case "missing signed EC key": bundle.EcSignedPreKey = null; break;
+            case "empty EC signature": signed.Signature = ByteString.Empty; break;
+            case "negative EC key ID": signed.KeyId = -1; break;
+            case "negative one-time key ID": oneTime.KeyId = -1; break;
+            case "missing KEM key": bundle.KemPreKey = null; break;
+            case "empty KEM signature": kem.Signature = ByteString.Empty; break;
+            case "negative KEM key ID": kem.KeyId = -1; break;
+            case "invalid fingerprint": payload.UnidentifiedAccessKeyFingerprint = ByteString.CopyFrom([1]); break;
+        }
+        using var fake = new Reply("/org.signal.chat.keys.Keys/GetPreKeys",
+            new Keys.GetPreKeysRequest { TargetIdentifier = ChatConnection.ToGrpcServiceId(target.ToServiceId()) },
+            new Keys.GetPreKeysResponse { PreKeys = payload });
+        using var client = fake.CreateClient();
+        Task<AccountPreKeys> Fetch() => client.FetchPreKeysAsync(target.ToServiceId());
+        if (error is not null)
+            Assert.AreEqual(error, (await Assert.ThrowsExactlyAsync<InvalidDataException>(Fetch)).Message);
+        else
+        {
+            AccountPreKeys parsed = await Fetch();
+            CollectionAssert.AreEqual(new byte[] { 1, 2 }, parsed.Bundles.Select(entry => entry.DeviceId.Value).ToArray());
+            Assert.AreEqual(scenario == "missing optional EC key", parsed.Bundles[1].PreKey is null);
+            Assert.AreEqual(scenario == "fingerprint absent" ? null : payload.UnidentifiedAccessKeyFingerprint,
+                parsed.UnidentifiedAccessKeyFingerprint);
+            Assert.IsTrue(parsed.UnrestrictedUnidentifiedAccess);
+            Assert.AreEqual(42U, parsed.Bundles[0].RegistrationId);
+        }
+    }
+
+    /// <summary>Distinguishes authorization failure, missing devices and malformed anonymous prekey responses.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task AnonymousPreKeyFailure(int result)
+    {
+        ServiceId target = new Aci(Guid.Parse("aabbccdd-eeff-1234-5678-abcdef123456")).ToServiceId();
+        var request = new Keys.GetPreKeysAnonymousRequest
+        {
+            Request = new Keys.GetPreKeysRequest { TargetIdentifier = ChatConnection.ToGrpcServiceId(target), DeviceId = 2 },
+            UnrestrictedAccess = new Empty(),
+        };
+        var response = new Keys.GetPreKeysAnonymousResponse();
+        if (result == 1)
+            response.TargetNotFound = new Errors.NotFound();
+        if (result == 2)
+            response.FailedUnidentifiedAuthorization = new Errors.FailedUnidentifiedAuthorization();
+        using var fake = new Reply("/org.signal.chat.keys.KeysAnonymous/GetPreKeys", request, response);
+        using var client = fake.CreateClient();
+        Task<AccountPreKeys> Fetch() => client.FetchAnonymousPreKeysAsync(target, SealedSendAuthorization.Unrestricted, new DeviceId(2));
+        if (result == 0)
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(Fetch);
+        else
+            Assert.AreEqual(result == 1 ? PreKeyFetchError.NotFound : PreKeyFetchError.Unauthorized,
+                (await Assert.ThrowsExactlyAsync<SignalServiceException<PreKeyFetchError>>(Fetch)).Error);
+    }
+
+    /// <summary>Checks provisioning public key presence, length and binding to the secondary device's QR code.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
+    public async Task ProvisioningPublicKey(int result)
+    {
+        using var cipher = ProvisioningCipherV2.Generate(ProvisioningType.Link);
+        var address = ByteString.CopyFrom(new byte[16]);
+        var request = new ProvisioningRpc.GetProvisioningPublicKeyRequest { Address = address };
+        var response = new ProvisioningRpc.GetProvisioningPublicKeyResponse();
+        if (result is 1 or 4)
+            response.PublicKey = ByteString.CopyFrom(cipher.GetPublicKey());
+        if (result == 2)
+            response.NotFound = new Errors.NotFound();
+        if (result == 3)
+            response.PublicKey = ByteString.Empty;
+        using var fake = new Reply("/org.signal.chat.provisioning.Provisioning/GetProvisioningPublicKey", request, response);
+        using var client = fake.CreateClient();
+        byte[] expectedHash = cipher.GetPublicKeyHash();
+        if (result == 4)
+            expectedHash[0] ^= 1;
+        Task<ByteString> Fetch() => client.GetProvisioningPublicKeyAsync(address.Memory, expectedHash);
+        if (result == 1)
+            Assert.AreEqual(response.PublicKey, await Fetch());
+        else if (result is 0 or 3)
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(Fetch);
+        else
+            Assert.AreEqual(result == 2 ? ProvisioningPeerError.AddressNotFound : ProvisioningPeerError.PublicKeyMismatch,
+                (await Assert.ThrowsExactlyAsync<SignalServiceException<ProvisioningPeerError>>(Fetch)).Error);
+    }
+
+    /// <summary>Distinguishes successful provisioning sends, missing sessions and malformed responses.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task SendProvisioningMessage(int result)
+    {
+        var address = ByteString.CopyFrom(new byte[16]);
+        var payload = ByteString.CopyFromUtf8("encrypted envelope");
+        var request = new ProvisioningRpc.SendProvisioningMessageRequest { Address = address, Message = payload };
+        var response = new ProvisioningRpc.SendProvisioningMessageResponse();
+        if (result == 1)
+            response.Success = new Empty();
+        if (result == 2)
+            response.NotFound = new Errors.NotFound();
+        using var fake = new Reply("/org.signal.chat.provisioning.Provisioning/SendProvisioningMessage", request, response);
+        using var client = fake.CreateClient();
+        Task Send() => client.SendProvisioningMessageAsync(address.Memory, payload.Memory);
+        if (result == 1)
+            await Send();
+        else if (result == 0)
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(Send);
+        else
+            Assert.AreEqual(ProvisioningPeerError.AddressNotFound,
+                (await Assert.ThrowsExactlyAsync<SignalServiceException<ProvisioningPeerError>>(Send)).Error);
+    }
+
+    /// <summary>Keeps device credentials off anonymous service requests on a client configured with credentials.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AuthenticationFollowsServiceDescriptor(bool anonymous)
+    {
+        using var fake = anonymous
+            ? new Reply("/org.signal.chat.credentials.CredentialsAnonymous/CheckSvrCredentials",
+                new Credentials.CheckSvrCredentialsRequest(), new Credentials.CheckSvrCredentialsResponse(), expectAuthorization: false)
+            : new Reply("/org.signal.chat.device.Devices/GetDevices", new Device.GetDevicesRequest(),
+                new Device.GetDevicesResponse(), expectAuthorization: true);
+        using var client = fake.CreateClient(authenticated: true);
+        if (anonymous)
+            await client.CheckSvrCredentialsAsync(new Credentials.CheckSvrCredentialsRequest());
+        else
+            await client.GetDevicesAsync(new Device.GetDevicesRequest());
+    }
+
+    private sealed class Reply(string path, IMessage expectedRequest, IMessage response, Action<IMessage>? validateRequest = null,
+        bool? expectAuthorization = null)
+        : HttpMessageHandler
     {
         internal int Calls { get; private set; }
 
-        internal SignalGrpcClient CreateClient(TimeProvider? clock = null) => new(new Uri("https://localhost"),
-            new HttpMessageInvoker(this, disposeHandler: false), new Dictionary<string, string>(),
-            new SignalNetworkOptions { TimeProvider = clock ?? TimeProvider.System }, ownsTransport: true);
+        internal SignalGrpcClient CreateClient(TimeProvider? clock = null, bool authenticated = false)
+        {
+            var headers = new Dictionary<string, string>();
+            if (authenticated)
+                headers.Add("authorization", "Basic dGVzdDp0ZXN0");
+            return new SignalGrpcClient(new Uri("https://localhost"), new HttpMessageInvoker(this, disposeHandler: false), headers,
+                new SignalNetworkOptions { TimeProvider = clock ?? TimeProvider.System }, ownsTransport: true);
+        }
 
         /// <inheritdoc/>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -283,11 +748,16 @@ public sealed class SignalGrpcServiceTests
             Assert.AreEqual(path, request.RequestUri!.AbsolutePath);
             Assert.AreEqual(HttpMethod.Post, request.Method);
             Assert.AreEqual(HttpVersion.Version20, request.Version);
+            if (expectAuthorization is { } sendAuthorization)
+                Assert.AreEqual(sendAuthorization, request.Headers.Authorization is not null);
             Assert.IsNotNull(request.Content);
             byte[] body = await request.Content.ReadAsByteArrayAsync(cancellationToken);
             Assert.AreEqual(0, body[0]);
             Assert.AreEqual(body.Length - 5, BinaryPrimitives.ReadInt32BigEndian(body.AsSpan(1, 4)));
-            CollectionAssert.AreEqual(expectedRequest.ToByteArray(), body[5..]);
+            if (validateRequest is null)
+                CollectionAssert.AreEqual(expectedRequest.ToByteArray(), body[5..]);
+            else
+                validateRequest(expectedRequest.Descriptor.Parser.ParseFrom(body[5..]));
 
             byte[] output = new byte[5 + response.CalculateSize()];
             BinaryPrimitives.WriteInt32BigEndian(output.AsSpan(1), output.Length - 5);

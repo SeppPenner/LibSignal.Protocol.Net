@@ -32,16 +32,13 @@ public sealed record ChatUploadForm(uint Cdn, string Key, IReadOnlyDictionary<st
 
 public sealed partial class ChatConnection
 {
-    private const string AccountsAnonymousRpc = "/org.signal.chat.account.AccountsAnonymous/";
-
     /// <summary>Checks whether the given service identifier belongs to a registered account.</summary>
     public async Task<bool> AccountExistsAsync(ServiceId id, CancellationToken cancellationToken = default)
     {
         if (GrpcFor("grpc.AccountsAnonymousCheckAccountExistence.2") is { } grpc)
         {
-            var result = await grpc.CallCoreAsync(AccountsAnonymousRpc + "CheckAccountExistence",
-                new Acct.CheckAccountExistenceRequest { ServiceIdentifier = ToGrpcServiceId(id) },
-                Acct.CheckAccountExistenceResponse.Parser, false, cancellationToken).ConfigureAwait(false);
+            var result = await grpc.CheckAccountExistenceAsync(
+                new Acct.CheckAccountExistenceRequest { ServiceIdentifier = ToGrpcServiceId(id) }, cancellationToken).ConfigureAwait(false);
             return result.AccountExists;
         }
 
@@ -63,9 +60,8 @@ public sealed partial class ChatConnection
 
         if (GrpcFor("grpc.AccountsAnonymousLookupUsernameHash") is { } grpc)
         {
-            var result = await grpc.CallCoreAsync(AccountsAnonymousRpc + "LookupUsernameHash",
-                new Acct.LookupUsernameHashRequest { UsernameHash = ByteString.CopyFrom(hash.Span) },
-                Acct.LookupUsernameHashResponse.Parser, false, cancellationToken).ConfigureAwait(false);
+            var result = await grpc.LookupUsernameHashAsync(
+                new Acct.LookupUsernameHashRequest { UsernameHash = ByteString.CopyFrom(hash.Span) }, cancellationToken).ConfigureAwait(false);
             return result.NotFound is not null ? null : ParseGrpcServiceId(result.ServiceIdentifier).AsAci()
                 ?? throw new InvalidDataException("A username must resolve to an ACI.");
         }
@@ -88,9 +84,9 @@ public sealed partial class ChatConnection
         byte[] ciphertext;
         if (GrpcFor("grpc.AccountsAnonymousLookupUsernameLink.2") is { } grpc)
         {
-            var result = await grpc.CallCoreAsync(AccountsAnonymousRpc + "LookupUsernameLink",
+            var result = await grpc.LookupUsernameLinkAsync(
                 new Acct.LookupUsernameLinkRequest { UsernameLinkHandle = ByteString.CopyFrom(handle.ToByteArray(true)) },
-                Acct.LookupUsernameLinkResponse.Parser, false, cancellationToken).ConfigureAwait(false);
+                cancellationToken).ConfigureAwait(false);
             if (result.NotFound is not null)
                 return null;
             ciphertext = result.UsernameCiphertext.ToByteArray();
@@ -144,8 +140,7 @@ public sealed partial class ChatConnection
                 request.Media = new Backup.GetUploadFormRequest.Types.MediaUploadType();
             else
                 request.Messages = new Backup.GetUploadFormRequest.Types.MessagesUploadType();
-            var response = await grpc.CallCoreAsync("/org.signal.chat.backup.BackupsAnonymous/GetUploadForm",
-                request, Backup.GetUploadFormResponse.Parser, false, cancellationToken).ConfigureAwait(false);
+            var response = await grpc.GetBackupUploadFormAsync(request, cancellationToken).ConfigureAwait(false);
             if (response.FailedAuthentication is not null)
                 throw GrpcResponseError(403);
             if (response.ExceedsMaxUploadLength is not null)

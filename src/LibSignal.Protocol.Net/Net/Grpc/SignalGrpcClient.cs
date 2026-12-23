@@ -17,19 +17,23 @@ using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
+using Google.Protobuf.WellKnownTypes;
+using Requirements = LibSignal.Net.Grpc.Require;
 
 namespace LibSignal.Net;
 
 /// <summary>A service error returned by a gRPC call.</summary>
 public sealed class SignalGrpcException : IOException
 {
-    internal SignalGrpcException(int statusCode, ChatFailureKind kind, uint? retryAfter = null, string? reason = null)
+    internal SignalGrpcException(int statusCode, ChatFailureKind kind, uint? retryAfter = null, string? reason = null,
+        IReadOnlyList<Any>? details = null)
         : base($"The Signal gRPC call returned status {statusCode}.")
     {
         StatusCode = statusCode;
         Kind = kind;
         RetryAfterSeconds = retryAfter;
         ServerReason = reason;
+        Details = details ?? Array.Empty<Any>();
     }
 
     /// <summary>The reported gRPC status code or the status derived from an intermediary HTTP response.</summary>
@@ -43,6 +47,8 @@ public sealed class SignalGrpcException : IOException
 
     /// <summary>The reason in a Signal ErrorInfo detail, when present.</summary>
     public string? ServerReason { get; }
+
+    internal IReadOnlyList<Any> Details { get; }
 }
 
 /// <summary>Executes Signal gRPC calls over a pinned HTTP/2 connection.</summary>
@@ -71,7 +77,7 @@ public sealed partial class SignalGrpcClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(message);
         string path = GetPath(method, message.Descriptor, parser, clientStreaming: false, serverStreaming: false);
-        return CallCoreAsync(path, message, parser, acceptGzip, cancellationToken);
+        return CallCoreAsync(path, message, parser, acceptGzip, cancellationToken, IsAnonymous(method));
     }
 
     /// <summary>Invokes a server-streaming gRPC method such as provisioning or backup media copy.</summary>
@@ -80,7 +86,7 @@ public sealed partial class SignalGrpcClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(message);
         string path = GetPath(method, message.Descriptor, parser, clientStreaming: false, serverStreaming: true);
-        return ReadMessagesAsync(path, _ => new ByteArrayContent(Encode(message)), parser, acceptGzip,
+        return ReadMessagesAsync(path, _ => new ByteArrayContent(Encode(message)), parser, acceptGzip, IsAnonymous(method),
             options.StreamingRequestTimeout, cancellationToken);
     }
 
@@ -95,7 +101,7 @@ public sealed partial class SignalGrpcClient : IDisposable
         string path = GetPath(method, requestParser.ParseFrom(Array.Empty<byte>()).Descriptor, responseParser,
             clientStreaming: true, serverStreaming: true);
         return ReadMessagesAsync(path, token => new StreamingContent<TRequest>(requests, token, options.MaxWebSocketMessageBytes),
-            responseParser, acceptGzip, options.StreamingRequestTimeout, cancellationToken);
+            responseParser, acceptGzip, IsAnonymous(method), options.StreamingRequestTimeout, cancellationToken);
     }
 
     private static string GetPath<T>(MethodDescriptor method, MessageDescriptor inputType, MessageParser<T> parser,
@@ -112,10 +118,13 @@ public sealed partial class SignalGrpcClient : IDisposable
         return $"/{method.Service.FullName}/{method.Name}";
     }
 
+    private static bool IsAnonymous(MethodDescriptor method) =>
+        method.Service.GetOptions()?.GetExtension(Requirements.RequireExtensions.Auth) == Requirements.Auth.OnlyAnonymous;
+
     internal async Task<T> CallCoreAsync<T>(string path, IMessage message, MessageParser<T> parser, bool acceptGzip,
-        CancellationToken cancellationToken) where T : IMessage<T>
+        CancellationToken cancellationToken, bool anonymous = false) where T : IMessage<T>
     {
-        await using var messages = ReadMessagesAsync(path, _ => new ByteArrayContent(Encode(message)), parser, acceptGzip, options.RequestTimeout,
+        await using var messages = ReadMessagesAsync(path, _ => new ByteArrayContent(Encode(message)), parser, acceptGzip, anonymous, options.RequestTimeout,
             cancellationToken).GetAsyncEnumerator();
         if (!await messages.MoveNextAsync().ConfigureAwait(false))
             throw new InvalidDataException("Missing gRPC response message.");
@@ -126,13 +135,13 @@ public sealed partial class SignalGrpcClient : IDisposable
     }
 
     private async IAsyncEnumerable<T> ReadMessagesAsync<T>(string path, Func<CancellationToken, HttpContent> makeContent,
-        MessageParser<T> parser, bool acceptGzip, TimeSpan requestTimeout,
+        MessageParser<T> parser, bool acceptGzip, bool anonymous, TimeSpan requestTimeout,
         [EnumeratorCancellation] CancellationToken cancellationToken) where T : IMessage<T>
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         using var deadline = new CancellationTokenSource(requestTimeout, options.TimeProvider);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-        using HttpRequestMessage request = CreateRequest(path, makeContent(timeout.Token), acceptGzip);
+        using HttpRequestMessage request = CreateRequest(path, makeContent(timeout.Token), acceptGzip, anonymous);
         try
         {
             using HttpResponseMessage response = await WithTimeoutAsync(
@@ -163,7 +172,7 @@ public sealed partial class SignalGrpcClient : IDisposable
         }
     }
 
-    private HttpRequestMessage CreateRequest(string path, HttpContent content, bool acceptGzip)
+    private HttpRequestMessage CreateRequest(string path, HttpContent content, bool acceptGzip, bool anonymous)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, new Uri(address, path))
         {
@@ -176,7 +185,8 @@ public sealed partial class SignalGrpcClient : IDisposable
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
             request.Headers.TE.ParseAdd("trailers");
             foreach ((string name, string value) in headers)
-                if (!name.Equals("x-signal-receive-stories", StringComparison.OrdinalIgnoreCase))
+                if (!name.Equals("x-signal-receive-stories", StringComparison.OrdinalIgnoreCase) &&
+                    (!anonymous || !name.Equals("authorization", StringComparison.OrdinalIgnoreCase)))
                     request.Headers.Add(name, value);
             if (acceptGzip)
                 request.Headers.Add("grpc-accept-encoding", "gzip");
