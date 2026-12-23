@@ -138,10 +138,16 @@ public sealed class UsernameLink
             uint tag;
             while ((tag = input.ReadTag()) != 0)
             {
-                if (tag == 10)
-                    username = Utf8.GetString(input.ReadBytes().Span);
-                else
-                    input.SkipLastField();
+                switch (tag)
+                {
+                    case 10: username = Utf8.GetString(input.ReadBytes().Span); break;
+                    case 18: _ = input.ReadBytes(); break;
+                    default:
+                        if (WireFormat.GetTagFieldNumber(tag) is 1 or 2)
+                            throw new CryptographicException("Invalid username link field encoding.");
+                        input.SkipLastField();
+                        break;
+                }
             }
             return username;
         }

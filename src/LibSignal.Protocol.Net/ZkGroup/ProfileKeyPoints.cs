@@ -53,7 +53,11 @@ internal static class ProfileKeyPoints
         var expected = key.First.Invert() * ciphertext.First;
         Span<RistrettoPoint.Preimage> candidates = stackalloc RistrettoPoint.Preimage[8];
         second.FindPositivePreimages(candidates);
+        return Recover(aci, expected, candidates);
+    }
 
+    internal static ProfileKey Recover(Aci aci, RistrettoPoint expected, ReadOnlySpan<RistrettoPoint.Preimage> candidates)
+    {
         Span<byte> baseBytes = stackalloc byte[32];
         Span<byte> trial = stackalloc byte[32];
         Span<byte> result = stackalloc byte[32];
