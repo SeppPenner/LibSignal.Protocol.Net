@@ -198,6 +198,33 @@ function usmcFields(content) {
 }
 
 const operations = {
+  zkProfileRequest({ publicParams, aci, key, randomness }) {
+    const client = new zkgroup.ClientZkProfileOperations(new zkgroup.ServerPublicParams(decode(publicParams)));
+    const context = client.createProfileKeyCredentialRequestContextWithRandom(decode(randomness),
+      signal.Aci.parseFromServiceIdString(aci), new zkgroup.ProfileKey(decode(key)));
+    return { context: encode(context.serialize()), request: encode(context.getRequest().serialize()) };
+  },
+  zkProfileIssue({ secret, request, aci, commitment, expiration, randomness }) {
+    const server = new zkgroup.ServerZkProfileOperations(new zkgroup.ServerSecretParams(decode(secret)));
+    const response = server.issueExpiringProfileKeyCredentialWithRandom(decode(randomness),
+      new zkgroup.ProfileKeyCredentialRequest(decode(request)), signal.Aci.parseFromServiceIdString(aci),
+      new zkgroup.ProfileKeyCommitment(decode(commitment)), expiration);
+    return { response: encode(response.serialize()) };
+  },
+  zkProfilePresent({ publicParams, group, context, response, now, randomness }) {
+    const client = new zkgroup.ClientZkProfileOperations(new zkgroup.ServerPublicParams(decode(publicParams)));
+    const credential = client.receiveExpiringProfileKeyCredential(new zkgroup.ProfileKeyCredentialRequestContext(decode(context)),
+      new zkgroup.ExpiringProfileKeyCredentialResponse(decode(response)), new Date(now * 1000));
+    const presentation = client.createExpiringProfileKeyCredentialPresentationWithRandom(decode(randomness),
+      new zkgroup.GroupSecretParams(decode(group)), credential);
+    return { credential: encode(credential.serialize()), presentation: encode(presentation.serialize()) };
+  },
+  zkProfileVerify({ secret, group, presentation, now }) {
+    const server = new zkgroup.ServerZkProfileOperations(new zkgroup.ServerSecretParams(decode(secret)));
+    server.verifyProfileKeyCredentialPresentation(new zkgroup.GroupPublicParams(decode(group)),
+      new zkgroup.ProfileKeyCredentialPresentation(decode(presentation)), new Date(now * 1000));
+    return { valid: true };
+  },
   zkReceiptRequest({ publicParams, serial, randomness }) {
     const client = new zkgroup.ClientZkReceiptOperations(new zkgroup.ServerPublicParams(decode(publicParams)));
     const context = client.createReceiptCredentialRequestContextWithRandom(decode(randomness), new zkgroup.ReceiptSerial(decode(serial)));
