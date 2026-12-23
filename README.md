@@ -24,6 +24,19 @@ Check out the how to use file [here](HowToUse.md).
 dotnet add package LibSignal.Protocol.Net
 ```
 
+## Interop tests
+
+With Node.js 24.18.1 or later on PATH, run the following from the repository root.
+
+```powershell
+npm ci --prefix interop
+dotnet test src/LibSignal.Protocol.Net.sln
+```
+
+The interop suite uses official `@signalapp/libsignal-client` 0.110.0 locally, without a Signal
+account or connections to Signal services. The tests verify each stage of the port.
+See [Porting.md](Porting.md) for stage status.
+
 ## License
 This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See
 [License.txt](License.txt) for the full text.

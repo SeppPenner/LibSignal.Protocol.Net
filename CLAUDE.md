@@ -22,6 +22,8 @@ One solution `src/LibSignal.Protocol.Net.sln`:
 - `src/LibSignal.Protocol.Net.Tests/`, an MSTest project targeting `net11.0`, with 41 tests
   (Curve, Session, SimultaneousInitiate, Groups, Fingerprint, Ratchet, Kdf). These are the Signal
   test vectors, the compatibility proof against the Java and dotnet originals.
+- `src/LibSignal.Protocol.Net.InteropTests/`, an MSTest project targeting `net11.0` that tests
+  compatibility with official libsignal.
 
 Dependencies: `curve25519-dotnet` (the X25519 / XEdDSA / VRF primitives, not bundled in the
 repository), `Google.Protobuf` (pinned at `3.37.1` to match the committed generated classes) and
@@ -35,13 +37,12 @@ dotnet build src/LibSignal.Protocol.Net.sln -c Release
 dotnet test src/LibSignal.Protocol.Net.sln
 ```
 
-- The library multi targets `net10.0` and `net11.0`, the test project targets `net11.0` (the newest
-  framework the library targets). Keep the test project on that.
+- The library multi targets `net10.0` and `net11.0`. Keep both test projects on the newest framework
+  the library targets, currently `net11.0`.
 - Versions come from `GitVersion.MsBuild` out of the git tags. Never edit a version by hand.
-- `dotnet test` runs 41 tests, they need no network. Never claim a test run that did not happen, the
-  test vectors are the only correctness check for the crypto. `Curve25519Test.TestDecodeSize` has no
-  `[TestMethod]` attribute and is not one of the 41.
-- `TreatWarningsAsErrors` is enabled in both project files, so every warning breaks the build, NuGet
+- The unit test project runs 41 local tests. `Curve25519Test.TestDecodeSize` has no `[TestMethod]`
+  attribute and is not one of the 41. Never claim a test run that did not happen.
+- `TreatWarningsAsErrors` is enabled in every project file, so every warning breaks the build, NuGet
   warnings (`NU****`) from restore included. A clean build reports zero warnings for both target
   frameworks in Debug and Release, keep it that way. There is no `NoWarn` list: fix a warning instead
   of silencing it. `NuGetAuditMode=all` is on, so a vulnerable transitive package fails the build too.
@@ -53,6 +54,28 @@ dotnet test src/LibSignal.Protocol.Net.sln
   `new HKDFv2()` in `HKDF.createFor`: message version 2 sessions still need the obsolete derivation.
 - If a plain restore fails with `NU1301` because of private feeds registered on the machine, restore
   with an explicit source: `dotnet restore src/LibSignal.Protocol.Net.sln --source https://api.nuget.org/v3/index.json`.
+
+## Interop tests
+
+Put Node.js 24.18.1 or later on PATH and run these commands from the repository root.
+
+```powershell
+npm ci --prefix interop
+dotnet test src/LibSignal.Protocol.Net.sln
+```
+
+Run just the interop suite with
+`dotnet test src/LibSignal.Protocol.Net.InteropTests/LibSignal.Protocol.Net.InteropTests.csproj`.
+The suite fails at startup if Node.js or the npm dependencies are missing.
+
+The test assembly starts one `interop/oracle.mjs` process. The oracle uses the official
+`@signalapp/libsignal-client` 0.110.0 package and its native binary. It keeps each test party's
+stores in memory and exchanges JSON lines over stdin and stdout, with binary fields encoded as
+base64. Run the tests locally without a Signal account or connections to Signal services.
+
+Use the interop suite as the acceptance test for every stage in [Porting.md](Porting.md).
+Stage 2 enables the public key, signed prekey signature, and safety number checks. Enable the
+ignored session, ratchet, and sender key tests as their corresponding stages are implemented.
 
 ## Code conventions
 
