@@ -63,6 +63,8 @@ SanitizedMp4 result = Mp4Sanitizer.Sanitize(video);
 
 When `result.Metadata` contains replacement bytes, write them first and append exactly `result.Data.Length` bytes from `result.Data.Offset` in the original file. When the metadata is null, use the full original file.
 
+For WebP, call `WebpSanitizer.Sanitize(stream)` and reuse the original bytes after validation succeeds. Rewind a seekable input before encrypting it.
+
 ## Validate and inspect a message backup
 
 ```csharp

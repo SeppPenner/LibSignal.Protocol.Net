@@ -10,7 +10,7 @@ The same package includes the Signal-Android v8.40.2 service schemas under `LibS
 
 `LibSignal.Service.Crypto` encrypts legacy profile fields and avatars, provides Signal message and attachment padding, and opens standard attachments, stickers, and archived media.
 
-`LibSignal.Media` validates MP4 layout and can move presentation metadata ahead of media data for streaming.
+`LibSignal.Media` validates MP4 layout and can move presentation metadata ahead of media data for streaming. It also checks WebP chunk layout and lossless prefix codes.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)
