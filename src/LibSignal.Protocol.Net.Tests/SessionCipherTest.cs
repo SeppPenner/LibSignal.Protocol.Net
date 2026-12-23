@@ -30,9 +30,17 @@ using signal_protocol_tests;
 
 namespace libsignal_test
 {
+    /// <summary>
+    /// Tests for <see cref="SessionCipher"/> on sessions that are initialized directly with
+    /// <see cref="RatchetingSession"/>.
+    /// </summary>
     [TestClass]
     public class SessionCipherTest
     {
+        /// <summary>
+        /// Initializes a version 3 session for Alice and Bob and exchanges messages in both directions, partly
+        /// delivered out of order.
+        /// </summary>
         [TestMethod, TestCategory("libsignal")]
         public void testBasicSessionV3()
         {
@@ -43,6 +51,11 @@ namespace libsignal_test
             runInteraction(aliceSessionRecord, bobSessionRecord);
         }
 
+        /// <summary>
+        /// Alice encrypts 2010 messages, Bob decrypts message 1000 and the last one.
+        /// The first message is then rejected with <see cref="DuplicateMessageException"/>, because a receiver chain
+        /// keeps at most 2000 skipped message keys and drops the oldest ones.
+        /// </summary>
         [TestMethod, TestCategory("libsignal")]
         public void testMessageKeyLimits()
         {

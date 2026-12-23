@@ -26,12 +26,19 @@ using System.Text;
 
 namespace libsignal_test.groups
 {
+    /// <summary>
+    /// Tests for the sender key group messaging in <see cref="GroupCipher"/> and <see cref="GroupSessionBuilder"/>.
+    /// </summary>
     [TestClass]
     public class GroupCipherTest
     {
         private static readonly SignalProtocolAddress SENDER_ADDRESS = new SignalProtocolAddress("+14150001111", 1);
         private static readonly SenderKeyName GROUP_SENDER = new SenderKeyName("nihilist history reading group", SENDER_ADDRESS);
 
+        /// <summary>
+        /// Bob never processes Alice's sender key distribution message, so decrypting her group message fails with
+        /// <see cref="NoSessionException"/>.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testNoSession()
         {
@@ -61,6 +68,9 @@ namespace libsignal_test.groups
             }
         }
 
+        /// <summary>
+        /// Bob processes Alice's sender key distribution message and decrypts her group message.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testBasicEncryptDecrypt()
         {
@@ -83,6 +93,9 @@ namespace libsignal_test.groups
             Assert.AreEqual("smert ze smert", Encoding.UTF8.GetString(plaintextFromAlice));
         }
 
+        /// <summary>
+        /// Encrypts and decrypts a group message of 1 MiB random bytes.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testLargeMessages()
         {
@@ -108,6 +121,10 @@ namespace libsignal_test.groups
             CollectionAssert.AreEqual(plaintext, plaintextFromAlice);
         }
 
+        /// <summary>
+        /// Bob decrypts three group messages from Alice. Decrypting the first message a second time fails with
+        /// <see cref="DuplicateMessageException"/>, because its message key has already been used.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testBasicRatchet()
         {
@@ -153,6 +170,10 @@ namespace libsignal_test.groups
             Assert.AreEqual("smert ze smert3", Encoding.UTF8.GetString(plaintextFromAlice3));
         }
 
+        /// <summary>
+        /// Alice sends 100 group messages before Bob joins. Bob then processes a fresh distribution message and
+        /// decrypts Alice's next message.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testLateJoin()
         {
@@ -189,6 +210,9 @@ namespace libsignal_test.groups
             Assert.AreEqual("welcome to the group", Encoding.UTF8.GetString(plaintext));
         }
 
+        /// <summary>
+        /// Alice sends 100 group messages and Bob decrypts them in random order.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testOutOfOrder()
         {
@@ -226,6 +250,9 @@ namespace libsignal_test.groups
             }
         }
 
+        /// <summary>
+        /// Encrypting a group message without a sender key fails with <see cref="NoSessionException"/>.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testEncryptNoSession()
         {
@@ -242,6 +269,10 @@ namespace libsignal_test.groups
             }
         }
 
+        /// <summary>
+        /// A group message more than 2000 iterations ahead of the receiver's sender chain is rejected with
+        /// <see cref="InvalidMessageException"/>.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testTooFarInFuture()
         {
@@ -277,6 +308,11 @@ namespace libsignal_test.groups
             }
         }
 
+        /// <summary>
+        /// Alice sends 2010 group messages, Bob decrypts message 1000 and the last one.
+        /// The first message is then rejected with <see cref="DuplicateMessageException"/>, because a sender key state
+        /// keeps at most 2000 skipped message keys and drops the oldest ones.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.groups")]
         public void testMessageKeyLimit()
         {

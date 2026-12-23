@@ -21,9 +21,16 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace libsignal_test
 {
+    /// <summary>
+    /// Tests for the <see cref="ChainKey"/> derivation of the Double Ratchet against known test vectors.
+    /// </summary>
     [TestClass]
     public class ChainKeyTest
     {
+        /// <summary>
+        /// Derives the message keys and the next chain key from a known chain key with HKDF version 2 and compares
+        /// them, and the indexes, with the test vectors.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ratchet")]
         public void testChainKeyDerivationV2()
         {
@@ -83,6 +90,10 @@ namespace libsignal_test
             Assert.AreEqual<uint>(1, chainKey.getNextChainKey().getMessageKeys().getCounter());
         }
 
+        /// <summary>
+        /// Derives the message keys and the next chain key from a known chain key with HKDF version 3 and compares
+        /// them, and the indexes, with the test vectors.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ratchet")]
         public void testChainKeyDerivationV3()
         {

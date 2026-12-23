@@ -5,9 +5,17 @@ using System;
 
 namespace libsignal_test
 {
+    /// <summary>
+    /// Tests for the Curve25519 operations in <see cref="Curve"/>: key agreement, XEdDSA signatures and public key
+    /// decoding.
+    /// </summary>
     [TestClass]
     public class Curve25519Test
     {
+        /// <summary>
+        /// Checks the X25519 key agreement of known key pairs against the expected shared secret, computed from both
+        /// sides.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ecc")]
         public void testAgreement()
         {
@@ -80,6 +88,10 @@ namespace libsignal_test
             CollectionAssert.AreEqual(sharedTwo, shared);
         }
 
+        /// <summary>
+        /// Generates 50 pairs of random key pairs and checks that both sides of each pair compute the same shared
+        /// secret.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ecc")]
         public void testRandomAgreements()
         {
@@ -95,6 +107,10 @@ namespace libsignal_test
             }
         }
 
+        /// <summary>
+        /// Verifies a known signature of Alice's identity key over her serialized ephemeral public key, and checks that
+        /// the verification fails as soon as the lowest bit of any signature byte is flipped.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ecc")]
         public void testSignature()
         {
@@ -171,6 +187,11 @@ namespace libsignal_test
             }
         }
 
+        /// <summary>
+        /// Checks that decoding a public key fails for a truncated buffer, an empty buffer and an unknown key type
+        /// byte, and that trailing bytes and a start offset are handled.
+        /// The method carries no <c>TestMethod</c> attribute, so the test runner does not execute it.
+        /// </summary>
         public void TestDecodeSize()
         {
             ECKeyPair keyPair = Curve.generateKeyPair();
@@ -224,6 +245,12 @@ namespace libsignal_test
             CollectionAssert.AreEqual(offset.serialize(), serializedPublic);
         }
 
+        /// <summary>
+        /// Signs a 4096 byte message with a random key.
+        /// The upstream Java test expects the signing to fail for such a long message. Here the test also passes when
+        /// the signature is calculated, because the <see cref="InvalidKeyException"/> it throws in that case is caught
+        /// by its own catch block.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ecc")]
         public void testSignatureOverflow()
         {

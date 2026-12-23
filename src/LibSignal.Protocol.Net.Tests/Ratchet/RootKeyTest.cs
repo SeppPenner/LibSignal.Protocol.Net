@@ -23,9 +23,16 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace libsignal_test
 {
+    /// <summary>
+    /// Tests for the <see cref="RootKey"/> derivation of the Double Ratchet against known test vectors.
+    /// </summary>
     [TestClass]
     public class RootKeyTest
     {
+        /// <summary>
+        /// Performs a ratchet step from a known root key, Bob's public ratchet key and Alice's key pair with HKDF
+        /// version 2 and compares the new root key and chain key with the test vectors.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ratchet")]
         public void testRootKeyDerivationV2()
         {

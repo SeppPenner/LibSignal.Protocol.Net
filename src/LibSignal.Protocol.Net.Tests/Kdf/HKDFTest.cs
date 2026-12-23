@@ -20,9 +20,16 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace libsignal_test
 {
+    /// <summary>
+    /// Tests for <see cref="HKDF"/> against known test vectors.
+    /// </summary>
     [TestClass]
     public class HKDFTest
     {
+        /// <summary>
+        /// Checks HKDF version 3, whose block counter starts at 1 as in RFC 5869, against RFC 5869 test case 1 with 42
+        /// bytes of output.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.kdf")]
         public void testVectorV3()
         {
@@ -65,6 +72,9 @@ namespace libsignal_test
             CollectionAssert.AreEqual(okm, actualOutput);
         }
 
+        /// <summary>
+        /// Checks HKDF version 3 against RFC 5869 test case 2, the one with long inputs and 82 bytes of output.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.kdf")]
         public void testVectorLongV3()
         {
@@ -153,6 +163,10 @@ namespace libsignal_test
             CollectionAssert.AreEqual(okm, actualOutput);
         }
 
+        /// <summary>
+        /// Checks the legacy HKDF version 2, whose block counter starts at 0, against the known version 2 test vector
+        /// with 64 bytes of output.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.kdf")]
         public void testVectorV2()
         {

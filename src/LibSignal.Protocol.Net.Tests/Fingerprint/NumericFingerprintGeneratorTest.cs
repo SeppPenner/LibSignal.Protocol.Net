@@ -22,6 +22,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace org.whispersystems.libsignal.fingerprint
 {
+    /// <summary>
+    /// Tests for <see cref="NumericFingerprintGenerator"/>, which computes the safety numbers of two parties.
+    /// </summary>
     [TestClass]
     public class NumericFingerprintGeneratorTest
     {
@@ -38,6 +41,9 @@ namespace org.whispersystems.libsignal.fingerprint
         private static readonly byte[] ALICE_SCANNABLE_FINGERPRINT_V2 = new byte[] { 0x08, 0x02, 0x12, 0x22, 0x0a, 0x20, 0x1e, 0x30, 0x1a, 0x03, 0x53, 0xdc, 0xe3, 0xdb, 0xe7, 0x68, 0x4c, 0xb8, 0x33, 0x6e, 0x85, 0x13, 0x6c, 0xdc, 0x0e, 0xe9, 0x62, 0x19, 0x49, 0x4a, 0xda, 0x30, 0x5d, 0x62, 0xa7, 0xbd, 0x61, 0xdf, 0x1a, 0x22, 0x0a, 0x20, 0xd6, 0x2c, 0xbf, 0x73, 0xa1, 0x15, 0x92, 0x01, 0x5b, 0x6b, 0x9f, 0x16, 0x82, 0xac, 0x30, 0x6f, 0xea, 0x3a, 0xaf, 0x38, 0x85, 0xb8, 0x4d, 0x12, 0xbc, 0xa6, 0x31, 0xe9, 0xd4, 0xfb, 0x3a, 0x4d };
         private static readonly byte[] BOB_SCANNABLE_FINGERPRINT_V2 = new byte[] { 0x08, 0x02, 0x12, 0x22, 0x0a, 0x20, 0xd6, 0x2c, 0xbf, 0x73, 0xa1, 0x15, 0x92, 0x01, 0x5b, 0x6b, 0x9f, 0x16, 0x82, 0xac, 0x30, 0x6f, 0xea, 0x3a, 0xaf, 0x38, 0x85, 0xb8, 0x4d, 0x12, 0xbc, 0xa6, 0x31, 0xe9, 0xd4, 0xfb, 0x3a, 0x4d, 0x1a, 0x22, 0x0a, 0x20, 0x1e, 0x30, 0x1a, 0x03, 0x53, 0xdc, 0xe3, 0xdb, 0xe7, 0x68, 0x4c, 0xb8, 0x33, 0x6e, 0x85, 0x13, 0x6c, 0xdc, 0x0e, 0xe9, 0x62, 0x19, 0x49, 0x4a, 0xda, 0x30, 0x5d, 0x62, 0xa7, 0xbd, 0x61, 0xdf };
 
+        /// <summary>
+        /// Checks the version 1 displayable and scannable fingerprints of Alice and Bob against the known test vectors.
+        /// </summary>
         [TestMethod]
         public void testVectorsVersion1()
         {
@@ -63,6 +69,9 @@ namespace org.whispersystems.libsignal.fingerprint
             CollectionAssert.AreEqual(BOB_SCANNABLE_FINGERPRINT_V1, bobFingerprint.getScannableFingerprint().getSerialized());
         }
 
+        /// <summary>
+        /// Checks the version 2 displayable and scannable fingerprints of Alice and Bob against the known test vectors.
+        /// </summary>
         [TestMethod]
         public void testVectorsVersion2()
         {
@@ -88,6 +97,11 @@ namespace org.whispersystems.libsignal.fingerprint
             CollectionAssert.AreEqual(BOB_SCANNABLE_FINGERPRINT_V2, bobFingerprint.getScannableFingerprint().getSerialized());
         }
 
+        /// <summary>
+        /// Alice and Bob compute the fingerprint with each other's correct identity key and stable identifier.
+        /// Both displayable fingerprints are equal, each scannable fingerprint matches the other side's, and the
+        /// display text has 60 digits.
+        /// </summary>
         [TestMethod]
         public void testMatchingFingerprints()
         {
@@ -119,6 +133,10 @@ namespace org.whispersystems.libsignal.fingerprint
             Assert.AreEqual<int>(60, aliceFingerprint.getDisplayableFingerprint().getDisplayText().Length);
         }
 
+        /// <summary>
+        /// Alice computes the fingerprint with the identity key of a man in the middle instead of Bob's.
+        /// Neither the displayable nor the scannable fingerprints of the two sides match.
+        /// </summary>
         [TestMethod]
         public void testMismatchingFingerprints()
         {
@@ -146,6 +164,10 @@ namespace org.whispersystems.libsignal.fingerprint
             Assert.IsFalse(bobFingerprint.getScannableFingerprint().compareTo(aliceFingerprint.getScannableFingerprint().getSerialized()));
         }
 
+        /// <summary>
+        /// Alice computes the fingerprint with a wrong stable identifier for herself.
+        /// Neither the displayable nor the scannable fingerprints of the two sides match.
+        /// </summary>
         [TestMethod]
         public void testMismatchingIdentifiers()
         {
@@ -170,6 +192,10 @@ namespace org.whispersystems.libsignal.fingerprint
             Assert.IsFalse(bobFingerprint.getScannableFingerprint().compareTo(aliceFingerprint.getScannableFingerprint().getSerialized()));
         }
 
+        /// <summary>
+        /// Versions 1 and 2 produce the same displayable fingerprint but different scannable fingerprints, because the
+        /// scannable fingerprint carries the version.
+        /// </summary>
         [TestMethod]
         public void testDifferentVersionsMakeSameFingerPrintsButDifferentScannable()
         {

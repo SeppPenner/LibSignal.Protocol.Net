@@ -26,6 +26,10 @@ using System.Text;
 
 namespace libsignal_test
 {
+    /// <summary>
+    /// Tests for the case that Alice and Bob build a session with each other at the same time, so that each side holds
+    /// two sessions until the conversation settles on one of them.
+    /// </summary>
     [TestClass]
     public class SimultaneousInitiateTests
     {
@@ -38,6 +42,10 @@ namespace libsignal_test
         private static readonly uint aliceSignedPreKeyId = (uint)new Random().Next((int)Medium.MAX_VALUE);
         private static readonly uint bobSignedPreKeyId = (uint)new Random().Next((int)Medium.MAX_VALUE);
 
+        /// <summary>
+        /// Alice and Bob process each other's pre key bundle at the same time and both send a PreKey message.
+        /// After both have decrypted the other's message, the next response makes both sides use the same session.
+        /// </summary>
         [TestMethod, TestCategory("libsignal")]
         public void testBasicSimultaneousInitiate()
         {
@@ -93,6 +101,11 @@ namespace libsignal_test
             Assert.AreEqual("third message", Encoding.UTF8.GetString(finalPlaintext));
             Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
         }
+        /// <summary>
+        /// Both sides initiate at the same time, but Bob's PreKey message to Alice is lost.
+        /// Alice's next message is still a PreKey message, and after Bob has decrypted it both sides use the same
+        /// session.
+        /// </summary>
         [TestMethod]
         public void testLostSimultaneousInitiate()
         {
@@ -142,6 +155,11 @@ namespace libsignal_test
             Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
             Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
         }
+        /// <summary>
+        /// Both sides initiate at the same time and decrypt each other's PreKey message, then Alice's first response is
+        /// lost.
+        /// Bob's next message still brings both sides onto the same session.
+        /// </summary>
         [TestMethod]
         public void testSimultaneousInitiateLostMessage()
         {
@@ -194,6 +212,10 @@ namespace libsignal_test
             Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
             Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
         }
+        /// <summary>
+        /// Both sides initiate at the same time and then exchange 50 rounds of messages in both directions before the
+        /// next response makes them use the same session.
+        /// </summary>
         [TestMethod]
         public void testSimultaneousInitiateRepeatedMessages()
         {
@@ -268,6 +290,10 @@ namespace libsignal_test
             Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
             Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
         }
+        /// <summary>
+        /// Repeats the simultaneous initiation 15 times with fresh pre key bundles, then exchanges 50 rounds of
+        /// messages, and checks that both sides still settle on the same session.
+        /// </summary>
         [TestMethod]
         public void testRepeatedSimultaneousInitiateRepeatedMessages()
         {
@@ -346,6 +372,12 @@ namespace libsignal_test
             Assert.IsTrue(Encoding.UTF8.GetString(finalPlaintext).Equals("third message"));
             Assert.IsTrue(isSessionIdEqual(aliceStore, bobStore));
         }
+        /// <summary>
+        /// Alice first builds a session whose PreKey message to Bob is lost, then both sides initiate at the same time
+        /// 15 times and exchange 50 rounds of messages.
+        /// When the lost PreKey message finally arrives, Bob still decrypts it, and his next message brings both sides
+        /// back onto the same session.
+        /// </summary>
         [TestMethod]
         public void testRepeatedSimultaneousInitiateLostMessageRepeatedMessages()
         {

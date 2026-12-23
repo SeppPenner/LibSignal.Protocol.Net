@@ -25,9 +25,17 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace signal_protocol_tests.devices
 {
+    /// <summary>
+    /// Tests for the device consistency code that the devices of one account compute over their identity keys.
+    /// </summary>
     [TestClass]
     public class DeviceConsistencyTest
     {
+        /// <summary>
+        /// Three devices build the commitment over the same identity keys in different orders, sign it with VRF
+        /// signatures and verify each other's signatures.
+        /// All three must arrive at the same commitment and the same device consistency code.
+        /// </summary>
         [TestMethod]
         public void testDeviceConsistency()
         {

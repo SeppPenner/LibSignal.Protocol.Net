@@ -20,8 +20,19 @@ using System.Collections.Generic;
 
 namespace signal_protocol_tests
 {
+    /// <summary>
+    /// Helper methods shared by the tests.
+    /// </summary>
     public static class HelperMethods
     {
+        /// <summary>
+        /// Shuffles a list in place with the Fisher-Yates algorithm.
+        /// </summary>
+        /// <typeparam name="T">The type of the list elements.</typeparam>
+        /// <param name="list">The list to shuffle.</param>
+        /// <param name="rng">The random number generator that picks the swap positions. Two generators with the same
+        /// seed produce the same permutation, which the tests use to shuffle ciphertexts and plaintexts in the same
+        /// order.</param>
         public static void Shuffle<T>(IList<T> list, Random rng)
         {
             int n = list.Count;

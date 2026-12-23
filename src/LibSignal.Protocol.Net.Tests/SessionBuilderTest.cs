@@ -29,6 +29,10 @@ using System.Text;
 namespace libsignal_test
 {
 
+    /// <summary>
+    /// Tests for <see cref="SessionBuilder"/>: building sessions from pre key bundles and PreKey messages, identity key
+    /// trust and signed pre key verification.
+    /// </summary>
     [TestClass]
     public class SessionBuilderTest
     {
@@ -53,6 +57,12 @@ namespace libsignal_test
             }
         }
 
+        /// <summary>
+        /// Alice builds a version 3 session from Bob's pre key bundle, Bob decrypts her PreKey message and both sides
+        /// exchange messages.
+        /// Then Alice reinstalls with a new identity key: Bob rejects her new PreKey message as untrusted until he
+        /// saves the new identity, and Alice rejects a bundle that carries a different identity key for Bob.
+        /// </summary>
         [TestMethod, TestCategory("libsignal")]
         public void testBasicPreKeyV3()
         {
@@ -149,6 +159,10 @@ namespace libsignal_test
             }
         }
 
+        /// <summary>
+        /// Flips every bit of the signed pre key signature in turn and checks that each modified bundle is rejected
+        /// with <see cref="InvalidKeyException"/>, while the bundle with the correct signature is accepted.
+        /// </summary>
         [TestMethod, TestCategory("libsignal")]
         public void testBadSignedPreKeySignature()
         {
@@ -194,6 +208,10 @@ namespace libsignal_test
             aliceSessionBuilder.process(bobPreKey2);
         }
 
+        /// <summary>
+        /// Alice encrypts two PreKey messages from the same bundle before Bob answers.
+        /// Bob decrypts both of them, and messages in both directions still decrypt after the repeated PreKey message.
+        /// </summary>
         [TestMethod, TestCategory("libsignal")]
         public void testRepeatBundleMessageV3()
         {
@@ -250,6 +268,11 @@ namespace libsignal_test
 
         }
 
+        /// <summary>
+        /// Changes one byte of a PreKey message and checks that Bob rejects it with
+        /// <see cref="InvalidMessageException"/> without consuming the one-time pre key.
+        /// The untouched message then decrypts and removes the one-time pre key from Bob's store.
+        /// </summary>
         [TestMethod, TestCategory("libsignal")]
         public void testBadMessageBundle()
         {
@@ -308,6 +331,11 @@ namespace libsignal_test
             Assert.IsFalse(bobStore.ContainsPreKey(31337));
         }
 
+        /// <summary>
+        /// Builds a session from a bundle without a one-time pre key, only with the signed pre key.
+        /// The PreKey message carries no pre key id, Bob still decrypts it and both sides can continue the
+        /// conversation.
+        /// </summary>
         [TestMethod, TestCategory("libsignal")]
         public void testOptionalOneTimePreKey()
         {

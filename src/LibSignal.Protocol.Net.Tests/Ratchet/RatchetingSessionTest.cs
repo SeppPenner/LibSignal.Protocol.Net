@@ -24,9 +24,17 @@ using Strilanc.Value;
 
 namespace libsignal_test
 {
+    /// <summary>
+    /// Tests for <see cref="RatchetingSession"/>, which initializes a session state from the key agreement, against
+    /// known test vectors.
+    /// </summary>
     [TestClass]
     public class RatchetingSessionTest
     {
+        /// <summary>
+        /// Initializes Bob's side of a session from known keys without a one-time pre key and compares the identity
+        /// keys and the sender chain key with the test vectors.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ratchet")]
         public void testRatchetingSessionAsBob()
         {
@@ -153,6 +161,10 @@ namespace libsignal_test
             CollectionAssert.AreEqual(session.getSenderChainKey().getKey(), senderChain);
         }
 
+        /// <summary>
+        /// Initializes Alice's side of a session from known keys without a one-time pre key and compares the identity
+        /// keys and the receiver chain key for Bob's ratchet key with the test vectors.
+        /// </summary>
         [TestMethod, TestCategory("libsignal.ratchet")]
         public void testRatchetingSessionAsAlice()
         {
