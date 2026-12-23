@@ -98,11 +98,16 @@ public readonly struct Scalar : IEquatable<Scalar>
     public byte[] ToBytes()
     {
         var bytes = new byte[EncodedSize];
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes, low);
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(8), middleLow);
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(16), middleHigh);
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(24), high);
+        WriteBytes(bytes);
         return bytes;
+    }
+
+    internal void WriteBytes(Span<byte> bytes)
+    {
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes, low);
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes[8..], middleLow);
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes[16..], middleHigh);
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes[24..], high);
     }
 
     /// <summary>Computes the multiplicative inverse of a nonzero scalar.</summary>
