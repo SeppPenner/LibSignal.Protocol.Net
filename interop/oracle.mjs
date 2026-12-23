@@ -198,6 +198,19 @@ function usmcFields(content) {
 }
 
 const operations = {
+  usernameProof({ username, randomness, proof, hash }) {
+    if (proof) {
+      signal.usernames.verifyProof(decode(proof), decode(hash));
+    }
+    return { hash: encode(signal.usernames.hash(username)),
+      proof: encode(signal.usernames.generateProofWithRandom(username, decode(randomness))) };
+  },
+  usernameLink({ username, entropy, encrypted }) {
+    const previousEntropy = decode(entropy);
+    const decoded = encrypted ? signal.usernames.decryptUsernameLink({ entropy: previousEntropy, encryptedUsername: decode(encrypted) }) : null;
+    const link = signal.usernames.createUsernameLink(username, previousEntropy);
+    return { decoded, entropy: encode(link.entropy), encrypted: encode(link.encryptedUsername) };
+  },
   zkEndorsementsIssue({ secret, members, expiration, randomness }) {
     const server = new zkgroup.ServerSecretParams(decode(secret));
     const key = zkgroup.GroupSendDerivedKeyPair.forExpiration(new Date(expiration * 1000), server);
