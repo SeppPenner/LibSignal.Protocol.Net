@@ -18,7 +18,7 @@ namespace LibSignal.MessageBackup.Tests;
 
 /// <summary>Exercises backup update and message payload conversion with recipient references.</summary>
 [TestClass]
-public sealed class BackupUpdatePayloadTests
+public sealed partial class BackupUpdatePayloadTests
 {
     private const ulong Recorded = 1_715_636_551_000;
     private const ulong TooLate = 8_640_000_000_000_001;

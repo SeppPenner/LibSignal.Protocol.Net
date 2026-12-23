@@ -19,10 +19,12 @@ internal sealed class BackupState
     private readonly CallRules calls;
     private readonly List<(ulong Id, object Comparable)> adHocCalls = new();
     private readonly PreferenceRules preferences;
+    private readonly TimestampWarnings timestampWarnings = new();
     private AccountDataRules? account;
 
     internal BackupState(BackupInfo header, BackupPurpose purpose, bool keepComparable)
     {
+        using var warnings = timestampWarnings.Activate();
         meta = RecordRules.Header(header, purpose);
         this.keepComparable = keepComparable;
         chats = new ChatRules(recipients, header.BackupTimeMs, purpose, keepComparable);
@@ -32,6 +34,7 @@ internal sealed class BackupState
 
     internal void Add(Frame frame)
     {
+        using var warnings = timestampWarnings.Activate();
         switch (frame.ItemCase)
         {
             case Frame.ItemOneofCase.Account:

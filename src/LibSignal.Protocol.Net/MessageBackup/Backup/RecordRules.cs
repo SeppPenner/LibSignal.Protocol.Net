@@ -7,6 +7,7 @@
 using System;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using LibSignal.MessageBackup.Proto;
@@ -39,11 +40,12 @@ internal static class RecordRules
     private static string? OriginalName<T>(T value) where T : struct, Enum =>
         typeof(T).GetField(value.ToString())?.GetCustomAttribute<OriginalNameAttribute>()?.Name;
 
-    internal static ulong Timestamp(ulong milliseconds, string field)
+    internal static ulong Timestamp(ulong milliseconds, string field, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         const ulong maximumMillis = 8_640_000_000_000_000;
         if (milliseconds > maximumMillis)
             throw Error($"Timestamp {milliseconds} for '{field}' was too far in the future");
+        TimestampWarnings.Report(milliseconds, field, file, line);
         return milliseconds;
     }
 

@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/message-backup/src/backup/{chat_folder,notification_profile,serialize,time}.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Google.Protobuf;
+using LibSignal.MessageBackup.Backup;
+using LibSignal.MessageBackup.Proto;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Day = LibSignal.MessageBackup.Proto.NotificationProfile.Types.DayOfWeek;
+
+namespace LibSignal.MessageBackup.Tests;
+
+public sealed partial class BackupUpdatePayloadTests
+{
+    /// <summary>Validates custom folder fields and included or excluded recipient kinds.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("no name", "missing name")]
+    [DataRow("no exclusions", null)]
+    [DataRow("exclude group", null)]
+    [DataRow("exclude self", null)]
+    [DataRow("exclude call link", "excluded member RecipientId(4)")]
+    [DataRow("duplicate exclusion", "appears multiple times")]
+    [DataRow("unknown exclusion", "excluded member RecipientId(99) is unknown")]
+    [DataRow("disable default groups", null)]
+    [DataRow("disable all defaults", null)]
+    [DataRow("unknown inclusion", "included member RecipientId(99) is unknown")]
+    [DataRow("include call link", "included member RecipientId(4)")]
+    [DataRow("include and exclude", "in both the included and excluded lists")]
+    [DataRow("include group", null)]
+    [DataRow("include release notes", null)]
+    [DataRow("exclude release notes", null)]
+    [DataRow("include deleted", "included member RecipientId(6)")]
+    [DataRow("exclude deleted", "excluded member RecipientId(6)")]
+    [DataRow("no id", "missing id for folder")]
+    [DataRow("invalid id", "id is invalid (not 16 bytes)")]
+    public void CustomChatFolders(string variant, string? error)
+    {
+        var folder = new ChatFolder { FolderType = ChatFolder.Types.FolderType.Custom, Name = "test folder", ShowMutedChats = true,
+            IncludeAllIndividualChats = true, IncludeAllGroupChats = true, Id = ByteString.CopyFrom(new byte[16]), ExcludedRecipientIds = { 2uL } };
+        switch (variant)
+        {
+            case "no name": folder.Name = ""; break;
+            case "no exclusions": folder.ExcludedRecipientIds.Clear(); break;
+            case "exclude group": folder.ExcludedRecipientIds.Add(3); break;
+            case "exclude self": folder.ExcludedRecipientIds.Add(1); break;
+            case "exclude call link": folder.ExcludedRecipientIds.Add(4); break;
+            case "duplicate exclusion": folder.ExcludedRecipientIds.Add(2); break;
+            case "unknown exclusion": folder.ExcludedRecipientIds.Add(99); break;
+            case "disable default groups": folder.IncludeAllGroupChats = false; break;
+            case "disable all defaults": folder.IncludeAllGroupChats = folder.IncludeAllIndividualChats = false; break;
+            case "unknown inclusion": folder.IncludedRecipientIds.Add(99); break;
+            case "include call link": folder.IncludedRecipientIds.Add(4); break;
+            case "include and exclude": folder.IncludedRecipientIds.Add(2); break;
+            case "include group": folder.IncludedRecipientIds.Add(3); break;
+            case "include release notes": folder.IncludedRecipientIds.Add(5); break;
+            case "exclude release notes": folder.ExcludedRecipientIds.Add(5); break;
+            case "include deleted": folder.IncludedRecipientIds.Add(6); break;
+            case "exclude deleted": folder.ExcludedRecipientIds.Add(6); break;
+            case "no id": folder.Id = ByteString.Empty; break;
+            case "invalid id": folder.Id = ByteString.CopyFrom(new byte[15]); break;
+        }
+        Check(() =>
+        {
+            var rules = new PreferenceRules(Recipients());
+            rules.Add(folder);
+            return rules.Folders.Single();
+        }, error);
+    }
+
+    /// <summary>Validates the required settings for the All Chats folder.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("named", "ALL folder name must be empty")]
+    [DataRow("only unread", "ALL folder must not only show unread")]
+    [DataRow("hide muted", "ALL folder must show muted chats")]
+    [DataRow("hide individual", "ALL folder must include individual chats")]
+    [DataRow("hide groups", "ALL folder must include group chats")]
+    [DataRow("has include", "ALL folder must not have specific includes")]
+    [DataRow("has exclude", "ALL folder must not exclude chats")]
+    [DataRow("no ID", "missing id for folder")]
+    [DataRow("bad ID", "id is invalid (not 16 bytes)")]
+    public void AllChatsFolder(string variant, string? error)
+    {
+        var folder = new ChatFolder { FolderType = ChatFolder.Types.FolderType.All, ShowMutedChats = true,
+            IncludeAllIndividualChats = true, IncludeAllGroupChats = true, Id = ByteString.CopyFrom(new byte[16]) };
+        switch (variant)
+        {
+            case "named": folder.Name = "name"; break;
+            case "only unread": folder.ShowOnlyUnread = true; break;
+            case "hide muted": folder.ShowMutedChats = false; break;
+            case "hide individual": folder.IncludeAllIndividualChats = false; break;
+            case "hide groups": folder.IncludeAllGroupChats = false; break;
+            case "has include": folder.IncludedRecipientIds.Add(9999); break;
+            case "has exclude": folder.ExcludedRecipientIds.Add(9999); break;
+            case "no ID": folder.Id = ByteString.Empty; break;
+            case "bad ID": folder.Id = ByteString.CopyFrom(new byte[15]); break;
+        }
+        var rules = new PreferenceRules(Recipients());
+        if (error is null)
+        {
+            rules.Add(folder);
+            rules.Complete();
+            Assert.AreEqual("All", rules.Folders.Single());
+        }
+        else
+            StringAssert.Contains(Assert.ThrowsExactly<BackupException>(() => rules.Add(folder)).Message, error);
+    }
+
+    /// <summary>Requires one All Chats folder when folders are present in either validation mode.</summary>
+    [TestMethod]
+    [DataRow(false, 0)]
+    [DataRow(false, 1)]
+    [DataRow(false, 2)]
+    [DataRow(true, 0)]
+    [DataRow(true, 1)]
+    [DataRow(true, 2)]
+    public void AllChatsFolderCompletion(bool keepComparable, int allCount)
+    {
+        var state = new BackupState(new BackupInfo { Version = 1, BackupTimeMs = Recorded,
+            MediaRootBackupKey = ByteString.CopyFrom(new byte[32]) }, BackupPurpose.RemoteBackup, keepComparable);
+        using var source = BackupFixtures.ReadJsonProto(Path.Combine(BackupFixtures.TestCases, "valid", "account-data.jsonproto"));
+        _ = BackupFrames.ReadHeader(source);
+        state.Add(BackupFrames.ReadFrames(source).Single(frame => frame.Account is not null));
+        state.Add(new Frame { Recipient = new Recipient { Id = 1, Self = new Self() } });
+        if (allCount == 0)
+        {
+            state.Add(new Frame { ChatFolder = new ChatFolder
+            {
+                FolderType = ChatFolder.Types.FolderType.Custom, Name = "test folder", Id = ByteString.CopyFrom(new byte[16]),
+            } });
+        }
+        for (int i = 0; i < allCount; i++)
+        {
+            state.Add(new Frame { ChatFolder = new ChatFolder
+            {
+                FolderType = ChatFolder.Types.FolderType.All, ShowMutedChats = true, IncludeAllIndividualChats = true,
+                IncludeAllGroupChats = true, Id = ByteString.CopyFrom(new byte[16]),
+            } });
+        }
+        if (allCount == 1)
+            Assert.AreEqual(keepComparable, state.Complete() is not null);
+        else
+        {
+            var failure = Assert.ThrowsExactly<BackupException>(() => state.Complete());
+            Assert.AreEqual(BackupError.BackupCompletion, failure.Error);
+            Assert.AreEqual(allCount == 0 ? "no ALL ChatFolder found" : "multiple ALL ChatFolders found", failure.Message);
+        }
+    }
+
+    /// <summary>Rejects repeated pack IDs and prioritizes membership conflicts over invalid keys.</summary>
+    [TestMethod]
+    [DataRow(false, false, false)]
+    [DataRow(true, true, false)]
+    [DataRow(false, true, false)]
+    [DataRow(true, false, false)]
+    [DataRow(false, true, true)]
+    [DataRow(true, false, true)]
+    public void StickerPackConflicts(bool firstHidden, bool secondHidden, bool badKey)
+    {
+        var rules = new StickerRules();
+        var pack = new StickerPack { PackId = ByteString.CopyFrom(new byte[16]), PackKey = ByteString.CopyFrom(new byte[32]) };
+        rules.Add(pack, firstHidden);
+        var second = pack.Clone();
+        if (badKey)
+            second.PackKey = ByteString.Empty;
+        var error = Assert.ThrowsExactly<BackupException>(() => rules.Add(second, secondHidden));
+        StringAssert.Contains(error.Message, firstHidden == secondHidden ? "multiple sticker packs" : "is both installed and hidden");
+    }
+
+    /// <summary>Checks notification profile identifiers, times, weekdays and allowed members.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("no name", "missing name")]
+    [DataRow("emoji", null)]
+    [DataRow("empty emoji", "emoji is present but empty")]
+    [DataRow("transparent", "color was not opaque")]
+    [DataRow("midnight", null)]
+    [DataRow("2400", "invalid 24-hour clock time 2400")]
+    [DataRow("5000", "invalid 24-hour clock time 5000")]
+    [DataRow("start minutes", "invalid 24-hour clock time 1170")]
+    [DataRow("end minutes", "invalid 24-hour clock time 1170")]
+    [DataRow("no weekdays", null)]
+    [DataRow("invalid weekday", "invalid day of week value 0")]
+    [DataRow("duplicate weekday", "Monday appears twice")]
+    [DataRow("no members", null)]
+    [DataRow("self member", "member RecipientId(1)")]
+    [DataRow("deleted member", "member RecipientId(6)")]
+    [DataRow("duplicate member", "appears multiple times")]
+    [DataRow("unknown member", "member RecipientId(99) is unknown")]
+    [DataRow("invalid timestamp", "NotificationProfile.createdAtMs")]
+    [DataRow("no ID", "missing id for profile")]
+    [DataRow("bad ID", "id is invalid (not 16 bytes)")]
+    public void NotificationProfileFields(string variant, string? error)
+    {
+        var profile = new NotificationProfile { Name = "test profile", Color = 0xff123456, CreatedAtMs = Recorded,
+            ScheduleStartTime = 930, ScheduleEndTime = 1730, Id = ByteString.CopyFrom(new byte[16]),
+            ScheduleDaysEnabled = { Day.Wednesday, Day.Monday }, AllowedMembers = { 2uL, 3uL } };
+        switch (variant)
+        {
+            case "no name": profile.Name = ""; break;
+            case "emoji": profile.Emoji = "⭕"; break;
+            case "empty emoji": profile.Emoji = ""; break;
+            case "transparent": profile.Color = 0; break;
+            case "midnight": profile.ScheduleStartTime = 0; break;
+            case "2400": profile.ScheduleStartTime = 2400; break;
+            case "5000": profile.ScheduleStartTime = 5000; break;
+            case "start minutes": profile.ScheduleStartTime = 1170; break;
+            case "end minutes": profile.ScheduleEndTime = 1170; break;
+            case "no weekdays": profile.ScheduleDaysEnabled.Clear(); break;
+            case "invalid weekday": profile.ScheduleDaysEnabled.Add(default(Day)); break;
+            case "duplicate weekday": profile.ScheduleDaysEnabled.Add(Day.Monday); break;
+            case "no members": profile.AllowedMembers.Clear(); break;
+            case "self member": profile.AllowedMembers.Add(1); break;
+            case "deleted member": profile.AllowedMembers.Add(6); break;
+            case "duplicate member": profile.AllowedMembers.Add(2); break;
+            case "unknown member": profile.AllowedMembers.Add(99); break;
+            case "invalid timestamp": profile.CreatedAtMs = TooLate; break;
+            case "no ID": profile.Id = ByteString.Empty; break;
+            case "bad ID": profile.Id = ByteString.CopyFrom(new byte[15]); break;
+        }
+        Check(() =>
+        {
+            var rules = new PreferenceRules(Recipients());
+            rules.Add(profile);
+            return rules.Profiles.Single();
+        }, error);
+    }
+
+    /// <summary>Reports unusual timestamp units while retaining valid values and rejecting hard overflow.</summary>
+    [TestMethod]
+    [DataRow(0uL, "unexpectedly zero", false)]
+    [DataRow(1_715_636_551uL, "far in the past", false)]
+    [DataRow(1_715_636_551_000uL, null, false)]
+    [DataRow(1_800_000_000_000uL, null, false)]
+    [DataRow(1_715_636_551_000_000uL, "far in the future", false)]
+    [DataRow(8_640_000_000_000_000uL, "far in the future", false)]
+    [DataRow(TooLate, null, true)]
+    [DataRow(9223372036854775807uL, null, true)]
+    [DataRow(ulong.MaxValue, null, true)]
+    public void TimestampUnits(ulong value, string? expected, bool invalid)
+    {
+        var warnings = new List<string>();
+        var tracker = new TimestampWarnings(warnings.Add);
+        using var scope = tracker.Activate();
+        if (invalid)
+            StringAssert.Contains(Assert.ThrowsExactly<BackupException>(() => RecordRules.Timestamp(value, "time")).Message, "too far in the future");
+        else
+            Assert.AreEqual(value, RecordRules.Timestamp(value, "time"));
+        if (expected is null)
+            Assert.HasCount(0, warnings);
+        else
+        {
+            Assert.HasCount(1, warnings);
+            StringAssert.Contains(warnings[0], "timestamp time");
+            StringAssert.EndsWith(warnings[0], expected);
+        }
+    }
+
+    /// <summary>Suppresses repeated timestamp warnings per source and restores the enclosing backup scope.</summary>
+    [TestMethod]
+    public void TimestampWarningSuppression()
+    {
+        var warnings = new List<string>();
+        var other = new List<string>();
+        using var scope = new TimestampWarnings(warnings.Add).Activate();
+        for (int i = 0; i < 10; i++)
+        {
+            if (i == 6)
+            {
+                using var nested = new TimestampWarnings(other.Add).Activate();
+                _ = RecordRules.Timestamp(0, "field");
+            }
+            _ = RecordRules.Timestamp(0, "field");
+        }
+        Assert.HasCount(5, warnings);
+        StringAssert.EndsWith(warnings[4], "(further warnings will be suppressed)");
+        Assert.HasCount(1, other);
+    }
+
+    /// <summary>Canonicalizes shuffled chat and recipient frames and preserves message order within chats.</summary>
+    [TestMethod]
+    public void ComparableBackupOrder()
+    {
+        var header = new BackupInfo { Version = 1, BackupTimeMs = Recorded, MediaRootBackupKey = ByteString.CopyFrom(new byte[32]) };
+        using var accountSource = BackupFixtures.ReadJsonProto(Path.Combine(BackupFixtures.TestCases, "valid", "account-data.jsonproto"));
+        _ = BackupFrames.ReadHeader(accountSource);
+        Frame account = BackupFrames.ReadFrames(accountSource).Single(frame => frame.Account is not null);
+        string first = Comparable(1, 2, 3, 10, 20, false, false);
+        string renumbered = Comparable(5, 6, 7, 30, 40, true, false);
+        string reorderedMessages = Comparable(1, 2, 3, 10, 20, false, true);
+        Assert.AreEqual(first, renumbered);
+        Assert.AreNotEqual(first, reorderedMessages);
+
+        string Comparable(ulong self, ulong contactA, ulong contactB, ulong chatA, ulong chatB, bool reverse, bool reverseMessages)
+        {
+            Frame selfFrame = new() { Recipient = new Recipient { Id = self, Self = new Self() } };
+            Frame a = new() { Recipient = new Recipient { Id = contactA, Contact = new Contact { E164 = 18005550101, Registered = new() } } };
+            Frame b = new() { Recipient = new Recipient { Id = contactB, Contact = new Contact { E164 = 18005550102, Registered = new() } } };
+            Frame[] chats = [new() { Chat = new Chat { Id = chatA, RecipientId = contactA } }, new() { Chat = new Chat { Id = chatB, RecipientId = contactB } }];
+            Frame[] items = [Message(chatA, contactA, "one"), Message(chatA, contactA, "two"), Message(chatB, contactB, "other chat")];
+            using var source = new MemoryStream();
+            BackupFrames.Write(source, header, [account, selfFrame, .. reverse ? new[] { b, a } : new[] { a, b },
+                .. reverse ? chats.Reverse() : chats, .. reverseMessages ? items.Reverse() : items]);
+            source.Position = 0;
+            return ComparableBackup.Read(source, BackupPurpose.RemoteBackup).Json;
+        }
+
+        static Frame Message(ulong chatId, ulong author, string body) => new() { ChatItem = new ChatItem
+        {
+            ChatId = chatId, AuthorId = author, DateSent = Recorded, Incoming = new() { DateReceived = Recorded },
+            StandardMessage = new StandardMessage { Text = new Text { Body = body } },
+        } };
+    }
+}

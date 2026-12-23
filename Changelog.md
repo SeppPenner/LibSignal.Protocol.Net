@@ -37,5 +37,7 @@ Change history
 
   Verify SGX collateral masks, certificate paths and signing keys. Expand chat message response coverage and reject malformed device mismatches and invalid sync-send responses.
 
+  Port backup unit cases covering chat styles, quotes, link previews, reactions, stickers, shared contacts, gift badges, folders, notification profiles, timestamps and encrypted framing. Record upstream test module coverage in the porting ledger.
+
 * **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to AGPL-3.0-only, updated the NuGet packages, moved Google.Protobuf to 3.37.1 and regenerated the protobuf classes, fixed all build warnings (XML documentation for the whole public API) and turned warnings into errors.
 * **Version 1.0.0.0 (2019-06-21)** : 1.0 release.

@@ -34,7 +34,7 @@ interop tests against the official library green, then commit and push to master
 | 8 | Message backup | rust/message-backup | Upstream fixtures and official Node interop | ported with gaps below |
 | 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
 | 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | partially complete |
-| 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | in progress |
+| 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | ported with coverage gaps listed below |
 | 9a | Service layer part 1: all libsignal-service protobufs, attachment and profile crypto, padding, message models | Signal-Android lib/libsignal-service | ported Java/Kotlin tests | open |
 | 9b | Service layer part 2: REST and websocket service APIs on top of `LibSignal.Net` (keys, messages, attachments and CDNs, profiles, groups v2, storage service, devices, registration, linking) | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
 | 9c | Service layer part 3: message sender and receiver pipelines, sync messages, receipts, retries, groups v2 operations, storage service records, account manager, prekey refresh, contact discovery, PIN backup | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
@@ -282,12 +282,12 @@ validation steps. Stage 7d extends the offline SGX collateral and chat-service m
 Stage 7c adds 302 message backup cases covering account settings and avatar URLs, group snapshots and
 membership records, distribution-list privacy and deletion, chat updates and pin expiry,
 MobileCoin payments, poll records, call records, and standard, voice, view-once and story-reply
-payloads. Additional upstream cases remain open for chat style, quotes, links, reactions,
-stickers, contact attachments, gift badges, and backup utility and frame tests. The resource
-fixtures and Node oracle exercise some of those paths, with incomplete upstream unit-case
-coverage.
+payloads. Stage 7d extends the unit coverage beyond those cases and the resource fixtures.
 
 ## Stage 7d verification
+
+Debug and Release build with zero warnings. The local solution test run passes 1,885 unit
+cases and 84 interop cases with zero skips.
 
 - Generic HTTPS applies the winning route's HTTP authority and path prefix after TLS route
   selection. It preserves the escaped request path and query and uses the selected TLS name,
@@ -333,6 +333,125 @@ coverage.
   multi-recipient sends over WebSocket and gRPC. Cases cover malformed device lists,
   unregistered destinations, unauthorized sends and rate-limit challenges. A gRPC sync
   response reporting a missing destination is treated as an invalid response.
+- Backup tests cover chat styles, quotes and private replies, link previews, reaction and
+  range ordering, sticker packs and favorites, contact attachments, and gift badge states.
+  Utility cases cover chat folders, notification profiles, timestamp diagnostics, canonical
+  ordering, short reads, container authentication and AES block and padding boundaries.
+
+### Upstream test module inventory
+
+Paths in each table are relative to its Rust crate. The C# column identifies where the
+corresponding behavior is exercised. A row can cover several Rust modules when they use
+the same managed entry point. The tables track coverage at module granularity. The
+connect-state table above tracks individual cases.
+
+#### `rust/message-backup`
+
+| Upstream module | C# coverage |
+|---|---|
+| `src/args.rs` | `BackupWireTests.HexArgumentErrors` and `HexArgumentValue` |
+| `src/backup.rs` | `BackupChatPermutationTests`, `BackupRecipientPermutationTests`, `BackupUpdatePayloadTests`, `MessageBackupInteropTests` |
+| `src/backup/account_data.rs` | `BackupAccountPermutationTests` |
+| `src/backup/call.rs` | `BackupPollPaymentCallTests` |
+| `src/backup/chat.rs` | `BackupChatPermutationTests` |
+| `src/backup/chat/admin_deleted.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat/chat_style.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat/contact_message.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat/gift_badge.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat/group.rs` | `BackupUpdatePayloadTests`, `BackupGroupDistributionTests` |
+| `src/backup/chat/link.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat/payment.rs`, `src/backup/chat/poll.rs` | `BackupPollPaymentCallTests` |
+| `src/backup/chat/pinned.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat/quote.rs`, `src/backup/chat/reactions.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat/standard_message.rs`, `src/backup/chat/sticker_message.rs`, `src/backup/chat/story_reply.rs`, `src/backup/chat/text.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat/update_message.rs`, `src/backup/chat/view_once_message.rs`, `src/backup/chat/voice_message.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/chat_folder.rs`, `src/backup/notification_profile.rs` | `BackupUpdatePayloadTests` |
+| `src/backup/favorite_sticker.rs`, `src/backup/sticker.rs` | `BackupUpdatePayloadTests`, `MessageBackupInteropTests` |
+| `src/backup/file.rs` | `BackupValidationTests` |
+| `src/backup/recipient.rs` | `BackupRecipientPermutationTests`, `BackupGroupDistributionTests` |
+| `src/backup/recipient/group.rs`, `src/backup/recipient/group/members.rs` | `BackupGroupDistributionTests` |
+| `src/backup/serialize.rs` | `BackupUpdatePayloadTests.ComparableBackupOrder`, `BackupWireTests`, `MessageBackupInteropTests` |
+| `src/backup/time.rs` | `BackupUpdatePayloadTests.TimestampUnits` and `TimestampWarningSuppression` |
+| `src/frame.rs` | `BackupFrameTests`, `BackupWireTests`, `MessageBackupInteropTests` |
+| `src/frame/aes_read.rs`, `src/frame/block_stream.rs`, `src/frame/cbc.rs`, `src/frame/mac_read.rs`, `src/frame/unpad.rs` | `BackupFrameTests` covers container-level CBC, authentication and padding behavior. Rust-specific asynchronous reader states have no direct C# fixture. |
+| `src/frame/forward_secrecy.rs` | `BackupValidationTests`, `BackupWireTests`, `MessageBackupInteropTests` |
+| `src/json/exporter.rs` | `BackupExporterTests`, `BackupWireTests.TakeoutCanonical`, `MessageBackupInteropTests` |
+| `src/key.rs` | `BackupWireTests.KeyVectors`, `MessageBackupInteropTests` |
+| `src/padding.rs` | `BackupSizingProperties`, `BackupWireTests`, `MessageBackupInteropTests` |
+| `src/parse.rs` | `BackupFrameTests`, `BackupWireTests.DelimitedRecords` and `LargeDelimitedRecords` |
+| `src/scramble/randomize.rs` | `BackupWireTests.ScrambleUrl` and `ScrambledCanonical` |
+| `src/unknown.rs` | `BackupWireTests.UnknownFields`, `MessageBackupInteropTests` |
+| `src/bin/validator/main.rs` | `BackupWireTests` and `MessageBackupInteropTests` exercise the library paths. The port provides no validator command-line executable. |
+| `macros/src/lib.rs` | `BackupWireTests.UnknownFields` exercises traversal with generated .NET descriptors. The Rust procedural macro has no C# counterpart. |
+| `tests/test_cases.rs` | `BackupWireTests`, `MessageBackupInteropTests` |
+
+#### `rust/net`
+
+| Upstream module | C# coverage |
+|---|---|
+| `src/cdsi.rs`, `src/svr2.rs`, `src/svr2/types.rs` | `EnclaveClientTests`, `LiveSignalTests`, `Svr2ClientTests`, `SvrInteropTests` |
+| `src/svrb.rs`, `src/svrb/ppss_ops.rs` | `SvrbTests`, `SvrbBackupChainTests`, `EnclaveClientTests`, `SvrInteropTests` |
+| `src/certs.rs` | `SignalInfrastructureTests.SignalRoots` |
+| `src/env.rs` | `SignalRouteTests.EnvironmentRoutes` |
+| `src/connect_state.rs` | `SignalRouteTests`, `SignalGrpcTests`, `TlsPreconnectTests` (case mapping above) |
+| `src/chat.rs`, `src/chat/server_requests.rs`, `src/chat/ws.rs`, `src/ws.rs` | `LiveSignalTests`, `ChatFailureTests`, `TlsPreconnectTests` |
+| `infra/src/certs.rs`, `infra/src/tcp_ssl.rs` | `SignalInfrastructureTests`, `LiveSignalTests`. BoringSSL error-queue and provider-specific negotiation assertions cannot run on the .NET TLS provider. |
+| `infra/src/dns.rs`, `infra/src/dns/custom_resolver.rs`, `infra/src/dns/dns_message.rs`, `infra/src/dns/lookup_result.rs` | `SignalDnsTests`, `SignalInfrastructureTests` |
+| `infra/src/errors.rs` | `ChatFailureTests`, `SignalInfrastructureTests` cover managed transport errors. BoringSSL-specific error sources follow the active TLS provider. |
+| `infra/src/http_client.rs` | `SignalRouteTests.HttpsRoutePathAndAuthority`, `SignalGrpcTests` |
+| `infra/src/lib.rs` | No direct counterpart for `connection_info_description`. The .NET connection exposes addresses internally, without the Rust diagnostic string. |
+| `infra/src/route.rs`, `infra/src/route/connect.rs`, `infra/src/route/http.rs`, `infra/src/route/schedule.rs`, `infra/src/route/resolve.rs` | `SignalRouteTests`, `SignalDnsTests` |
+| `infra/src/route/connect/interface_monitor.rs` | `SignalRouteTests.InterfaceChangeAbortsConnection` and `InterfaceMonitorPreservesCompletedResult` |
+| `infra/src/route/connect/preconnect.rs` | `TlsPreconnectTests`, `SignalRouteTests.PreconnectionRecordsOutcomes` |
+| `infra/src/route/connect/static_tcp_timeout.rs`, `infra/src/route/connect/variable_timeout.rs` | `SignalInfrastructureTests.AllowedCiphersAndTlsTimeout`, `SignalRouteTests` |
+| `infra/src/route/connect/logging.rs` | Rust tracing output cases stay with the upstream tracing implementation. |
+| `infra/src/route/proxy.rs`, `infra/src/tcp_ssl/proxy.rs`, `infra/src/tcp_ssl/proxy/https.rs`, `infra/src/tcp_ssl/proxy/reflector.rs`, `infra/src/tcp_ssl/proxy/socks.rs` | `SignalInfrastructureTests`, `SignalRouteTests` |
+| `infra/src/stream.rs`, `infra/src/ws.rs`, `infra/src/ws/attested.rs`, `infra/src/ws/connection.rs` | `LiveSignalTests`, `SignalRouteTests`, `EnclaveClientTests` |
+| `infra/src/utils.rs`, `infra/src/utils/binary_heap.rs`, `infra/src/utils/oneshot_broadcast.rs` | `SignalRouteTests`, `SignalDnsTests` cover scheduling and joined lookup behavior through .NET collection and task primitives. |
+| `chat/src/api.rs`, `chat/src/api/messages.rs`, `chat/src/ws.rs` | `ChatFailureTests`, `LiveSignalTests`, `SignalGrpcServiceTests` |
+| `chat/src/api/backups.rs` | `SignalGrpcServiceTests.BackupMediaPageResponse` and `CopyBackupMediaBatches` verify the presentation and its signature against a local issuer. |
+| `chat/src/api/keytrans.rs`, `chat/src/api/keytrans/monitor_and_search.rs`, `chat/src/api/keytrans/integration_tests.rs`, `chat/src/grpc/keytrans.rs`, `chat/src/ws/keytrans.rs` | `ChatKeyTransparencyTests`, `KeyTransparencyTests`, `SignalGrpcTests` |
+| `chat/src/api/registration.rs`, `chat/src/api/registration/session_id.rs`, `chat/src/registration.rs`, `chat/src/registration/service.rs`, `chat/src/ws/registration/request.rs`, `chat/src/ws/registration/error.rs` | `RegistrationServiceTests`, `ChatFailureTests` |
+| `chat/src/grpc.rs`, `chat/src/stream_util.rs` | `SignalGrpcTests`, `ChatFailureTests`, `SignalProvisioningSessionTests`, `SignalGrpcServiceTests` |
+| `chat/src/grpc/accounts.rs`, `chat/src/grpc/backups.rs`, `chat/src/grpc/profiles.rs`, `chat/src/grpc/profiles/profile_utils.rs` | `SignalGrpcServiceTests` with account, backup and profile-specific reply fakes and upstream profile vectors |
+| `chat/src/grpc/call_quality.rs` | `SignalGrpcServiceTests.UnaryMethodUsesDescriptor` checks the RPC path and type. The upstream populated survey request still needs a dedicated fixture. |
+| `chat/src/grpc/credentials.rs`, `chat/src/grpc/devices.rs`, `chat/src/grpc/donations.rs` | `SignalGrpcServiceTests` |
+| `chat/src/grpc/keys.rs` | `SignalGrpcTests`, `SignalGrpcServiceTests` |
+| `chat/src/grpc/login_purchase.rs`, `chat/src/grpc/one_time_donations.rs`, `chat/src/grpc/payments.rs`, `chat/src/grpc/subscriptions.rs` | `SignalGrpcServiceTests` |
+| `chat/src/grpc/messages.rs`, `chat/src/ws/messages.rs` | `SignalGrpcServiceTests`, `LiveSignalTests` |
+| `chat/src/grpc/provisioning.rs` | `SignalProvisioningSessionTests`, `SignalGrpcServiceTests` |
+| `chat/src/grpc/remote_configuration.rs`, `chat/src/grpc/stickers.rs`, `chat/src/grpc/usernames.rs` | `SignalGrpcServiceTests` |
+| `chat/src/ws/backups.rs`, `chat/src/ws/profiles.rs`, `chat/src/ws/usernames.rs` | `LiveSignalTests` provides the transport harness. Dedicated legacy WebSocket service reply fixtures remain incomplete. |
+| `chat/src/logging.rs` | Rust redaction and tracing output cases stay with the upstream tracing implementation. |
+| `tests/cdsi_connect.rs`, `tests/svr2_connect.rs`, `tests/chat_connect_timing.rs`, `tests/dns_lookup.rs` | `LiveSignalTests`, `EnclaveClientTests`, `SignalRouteTests`, `SignalDnsTests` use loopback or recorded inputs. Live DNS and service timing need access to the corresponding endpoints. |
+
+#### `rust/attest`
+
+| Upstream module | C# coverage |
+|---|---|
+| `src/cds2.rs`, `src/svr2.rs` | `SgxAttestationTests`, `NoiseInteropTests` |
+| `src/cert_chain.rs` | `SgxCollateralTests`. The platform X.509 chain engine provides the verified path. |
+| `src/dcap.rs` | `SgxCollateralTests`, `SgxAttestationTests` |
+| `src/dcap/endorsements.rs`, `src/dcap/evidence.rs`, `src/dcap/sgx_quote.rs`, `src/dcap/sgx_x509.rs` | `SgxAttestationTests`, `SgxCollateralTests` |
+| `src/error.rs` | Managed attestation exceptions are checked in `SgxAttestationTests` and `NitroAttestationTests`. Rust error trait propagation has no direct .NET test. |
+| `src/nitro.rs` | `NitroAttestationTests` |
+| `src/sgx_session.rs` | `SgxAttestationTests`, `NoiseTests`, `NoiseInteropTests` |
+| `src/util.rs` | `SgxAttestationTests` and `SgxCollateralTests` exercise byte layouts through the managed parsers. |
+| `tests/hsm_enclave.rs` | `NoiseTests`, `NoiseInteropTests` |
+
+### Coverage still open
+
+- The populated call-quality survey fixture and remaining legacy WebSocket backup,
+  profile and username reply fixtures still need dedicated C# tests. The generic gRPC
+  descriptor and local WebSocket transport tests cover the underlying paths.
+- The inventory records counterpart classes for the backup, networking and attestation
+  modules. A case-by-case reconciliation beyond the connect-state matrix remains open,
+  including the Rust reader's poll-state cases and SGX session private-key and clock-skew
+  permutations. The managed backup reader uses a complete authenticated snapshot, and the
+  native TLS provider controls path building and connection shutdown as described above.
+- The upstream backup validator CLI exercises its own argument grammar. The managed
+  library exposes key parsing, validation, comparison and export. Live Signal routing,
+  deployed CDN fronts and live collateral rotation require the corresponding services.
 
 ## Stage 8 verification
 

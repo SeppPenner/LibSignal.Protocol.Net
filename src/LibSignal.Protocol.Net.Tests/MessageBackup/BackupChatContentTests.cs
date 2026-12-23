@@ -1,0 +1,494 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/message-backup/src/backup/chat/{chat_style,quote,link,reactions,text,sticker_message,contact_message,gift_badge}.rs
+// and rust/message-backup/src/backup/{favorite_sticker,sticker}.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Linq;
+using System.Text.Json;
+using Google.Protobuf;
+using LibSignal.MessageBackup.Backup;
+using LibSignal.MessageBackup.Proto;
+using LibSignal.ZkGroup;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Color = LibSignal.MessageBackup.Proto.ChatStyle.Types.CustomChatColor;
+
+namespace LibSignal.MessageBackup.Tests;
+
+public sealed partial class BackupUpdatePayloadTests
+{
+    /// <summary>Validates preset and custom bubble colors and optional wallpapers.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("no wallpaper", null)]
+    [DataRow("missing bubble color", "bubbleColor is a oneof but is empty")]
+    [DataRow("invalid color ID", "referenced unknown custom color ID 333333333")]
+    [DataRow("unknown wallpaper", "wallpaper preset was UNKNOWN")]
+    [DataRow("wallpaper photo", null)]
+    [DataRow("invalid wallpaper photo", "wallpaper photo: FilePointer.locatorInfo is missing")]
+    [DataRow("unknown bubble preset", "bubble preset was UNKNOWN")]
+    [DataRow("known custom color", null)]
+    public void ChatStyleFields(string variant, string? error)
+    {
+        var colors = ChatStyleRules.CustomColors([new Color { Id = 333, Solid = 0xff123456 }]);
+        var style = new ChatStyle { WallpaperPreset = ChatStyle.Types.WallpaperPreset.GradientAqua,
+            AutoBubbleColor = new(), DimWallpaperInDarkMode = true };
+        switch (variant)
+        {
+            case "no wallpaper": style.ClearWallpaper(); break;
+            case "missing bubble color": style.ClearBubbleColor(); break;
+            case "invalid color ID": style.CustomColorId = 333333333; break;
+            case "unknown wallpaper": style.WallpaperPreset = default; break;
+            case "wallpaper photo": style.WallpaperPhoto = MakePointer(); break;
+            case "invalid wallpaper photo": style.WallpaperPhoto = new FilePointer(); break;
+            case "unknown bubble preset": style.BubbleColorPreset = default; break;
+            case "known custom color": style.CustomColorId = 333; break;
+        }
+        Check(() => ChatStyleRules.Style(style, colors), error);
+        if (variant == "valid")
+        {
+            var value = JsonSerializer.SerializeToElement(ChatStyleRules.Style(style, colors));
+            Assert.AreEqual("GRADIENT_AQUA", value.GetProperty("wallpaper").GetProperty("Preset").GetProperty("enum_value").GetString());
+            Assert.AreEqual("Auto", value.GetProperty("bubble_color").GetString());
+            Assert.IsTrue(value.GetProperty("dim_wallpaper_in_dark_mode").GetBoolean());
+        }
+    }
+
+    /// <summary>Checks custom color keys and gradient stop validation.</summary>
+    [TestMethod]
+    [DataRow("solid", null)]
+    [DataRow("gradient", null)]
+    [DataRow("uneven", "found 3 colors but 2 positions")]
+    [DataRow("empty", "found 0 colors and 0 positions")]
+    [DataRow("complex", "only simple gradients")]
+    [DataRow("bad position", "only simple gradients")]
+    [DataRow("transparent", "chat color was not opaque")]
+    [DataRow("duplicate", "duplicate custom color ID 333")]
+    [DataRow("zero", "0 is not a valid custom color ID")]
+    public void CustomChatColorFields(string variant, string? error)
+    {
+        var color = new Color { Id = 333, Solid = 0xff123456 };
+        switch (variant)
+        {
+            case "gradient": color.Gradient = new() { Angle = 123, Colors = { 0xff005555, 0xff009999 }, Positions = { 1, 0 } }; break;
+            case "uneven": color.Gradient = new() { Colors = { 0xffffffff, 0xffffffff, 0xffffffff }, Positions = { 0, 0 } }; break;
+            case "empty": color.Gradient = new(); break;
+            case "complex": color.Gradient = new() { Colors = { 0xffffffff, 0xff000000, 0xffffffff }, Positions = { 0, .5f, 1 } }; break;
+            case "bad position": color.Gradient = new() { Colors = { 0xffffffff, 0xff000000 }, Positions = { -1, 1 } }; break;
+            case "transparent": color.Solid = 0; break;
+            case "zero": color.Id = 0; break;
+        }
+        Check(() => ChatStyleRules.CustomColors(variant == "duplicate" ? [color, color] : [color]), error);
+        if (variant == "gradient")
+        {
+            var gradient = JsonSerializer.SerializeToElement(ChatStyleRules.CustomColors([color])[333]).GetProperty("Gradient");
+            Assert.AreEqual(123u, gradient.GetProperty("angle").GetUInt32());
+            Assert.AreEqual(0xff009999u, gradient.GetProperty("colors")[0].GetProperty("color").GetUInt32());
+            Assert.AreEqual(0f, gradient.GetProperty("colors")[0].GetProperty("position").GetSingle());
+            Assert.AreEqual(1f, gradient.GetProperty("colors")[1].GetProperty("position").GetSingle());
+        }
+    }
+
+    /// <summary>Serializes the same custom color map independently of insertion order.</summary>
+    [TestMethod]
+    public void CustomChatColorsSortById()
+    {
+        var first = new Color { Id = 2, Solid = 0xff123456 };
+        var second = new Color { Id = 10, Solid = 0xff223344 };
+        var map = ChatStyleRules.CustomColors([second, first]);
+        CollectionAssert.AreEqual(new[] { 2uL, 10uL }, map.Keys.ToArray());
+        Assert.AreEqual(JsonSerializer.Serialize(ChatStyleRules.CustomColors([first, second])), JsonSerializer.Serialize(map));
+    }
+
+    /// <summary>Validates quote authors, private reply descriptors, timestamps and quoted text boundaries.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("2048 bytes", null)]
+    [DataRow("2049 bytes", "too long to be in a quote")]
+    [DataRow("unknown author", "has unknown author RecipientId(0)")]
+    [DataRow("group author", "not a contact or self")]
+    [DataRow("deleted author", null)]
+    [DataRow("PNI-only author", "has neither an ACI nor an E164")]
+    [DataRow("unknown type", "type\" is unknown")]
+    [DataRow("missing text and attachments", "NORMAL but has no text or attachments")]
+    [DataRow("bad timestamp", "Quote.targetSentTimestamp")]
+    [DataRow("unknown private reply", null)]
+    [DataRow("false private reply", "unknownPrivateReply is present but false")]
+    [DataRow("group private reply", null)]
+    [DataRow("unknown private reply group", "private reply group RecipientId(99) not found")]
+    [DataRow("contact private reply group", "not a group")]
+    [DataRow("deleted private reply group", "not a group")]
+    public void QuoteFields(string variant, string? error)
+    {
+        var quote = new Quote { AuthorId = 2, TargetSentTimestamp = Recorded, Type = Quote.Types.Type.Normal,
+            Text = new Text { Body = "quoted content" } };
+        switch (variant)
+        {
+            case "2048 bytes": quote.Text.Body = new string('a', 2048); break;
+            case "2049 bytes": quote.Text.Body = new string('a', 2049); break;
+            case "unknown author": quote.AuthorId = 0; break;
+            case "group author": quote.AuthorId = 3; break;
+            case "deleted author": quote.AuthorId = 6; break;
+            case "PNI-only author": quote.AuthorId = 8; break;
+            case "unknown type": quote.Type = default; break;
+            case "missing text and attachments": quote.Text = null; break;
+            case "bad timestamp": quote.TargetSentTimestamp = TooLate; break;
+            case "unknown private reply": quote.UnknownPrivateReply = true; break;
+            case "false private reply": quote.UnknownPrivateReply = false; break;
+            case "group private reply": quote.PrivateReplyGroupRecipientId = 3; break;
+            case "unknown private reply group": quote.PrivateReplyGroupRecipientId = 99; break;
+            case "contact private reply group": quote.PrivateReplyGroupRecipientId = 2; break;
+            case "deleted private reply group": quote.PrivateReplyGroupRecipientId = 6; break;
+        }
+        var message = new StandardMessage { Text = new Text { Body = "reply" }, Quote = quote };
+        Check(() => new MessageRules(ContentRecipients()).Standard(message), error);
+    }
+
+    /// <summary>Preserves optional quote attachment strings and checks thumbnail pointers and flags.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("no content type", null)]
+    [DataRow("empty content type", null)]
+    [DataRow("no filename", null)]
+    [DataRow("empty filename", null)]
+    [DataRow("no thumbnail", null)]
+    [DataRow("invalid thumbnail", "attachment thumbnail:")]
+    [DataRow("borderless thumbnail", null)]
+    [DataRow("voice thumbnail", "attachment thumbnail cannot have flag VOICE_MESSAGE")]
+    public void QuoteAttachments(string variant, string? error)
+    {
+        var attachment = new Quote.Types.QuotedAttachment { ContentType = "image/png", FileName = "photo.png", Thumbnail = MakeAttachment() };
+        switch (variant)
+        {
+            case "no content type": attachment.ClearContentType(); break;
+            case "empty content type": attachment.ContentType = ""; break;
+            case "no filename": attachment.ClearFileName(); break;
+            case "empty filename": attachment.FileName = ""; break;
+            case "no thumbnail": attachment.Thumbnail = null; break;
+            case "invalid thumbnail": attachment.Thumbnail = new MessageAttachment(); break;
+            case "borderless thumbnail": attachment.Thumbnail.Flag = MessageAttachment.Types.Flag.Borderless; break;
+            case "voice thumbnail": attachment.Thumbnail.Flag = MessageAttachment.Types.Flag.VoiceMessage; break;
+        }
+        var quote = new Quote { AuthorId = 2, Type = Quote.Types.Type.Normal, Attachments = { attachment } };
+        var message = new StandardMessage { Text = new Text { Body = "reply" }, Quote = quote };
+        var rules = new MessageRules(Recipients());
+        Check(() => rules.Standard(message), error);
+        if (error is null)
+        {
+            var item = JsonSerializer.SerializeToElement(rules.Standard(message)).GetProperty("Standard").GetProperty("quote")
+                .GetProperty("attachments")[0];
+            Assert.AreEqual(attachment.HasContentType ? attachment.ContentType : null, item.GetProperty("content_type").GetString());
+            Assert.AreEqual(attachment.HasFileName ? attachment.FileName : null, item.GetProperty("file_name").GetString());
+        }
+    }
+
+    /// <summary>Validates link previews and preserves empty optional strings.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("no URL", "missing url")]
+    [DataRow("no title", null)]
+    [DataRow("empty title", null)]
+    [DataRow("no image", null)]
+    [DataRow("invalid image", "image: FilePointer.locatorInfo is missing")]
+    [DataRow("no description", null)]
+    [DataRow("empty description", null)]
+    [DataRow("bad date", "LinkPreview.date")]
+    public void LinkPreviews(string variant, string? error)
+    {
+        var preview = new LinkPreview { Url = "https://example.com", Title = "title", Description = "description", Date = Recorded, Image = MakePointer() };
+        switch (variant)
+        {
+            case "no URL": preview.Url = ""; break;
+            case "no title": preview.ClearTitle(); break;
+            case "empty title": preview.Title = ""; break;
+            case "no image": preview.Image = null; break;
+            case "invalid image": preview.Image = new FilePointer(); break;
+            case "no description": preview.ClearDescription(); break;
+            case "empty description": preview.Description = ""; break;
+            case "bad date": preview.Date = TooLate; break;
+        }
+        var message = new StandardMessage { Text = new Text { Body = "body" }, LinkPreview = { preview } };
+        var rules = new MessageRules(Recipients());
+        Check(() => rules.Standard(message), error);
+        if (error is null)
+        {
+            var item = JsonSerializer.SerializeToElement(rules.Standard(message)).GetProperty("Standard").GetProperty("link_previews")[0];
+            Assert.AreEqual(preview.HasTitle ? preview.Title : null, item.GetProperty("title").GetString());
+            Assert.AreEqual(preview.HasDescription ? preview.Description : null, item.GetProperty("description").GetString());
+        }
+    }
+
+    /// <summary>Checks reaction authors, timestamps, order and uniqueness.</summary>
+    [TestMethod]
+    [DataRow(2, false, false, null)]
+    [DataRow(99, false, false, "unknown author")]
+    [DataRow(3, false, false, "not a contact or self")]
+    [DataRow(6, false, false, "not a contact or self")]
+    [DataRow(8, false, false, "has neither an ACI nor an E164")]
+    [DataRow(2, true, false, "Reaction.sentTimestamp")]
+    [DataRow(2, false, true, "multiple reactions from RecipientId(2)")]
+    public void ReactionFields(int author, bool badTimestamp, bool duplicate, string? error)
+    {
+        var reaction = MakeReaction();
+        reaction.AuthorId = (ulong)author;
+        if (badTimestamp)
+            reaction.SentTimestamp = TooLate;
+        Check(() => new MessageRules(ContentRecipients()).Reactions(duplicate ? [reaction, reaction] : [reaction]), error);
+    }
+
+    /// <summary>Serializes reactions in sort order independently of their protobuf order.</summary>
+    [TestMethod]
+    public void ReactionsSerializeInOrder()
+    {
+        var rules = new MessageRules(Recipients());
+        Reaction second = new() { AuthorId = 2, SentTimestamp = Recorded, Emoji = "second", SortOrder = 20 };
+        Reaction first = new() { AuthorId = 1, SentTimestamp = Recorded + 1, Emoji = "first", SortOrder = 10 };
+        var result = JsonSerializer.SerializeToElement(rules.Reactions([second, first]));
+        Assert.AreEqual("first", result.GetProperty("reactions")[0].GetProperty("emoji").GetString());
+        Assert.AreEqual(JsonSerializer.Serialize(rules.Reactions([first, second])), result.GetRawText());
+    }
+
+    /// <summary>Validates text bounds and the associated values of body ranges.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("empty", "body was empty")]
+    [DataRow("maximum bytes", null)]
+    [DataRow("over maximum", "body was 131073 bytes")]
+    [DataRow("missing effect", "associatedValue is a oneof but has no value")]
+    [DataRow("invalid mention", "mention had invalid ACI")]
+    [DataRow("valid mention", null)]
+    public void TextBodyRanges(string variant, string? error)
+    {
+        var text = new Text { Body = "sample message", BodyRanges = { new BodyRange { Start = 2, Length = 5,
+            Style = BodyRange.Types.Style.Monospace } } };
+        switch (variant)
+        {
+            case "empty": text.Body = ""; break;
+            case "maximum bytes": text.Body = new string('x', 128 * 1024); break;
+            case "over maximum": text.Body = new string('x', 128 * 1024 + 1); break;
+            case "missing effect": text.BodyRanges.Add(new BodyRange()); break;
+            case "invalid mention": text.BodyRanges.Add(new BodyRange { MentionAci = ByteString.Empty }); break;
+            case "valid mention": text.BodyRanges.Add(new BodyRange { MentionAci = ByteString.CopyFrom(new byte[16]) }); break;
+        }
+        Check(() => MessageRules.Body(text), error);
+    }
+
+    /// <summary>Produces equal comparable text for ranges supplied in a different order.</summary>
+    [TestMethod]
+    public void TextRangesSerializeInOrder()
+    {
+        var first = new BodyRange { Start = 2, Length = 5, Style = BodyRange.Types.Style.Monospace };
+        var second = new BodyRange { Start = 10, Length = 2, Style = BodyRange.Types.Style.Bold };
+        var result = JsonSerializer.SerializeToElement(MessageRules.Body(new Text { Body = "sample message", BodyRanges = { second, first } }));
+        Assert.AreEqual(2u, result.GetProperty("ranges")[0].GetProperty("start").GetUInt32());
+        Assert.AreEqual(JsonSerializer.Serialize(MessageRules.Body(new Text { Body = "sample message", BodyRanges = { first, second } })),
+            result.GetRawText());
+    }
+
+    /// <summary>Validates sticker pack identifiers, keys, data pointers and reactions.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("empty reactions", null)]
+    [DataRow("invalid reaction", "emoji\" is an empty string")]
+    [DataRow("missing sticker", "has no sticker")]
+    [DataRow("invalid key", "pack key is invalid")]
+    [DataRow("missing key", "pack key is invalid")]
+    [DataRow("invalid pack ID", "pack ID is invalid")]
+    [DataRow("unknown sticker ID", null)]
+    [DataRow("unknown pack ID", null)]
+    [DataRow("no pointer", "missing data pointer")]
+    [DataRow("invalid pointer", "data pointer: FilePointer.locatorInfo is missing")]
+    public void StickerMessageFields(string variant, string? error)
+    {
+        var sticker = new Sticker { PackId = ByteString.CopyFrom(new byte[16]), PackKey = ByteString.CopyFrom(new byte[32]),
+            StickerId = 2, Emoji = "sticker", Data = MakePointer() };
+        var message = new StickerMessage { Sticker = sticker, Reactions = { MakeReaction() } };
+        switch (variant)
+        {
+            case "empty reactions": message.Reactions.Clear(); break;
+            case "invalid reaction": message.Reactions.Add(new Reaction()); break;
+            case "missing sticker": message.Sticker = null; break;
+            case "invalid key": sticker.PackKey = ByteString.CopyFrom(new byte[45]); break;
+            case "missing key": sticker.PackKey = ByteString.Empty; break;
+            case "invalid pack ID": sticker.PackId = ByteString.CopyFrom(new byte[3]); break;
+            case "unknown sticker ID": sticker.StickerId = 555555; break;
+            case "unknown pack ID": sticker.PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)0xff, 16).ToArray()); break;
+            case "no pointer": sticker.Data = null; break;
+            case "invalid pointer": sticker.Data = new FilePointer(); break;
+        }
+        Check(() => new MessageRules(Recipients()).Sticker(message), error);
+    }
+
+    /// <summary>Checks key validation for installed and hidden sticker packs.</summary>
+    [TestMethod]
+    [DataRow(32, false)]
+    [DataRow(32, true)]
+    [DataRow(45, false)]
+    [DataRow(0, false)]
+    public void StickerPackKeys(int length, bool hidden)
+    {
+        var rules = new StickerRules();
+        var pack = new StickerPack { PackId = ByteString.CopyFrom(new byte[16]), PackKey = ByteString.CopyFrom(new byte[length]) };
+        if (length == 32)
+        {
+            rules.Add(pack, hidden);
+            Assert.HasCount(1, hidden ? rules.Hidden.ToArray() : rules.Installed.ToArray());
+        }
+        else
+        {
+            var error = Assert.ThrowsExactly<BackupException>(() => rules.Add(pack, hidden));
+            StringAssert.Contains(error.Message, "key is invalid");
+        }
+    }
+
+    /// <summary>Checks favorite sticker limits, identity and canonical order.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("empty", null)]
+    [DataRow("at limit", null)]
+    [DataRow("over limit", "more than the maximum of 500")]
+    [DataRow("check limit first", "more than the maximum of 500")]
+    [DataRow("duplicate", "is in the list more than once")]
+    [DataRow("same sticker different pack", null)]
+    [DataRow("invalid ID", "favorite sticker 1: pack ID is invalid")]
+    [DataRow("missing ID", "favorite sticker 1: pack ID is invalid")]
+    [DataRow("invalid key", "favorite sticker 1: pack key is invalid")]
+    [DataRow("missing key", "favorite sticker 1: pack key is invalid")]
+    [DataRow("invalid time", "FavoriteSticker.favoritedAtTimestamp")]
+    public void FavoriteStickerFields(string variant, string? error)
+    {
+        var rules = new StickerRules();
+        var list = new FavoriteStickerList();
+        static FavoriteStickerList.Types.FavoriteSticker Make(uint id, ulong at) => new()
+        {
+            PackId = ByteString.CopyFrom(new byte[16]), PackKey = ByteString.CopyFrom(new byte[32]), StickerId = id,
+            FavoritedAtTimestamp = at,
+        };
+        if (variant is "at limit" or "over limit" or "check limit first")
+        {
+            int count = variant == "at limit" ? 500 : 501;
+            list.FavoriteSticker.AddRange(Enumerable.Range(0, count).Select(i => Make((uint)i, Recorded + (ulong)i)));
+            if (variant == "check limit first")
+                list.FavoriteSticker[0].PackId = ByteString.Empty;
+        }
+        else if (variant != "empty")
+        {
+            var second = Make(2, Recorded + 2);
+            var first = Make(1, Recorded);
+            list.FavoriteSticker.AddRange([second, first]);
+            switch (variant)
+            {
+                case "duplicate": first.StickerId = second.StickerId; break;
+                case "same sticker different pack":
+                    first.StickerId = second.StickerId;
+                    first.PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray());
+                    break;
+                case "invalid ID": first.PackId = ByteString.CopyFrom(new byte[3]); break;
+                case "missing ID": first.PackId = ByteString.Empty; break;
+                case "invalid key": first.PackKey = ByteString.CopyFrom(new byte[5]); break;
+                case "missing key": first.PackKey = ByteString.Empty; break;
+                case "invalid time": first.FavoritedAtTimestamp = TooLate; break;
+            }
+        }
+        if (error is null)
+        {
+            rules.AddFavorites(list);
+            Assert.AreEqual(list.FavoriteSticker.Count, rules.Favorites.Length);
+            if (variant == "valid")
+            {
+                var canonical = JsonSerializer.SerializeToElement(rules.Favorites);
+                Assert.AreEqual(1u, canonical[0].GetProperty("sticker_id").GetUInt32());
+                Assert.AreEqual(2u, canonical[1].GetProperty("sticker_id").GetUInt32());
+            }
+        }
+        else
+            StringAssert.Contains(Assert.ThrowsExactly<BackupException>(() => rules.AddFavorites(list)).Message, error);
+    }
+
+    /// <summary>Validates the fields in a shared contact and its optional avatar.</summary>
+    [TestMethod]
+    [DataRow("valid", null)]
+    [DataRow("no reactions", null)]
+    [DataRow("invalid reaction", "emoji\" is an empty string")]
+    [DataRow("no attachment", "without attachment")]
+    [DataRow("avatar", null)]
+    [DataRow("invalid avatar", "avatar: FilePointer.locatorInfo is missing")]
+    [DataRow("empty name", "Name is present but empty")]
+    [DataRow("empty phone", "HOME phone number missing value")]
+    [DataRow("no phone label", null)]
+    [DataRow("empty email", "HOME email missing value")]
+    [DataRow("no email label", null)]
+    [DataRow("empty address", "HOME address is empty")]
+    [DataRow("nickname", null)]
+    [DataRow("given nickname", null)]
+    [DataRow("empty nickname", "nickname is present but empty")]
+    [DataRow("valid ACI", null)]
+    [DataRow("invalid ACI", "aci is present but invalid")]
+    public void ContactMessageAttachments(string variant, string? error)
+    {
+        var contact = new ContactAttachment { Name = new() { GivenName = "Given", FamilyName = "Family" } };
+        var message = new ContactMessage { Contact = contact, Reactions = { MakeReaction() } };
+        switch (variant)
+        {
+            case "no reactions": message.Reactions.Clear(); break;
+            case "invalid reaction": message.Reactions.Add(new Reaction()); break;
+            case "no attachment": message.Contact = null; break;
+            case "avatar": contact.Avatar = MakePointer(); break;
+            case "invalid avatar": contact.Avatar = new FilePointer(); break;
+            case "empty name": contact.Name = new(); break;
+            case "empty phone":
+            case "no phone label":
+                contact.Number.Add(new ContactAttachment.Types.Phone { Type = ContactAttachment.Types.Phone.Types.Type.Home,
+                    Value = variant == "empty phone" ? "" : "unvalidated" });
+                break;
+            case "empty email":
+            case "no email label":
+                contact.Email.Add(new ContactAttachment.Types.Email { Type = ContactAttachment.Types.Email.Types.Type.Home,
+                    Value = variant == "empty email" ? "" : "unvalidated" });
+                break;
+            case "empty address": contact.Address.Add(new ContactAttachment.Types.PostalAddress { Type = ContactAttachment.Types.PostalAddress.Types.Type.Home }); break;
+            case "nickname": contact.Nickname = new() { Given = "Given", Family = "Family" }; break;
+            case "given nickname": contact.Nickname = new() { Given = "Given" }; break;
+            case "empty nickname": contact.Nickname = new(); break;
+            case "valid ACI": contact.Aci = ByteString.CopyFrom(new byte[16]); break;
+            case "invalid ACI": contact.Aci = ByteString.CopyFrom(new byte[15]); break;
+        }
+        Check(() => new MessageRules(Recipients()).Contact(message), error);
+    }
+
+    /// <summary>Distinguishes gift badge presentation states and decodes the recorded receipt fields.</summary>
+    [TestMethod]
+    [DataRow(GiftBadge.Types.State.Redeemed, true, null)]
+    [DataRow(GiftBadge.Types.State.Redeemed, false, "receipt credential presentation failed to deserialize")]
+    [DataRow(GiftBadge.Types.State.Failed, true, "state was FAILED but presentation was non-empty")]
+    [DataRow(GiftBadge.Types.State.Failed, false, null)]
+    public void GiftBadgePresentation(GiftBadge.Types.State state, bool present, string? error)
+    {
+        byte[] randomness = Enumerable.Repeat((byte)33, 32).ToArray();
+        byte[] serial = Enumerable.Repeat((byte)59, 16).ToArray();
+        const ulong Expiration = 123456789uL * 86400;
+        var server = ServerSecretParams.Generate(randomness);
+        var parameters = server.GetPublicParams();
+        var context = ReceiptCredentialRequestContext.Create(serial, randomness);
+        var issued = context.Request.Issue(server, Expiration, 6, randomness);
+        byte[] presentation = context.Receive(parameters, issued).Present(parameters, randomness).Serialize();
+        var badge = new GiftBadge { State = state, ReceiptCredentialPresentation = present ? ByteString.CopyFrom(presentation) : ByteString.Empty };
+        Check(() => GiftBadgeRules.Parse(badge), error);
+        if (state == GiftBadge.Types.State.Redeemed && present)
+        {
+            var valid = JsonSerializer.SerializeToElement(GiftBadgeRules.Parse(badge)).GetProperty("GiftBadge").GetProperty("Valid");
+            Assert.AreEqual("Redeemed", valid.GetProperty("state").GetString());
+            var receipt = valid.GetProperty("receipt_credential_presentation");
+            Assert.AreEqual(Expiration, receipt.GetProperty("receipt_expiration_time").GetUInt64());
+            Assert.AreEqual(6uL, receipt.GetProperty("receipt_level").GetUInt64());
+        }
+    }
+
+    private static RecipientRules ContentRecipients()
+    {
+        var recipients = Recipients();
+        recipients.Add(new Recipient { Id = 8, Contact = new Contact { Pni = ByteString.CopyFrom(new byte[16]), Registered = new() } });
+        return recipients;
+    }
+}

@@ -92,6 +92,10 @@ public sealed class BackupWireTests
         Assert.AreEqual(expected, Assert.ThrowsExactly<FormatException>(() => BackupArguments.ParseHexBytes(value, 2)).Message);
     }
 
+    /// <summary>Decodes a valid fixed-width hexadecimal argument.</summary>
+    [TestMethod]
+    public void HexArgumentValue() => CollectionAssert.AreEqual(new byte[] { 0xab, 0xcd }, BackupArguments.ParseHexBytes("abcd", 2));
+
     /// <summary>Checks the upstream URL scrambler vectors.</summary>
     [TestMethod]
     [DataRow("", "")]
