@@ -198,6 +198,41 @@ function usmcFields(content) {
 }
 
 const operations = {
+  zkServerParams({ randomness, secret, publicParams, signature, message }) {
+    const server = secret ? new zkgroup.ServerSecretParams(decode(secret)) : zkgroup.ServerSecretParams.generateWithRandom(decode(randomness));
+    if (signature) {
+      new zkgroup.ServerPublicParams(decode(publicParams)).verifySignature(decode(message), new zkgroup.NotarySignature(decode(signature)));
+    }
+    return { secret: encode(server.serialize()), publicParams: encode(server.getPublicParams().serialize()),
+      signature: encode(server.signWithRandom(decode(randomness), decode(message)).serialize()) };
+  },
+  zkGenericServerParams({ randomness, secret }) {
+    const server = secret ? new zkgroup.GenericServerSecretParams(decode(secret)) : zkgroup.GenericServerSecretParams.generateWithRandom(decode(randomness));
+    return { secret: encode(server.serialize()), publicParams: encode(server.getPublicParams().serialize()) };
+  },
+  zkAuthIssue({ secret, aci, pni, salt, redemptionTime, randomness }) {
+    const server = new zkgroup.ServerZkAuthOperations(new zkgroup.ServerSecretParams(decode(secret)));
+    const account = signal.Aci.parseFromServiceIdString(aci);
+    const random = decode(randomness);
+    const response = pni ? server.issueAuthCredentialWithPniZkcWithRandom(random, account, signal.Pni.parseFromServiceIdString(pni), redemptionTime)
+      : server.issueAuthCredentialZkcWithoutPniWithRandom(random, account, decode(salt), redemptionTime);
+    return { response: encode(response.serialize()) };
+  },
+  zkAuthPresent({ publicParams, group, aci, pni, salt, redemptionTime, response, randomness }) {
+    const client = new zkgroup.ClientZkAuthOperations(new zkgroup.ServerPublicParams(decode(publicParams)));
+    const account = signal.Aci.parseFromServiceIdString(aci);
+    const issued = new zkgroup.AuthCredentialWithPniResponse(decode(response));
+    const credential = pni ? client.receiveAuthCredentialWithPniAsServiceId(account, signal.Pni.parseFromServiceIdString(pni), redemptionTime, issued)
+      : client.receiveAuthCredentialWithoutPni(account, decode(salt), redemptionTime, issued);
+    const presentation = client.createAuthCredentialWithPniPresentationWithRandom(decode(randomness), new zkgroup.GroupSecretParams(decode(group)), credential);
+    return { credential: encode(credential.serialize()), presentation: encode(presentation.serialize()) };
+  },
+  zkAuthVerify({ secret, group, presentation, now }) {
+    const server = new zkgroup.ServerZkAuthOperations(new zkgroup.ServerSecretParams(decode(secret)));
+    server.verifyAuthCredentialPresentation(new zkgroup.GroupPublicParams(decode(group)),
+      new zkgroup.AuthCredentialPresentation(decode(presentation)), new Date(now * 1000));
+    return { valid: true };
+  },
   zkGroupDerive({ masterKey }) {
     const secret = zkgroup.GroupSecretParams.deriveFromMasterKey(new zkgroup.GroupMasterKey(decode(masterKey)));
     const publicParams = secret.getPublicParams();
