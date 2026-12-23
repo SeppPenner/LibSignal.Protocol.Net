@@ -291,6 +291,234 @@ public sealed class SignalRouteTests
                 [new(new RouteHistory.RouteKey("example", port, "192.0.2.1"), _ => connect())]);
     }
 
+    /// <summary>Continues after a failed WebSocket upgrade and connects on the next route.</summary>
+    [TestMethod]
+    public async Task WebSocketUpgradeFallsBack()
+    {
+        using var rejected = new LocalSignalWebSocket();
+        using var accepted = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider();
+        var options = new SignalNetworkOptions { TimeProvider = clock, UseIpv6 = false, UseDnsOverHttps = false };
+        var first = new SignalCensorshipRoutes.Front("localhost", "first.example", "/first", rejected.Trust, rejected.Uri.Port);
+        var second = new SignalCensorshipRoutes.Front("localhost", "second.example", "/second", accepted.Trust, accepted.Uri.Port);
+        Task failure = rejected.RunAsync(async (stream, request, token) =>
+        {
+            StringAssert.StartsWith(request, "GET /first/v1/websocket/ HTTP/1.1\r\n");
+            await stream.WriteAsync("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), token);
+        });
+        Task success = accepted.RunAsync(async (stream, request, token) =>
+        {
+            StringAssert.StartsWith(request, "GET /second/v1/websocket/ HTTP/1.1\r\n");
+            using var socket = await LocalSignalWebSocket.UpgradeAsync(stream, request, "", token);
+            await socket.SendAsync(new byte[] { 1 }.AsMemory(), WebSocketMessageType.Binary, true, token);
+        });
+        await using var winner = await SignalWebSocket.ConnectAsync(new Uri("wss://service.invalid/v1/websocket/"),
+            new SignalSockets(options, []), options, new Dictionary<string, string>(), accepted.Token,
+            configuredRoutes: [new(first), new(second)]);
+        CollectionAssert.AreEqual(new byte[] { 1 }, (await winner.ReceiveAsync(accepted.Token)).Payload.ToArray());
+        Assert.AreEqual(TimeSpan.Zero, options.Routes.Now);
+        await Task.WhenAll(failure, success);
+    }
+
+    /// <summary>Times out a WebSocket upgrade at the configured virtual deadline.</summary>
+    [TestMethod]
+    public async Task WebSocketUpgradeDeadline()
+    {
+        using var local = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider();
+        var options = new SignalNetworkOptions
+        {
+            TimeProvider = clock, ConnectTimeout = TimeSpan.FromSeconds(31), Tls = local.Trust,
+            UseIpv6 = false, UseDnsOverHttps = false,
+        };
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task server = local.RunAsync((_, _, _) =>
+        {
+            received.SetResult();
+            return release.Task;
+        });
+        Task<SignalWebSocket> connection = SignalWebSocket.ConnectAsync(local.Uri, new SignalSockets(options, []),
+            options, new Dictionary<string, string>(), local.Token);
+        try
+        {
+            await received.Task.WaitAsync(local.Token);
+            clock.Advance(TimeSpan.FromMilliseconds(30999));
+            Assert.IsFalse(connection.IsCompleted);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() => connection.WaitAsync(local.Token));
+            Assert.AreEqual(options.ConnectTimeout, options.Routes.Now);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await server;
+        }
+    }
+
+    /// <summary>Records service cooldowns only for the corresponding confirmed upgrade rejections.</summary>
+    [TestMethod]
+    [DataRow(508, true)]
+    [DataRow(429, true)]
+    [DataRow(400, false)]
+    [DataRow(401, false)]
+    [DataRow(403, false)]
+    public async Task ConfirmedUpgradeRejectionRecordsServiceCooldown(int status, bool backsOff)
+    {
+        using var local = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider();
+        var options = new SignalNetworkOptions { TimeProvider = clock, UseIpv6 = false, UseDnsOverHttps = false };
+        var front = new SignalCensorshipRoutes.Front("localhost", "front.example", "/service", local.Trust, local.Uri.Port);
+        var service = new Uri("wss://service.invalid/v1/websocket/");
+        var key = new RouteHistory.RouteKey(service.IdnHost, service.Port, "");
+        Task server = local.RunAsync(async (stream, _, token) =>
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 {status} Rejected\r\nx-signal-timestamp: 1\r\nContent-Length: 0\r\n\r\n"), token));
+        Assert.AreEqual(TimeSpan.Zero, options.Services.Delay(key, options.Services.Now));
+        var error = await Assert.ThrowsExactlyAsync<SignalUpgradeException>(() => SignalWebSocket.ConnectAsync(service,
+            new SignalSockets(options, []), options, new Dictionary<string, string>(), local.Token, useHttp2: true,
+            configuredRoutes: [new(front)]));
+        Assert.AreEqual(status, (int)error.StatusCode);
+        Assert.IsTrue(error.IsServerRejection);
+        Assert.AreEqual(backsOff, options.Services.Delay(key, options.Services.Now) > TimeSpan.Zero);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.AreEqual(TimeSpan.Zero, options.Services.Delay(key, options.Services.Now));
+        await server;
+    }
+
+    /// <summary>Stops a shared WebSocket, HTTP/2 or preconnection route race on a local interface abort.</summary>
+    [TestMethod]
+    public async Task ClientAbortStopsSharedRace()
+    {
+        var clock = new FakeTimeProvider();
+        var routes = new RouteHistory(clock);
+        var services = new RouteHistory(clock);
+        var service = new RouteHistory.RouteKey("example", 443, "");
+        var abort = new RouteInterfaceChangedException();
+        int alternativeAttempts = 0;
+        Task<Stream> race = RouteConnector.RaceAsync<Stream>([_ => Task.FromResult<RouteConnector.Candidate<Stream>[]>(
+        [
+            new(service with { Address = "192.0.2.1" }, _ => Task.FromException<Stream>(abort)),
+            new(service with { Address = "192.0.2.2" }, _ =>
+            {
+                alternativeAttempts++;
+                return Task.FromResult<Stream>(new MemoryStream());
+            }),
+        ])], clock, routes, default, service: service, serviceHistory: services);
+        Assert.AreSame(abort, await Assert.ThrowsExactlyAsync<RouteInterfaceChangedException>(() => race));
+        Assert.AreEqual(0, alternativeAttempts);
+        Assert.AreEqual(TimeSpan.Zero, routes.Delay(service with { Address = "192.0.2.1" }, routes.Now));
+        Assert.AreEqual(TimeSpan.Zero, services.Delay(service, services.Now));
+    }
+
+    /// <summary>Reschedules queued addresses and keeps their spacing after a network change during the race.</summary>
+    [TestMethod]
+    public async Task NetworkChangeReschedulesQueuedRoutes()
+    {
+        var spacing = TimeSpan.FromMilliseconds(300);
+        var clock = new ObservedClock(spacing);
+        var history = new RouteHistory(clock);
+        var first = new RouteHistory.RouteKey("example", 443, "192.0.2.1");
+        var second = first with { Address = "192.0.2.2" };
+        history.Record([new(first, history.Now, false), new(second, history.Now, false)]);
+        TimeSpan[] starts = new TimeSpan[2];
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Task<Stream> race = RouteConnector.RaceAsync<Stream>([_ => Task.FromResult<RouteConnector.Candidate<Stream>[]>(
+        [
+            new(first, _ =>
+            {
+                starts[0] = history.Now;
+                return Task.FromException<Stream>(new IOException());
+            }),
+            new(second, _ =>
+            {
+                starts[1] = history.Now;
+                return Task.FromResult<Stream>(new MemoryStream());
+            }),
+        ])], clock, history, stop.Token);
+        var resetAt = TimeSpan.FromMilliseconds(500);
+        clock.Advance(resetAt);
+        Assert.IsFalse(race.IsCompleted);
+        history.Reset();
+        await clock.TimerRegistered.WaitAsync(stop.Token);
+        clock.Advance(spacing);
+        using Stream winner = await race.WaitAsync(stop.Token);
+        CollectionAssert.AreEqual(new[] { resetAt, resetAt + spacing }, starts);
+    }
+
+    /// <summary>Uses the greater of service and route cooldowns before adding address spacing.</summary>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public async Task ServiceAndRouteCooldowns(int routeFailures)
+    {
+        var service = new RouteHistory.RouteKey("example", 443, "");
+        var first = service with { Address = "192.0.2.1" };
+        var second = service with { Address = "192.0.2.2" };
+        var setupClock = new FakeTimeProvider();
+        var setupHistory = new RouteHistory(setupClock);
+        setupHistory.Record(Enumerable.Repeat(new RouteHistory.Outcome(second, TimeSpan.Zero, false), routeFailures).ToArray());
+        setupHistory.Record([new(service, TimeSpan.Zero, false)]);
+        TimeSpan serviceDelay = setupHistory.Delay(service, TimeSpan.Zero);
+        TimeSpan routeDelay = setupHistory.Delay(second, TimeSpan.Zero);
+        TimeSpan spacing = TimeSpan.FromMilliseconds(300);
+        TimeSpan secondStart = (routeDelay > serviceDelay ? routeDelay : serviceDelay) + spacing;
+        // Task.Delay registers its timer at whole-millisecond resolution.
+        var clock = new ObservedClock(TimeSpan.FromMilliseconds(Math.Floor((secondStart - serviceDelay).TotalMilliseconds)));
+        var history = new RouteHistory(clock);
+        var services = new RouteHistory(clock);
+        history.Record(Enumerable.Repeat(new RouteHistory.Outcome(second, TimeSpan.Zero, false), routeFailures).ToArray());
+        services.Record([new(service, TimeSpan.Zero, false)]);
+        TimeSpan[] starts = new TimeSpan[2];
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Task<Stream> race = RouteConnector.RaceAsync<Stream>([_ => Task.FromResult<RouteConnector.Candidate<Stream>[]>(
+        [new(first, _ => Fail(0)), new(second, _ => Fail(1))])], clock, history, stop.Token,
+            service: service, serviceHistory: services);
+        clock.Advance(serviceDelay);
+        await clock.TimerRegistered.WaitAsync(stop.Token);
+        clock.Advance(secondStart - serviceDelay);
+        await Assert.ThrowsExactlyAsync<IOException>(() => race.WaitAsync(stop.Token));
+        CollectionAssert.AreEqual(new[] { serviceDelay, secondStart }, starts);
+
+        Task<Stream> Fail(int index)
+        {
+            starts[index] = history.Now;
+            return Task.FromException<Stream>(new IOException("Connection refused."));
+        }
+    }
+
+    /// <summary>Retains failed route outcomes from preconnection and prioritizes the previously successful route.</summary>
+    [TestMethod]
+    public async Task PreconnectionRecordsOutcomes()
+    {
+        var clock = new FakeTimeProvider();
+        var history = new RouteHistory(clock);
+        var bad = new RouteHistory.RouteKey("example", 443, "192.0.2.1");
+        var good = bad with { Address = "192.0.2.2" };
+        int failures = 0;
+        int successes = 0;
+        Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>[] providers =
+        [
+            _ => Task.FromResult<RouteConnector.Candidate<Stream>[]>([new(bad, _ =>
+            {
+                failures++;
+                return Task.FromException<Stream>(new IOException("Connection refused."));
+            })]),
+            _ => Task.FromResult<RouteConnector.Candidate<Stream>[]>([new(good, _ =>
+            {
+                successes++;
+                return Task.FromResult<Stream>(new MemoryStream());
+            })]),
+        ];
+        using Stream preconnected = await RouteConnector.RaceAsync(providers, clock, history, default, preconnecting: true);
+        Assert.AreEqual(1, failures);
+        Assert.AreEqual(1, successes);
+        Assert.IsTrue(history.Delay(bad, history.Now) > TimeSpan.Zero);
+        using Stream connected = await RouteConnector.RaceAsync(providers, clock, history, default);
+        Assert.AreEqual(1, failures);
+        Assert.AreEqual(2, successes);
+    }
+
     /// <summary>Checks the production and staging fronting paths, provider selection, and user proxy precedence.</summary>
     [TestMethod]
     [DataRow(false)]

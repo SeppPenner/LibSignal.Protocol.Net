@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using KeysRpc = LibSignal.Net.Grpc.Keys;
 using MessagesRpc = LibSignal.Net.Grpc.Messages;
@@ -230,6 +231,7 @@ public sealed class SignalGrpcTests
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var tls = new LocalSignalWebSocket();
+        using var rejected = new LocalSignalWebSocket();
         var builder = WebApplication.CreateSlimBuilder([]);
         builder.WebHost.ConfigureKestrel(server =>
             server.Listen(IPAddress.Loopback, 0, listen =>
@@ -259,10 +261,13 @@ public sealed class SignalGrpcTests
         });
         await app.StartAsync(stop.Token);
         var address = new UriBuilder(System.Linq.Enumerable.Single(app.Urls)) { Host = fronted ? "service.invalid" : "localhost" }.Uri;
-        var options = new SignalNetworkOptions { Tls = tls.Trust, UseIpv6 = false, UseDnsOverHttps = false };
+        var clock = new FakeTimeProvider();
+        var options = new SignalNetworkOptions { Tls = tls.Trust, TimeProvider = clock, UseIpv6 = false, UseDnsOverHttps = false };
+        var bad = new SignalCensorshipRoutes.Front("localhost", "bad.example", "/bad", rejected.Trust, rejected.Uri.Port, Http2: true);
         var front = new SignalCensorshipRoutes.Front("localhost", "front.example", "/service", tls.Trust, address.Port, Http2: true);
+        Task failedRoute = fronted ? rejected.RunTlsAsync((_, _) => Task.CompletedTask) : Task.CompletedTask;
         using var invoker = new HttpMessageInvoker(new SignalSockets(options, [IPAddress.Loopback], address.IdnHost)
-            .CreateHttpServiceHandler(address, configuredRoutes: fronted ? [new(front)] : null));
+            .CreateHttpServiceHandler(address, configuredRoutes: fronted ? [new(bad), new(front)] : null));
         using var client = new SignalGrpcClient(address, invoker, new Dictionary<string, string>(), options, ownsTransport: false);
         if (keys)
             await Exchange(KeysRpc.KeysReflection.Descriptor.FindTypeByName<Google.Protobuf.Reflection.ServiceDescriptor>("KeysAnonymous")
@@ -270,6 +275,9 @@ public sealed class SignalGrpcTests
         else
             await Exchange(MessagesRpc.MessagesReflection.Descriptor.FindTypeByName<Google.Protobuf.Reflection.ServiceDescriptor>("Messages")
                 .FindMethodByName("GetMessages"), MessagesRpc.GetMessagesRequest.Parser, MessagesRpc.GetMessagesResponse.Parser);
+        await failedRoute.WaitAsync(stop.Token);
+        if (fronted)
+            Assert.IsTrue(options.Routes.Delay(new RouteHistory.RouteKey("localhost", rejected.Uri.Port, "127.0.0.1"), TimeSpan.Zero) > TimeSpan.Zero);
 
         async Task Exchange<TRequest, TResponse>(Google.Protobuf.Reflection.MethodDescriptor method,
             MessageParser<TRequest> requestParser, MessageParser<TResponse> responseParser)

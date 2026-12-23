@@ -103,7 +103,8 @@ internal static class RouteConnector
                         serviceSucceeded = true;
                         return connection;
                     }
-                    catch (Exception error) when (IsRouteFailure(error) && isFatal?.Invoke(error) != true)
+                    catch (Exception error) when (IsRouteFailure(error) && error is not RouteInterfaceChangedException &&
+                        isFatal?.Invoke(error) != true)
                     {
                         if (diagnoseUntrustedCertificate && attempt.Started < certificateFailureStart &&
                             SignalUntrustedCertificateException.Find(error) is { } untrustedCertificate)
@@ -151,8 +152,6 @@ internal static class RouteConnector
                 if (queue.TryPeek(out Candidate<T> candidate, out var schedule))
                 {
                     TimeSpan nextStart = lastStart + PendingConnectionDelay * pending.Count;
-                    if (nextStart < earliest)
-                        nextStart = earliest;
                     TimeSpan due = schedule.Due > nextStart ? schedule.Due : nextStart;
                     if (due <= now)
                     {
@@ -212,8 +211,12 @@ internal static class RouteConnector
         (certificateFailure ?? failure)?.Throw();
         throw new IOException("No route connected.");
 
-        void Enqueue(Candidate<T> route, TimeSpan now, int group, int index) =>
-            queue.Enqueue(route, (now + AddressDelay * index + history.Delay(route.Key, now), group, index));
+        void Enqueue(Candidate<T> route, TimeSpan now, int group, int index)
+        {
+            TimeSpan afterRouteCooldown = now + history.Delay(route.Key, now);
+            TimeSpan available = afterRouteCooldown > earliest ? afterRouteCooldown : earliest;
+            queue.Enqueue(route, (available + AddressDelay * index, group, index));
+        }
     }
 
     internal static IReadOnlyList<RouteHistory.Outcome> ClassifyOutcomes(List<RouteHistory.Outcome> outcomes)

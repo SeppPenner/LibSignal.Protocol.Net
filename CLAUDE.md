@@ -53,6 +53,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Preserve the independent TLS SNI and HTTP authority on fronted routes, and apply the applicable trust anchors and ALPN to each TLS layer. Keep the plaintext Signal proxy URL behind the development testing option.
 - Apply the selected HTTPS route's path prefix to the escaped path and query. Reuse an HTTP connection only for its selected authority, path prefix and protocol.
 - Match preconnected TLS sockets by resolved route and ALPN. Consume them only for authenticated chat, and retain service cooldowns across local network changes.
+- Schedule address spacing after applying the greater of the service cooldown and the route cooldown. Test timing and interface changes with a virtual clock.
 - Keep the bundled gRPC method paths and protobuf types aligned with the service descriptors. Apply the descriptor's authentication requirement when constructing requests and verify service-specific conversions with local fakes.
 - Authenticate the message backup container before opening its compressed payload. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
 

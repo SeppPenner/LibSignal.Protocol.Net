@@ -46,7 +46,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         try
         {
             return await RouteConnector.RaceAsync(providers, network.TimeProvider, network.Routes, timeout.Token,
-                error => error is RouteInterfaceChangedException or SignalUpgradeException { IsFatal: true },
+                error => error is SignalUpgradeException { IsFatal: true },
                 service: new RouteHistory.RouteKey(uri.IdnHost, uri.Port, ""),
                 serviceHistory: network.Services,
                 coolDownService: error => error is SignalUpgradeException upgrade && upgrade.CoolsDownService,
@@ -101,7 +101,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         try
         {
             Preconnection winner = await RouteConnector.RaceAsync(providers, network.TimeProvider, network.Routes,
-                stop.Token, error => error is RouteInterfaceChangedException,
+                stop.Token,
                 service: new RouteHistory.RouteKey(uri.IdnHost, uri.Port, ""), serviceHistory: network.Services,
                 preconnecting: true).ConfigureAwait(false);
             network.Preconnected.Save(winner.Route, winner.Connection, winner.Established);

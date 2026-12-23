@@ -120,7 +120,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         var providers = routes.Select(route =>
             (Func<CancellationToken, Task<RouteConnector.Candidate<HttpRoute>[]>>)(stop => Resolve(route, stop))).ToArray();
         return RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, cancellationToken,
-            error => error is RouteInterfaceChangedException, diagnoseUntrustedCertificate: true);
+            diagnoseUntrustedCertificate: true);
 
         async Task<RouteConnector.Candidate<HttpRoute>[]> Resolve(SignalCensorshipRoutes.Route route, CancellationToken token)
         {

@@ -262,7 +262,7 @@ classification. An untrusted self-issued certificate supplies the error after ro
 unless a later route connects or returns a fatal error. Its detection uses the .NET chain
 and certificate status. Tests cover loopback certificate rejection and confirmed upgrade
 statuses, including how Retry-After controls service backoff. Additional Rust connect-state
-cases still need C# counterparts.
+cases are covered in Stage 7d.
 
 `SignalGrpcClient` exposes typed requests and responses for all 115 RPCs in the bundled
 service schemas. Local fakes verify every unary route and protobuf type. The transport follows
@@ -295,6 +295,23 @@ coverage.
   cover reused HTTP/1.1 connections, HTTP/2 streaming on a configured HTTP/2 front, and generic
   chat HTTPS fallback to the deployed HTTP/1.1 fronting configuration. The deployed gRPC
   client requires an HTTP/2 route.
+- The connect-state tests use a virtual clock for route scheduling and deadlines. The
+  scheduler adds address spacing after taking the greater of the per-route cooldown and
+  the remaining service cooldown. A local interface abort stops the shared route race.
+
+| Upstream test in `rust/net/src/connect_state.rs` | C# counterpart |
+|---|---|
+| `connect_ws_successful` | `SignalRouteTests.WebSocketUpgradeFallsBack` |
+| `connect_ws_timeout` | `SignalRouteTests.WebSocketUpgradeDeadline` and `OverallTimeoutDoesNotApplyPartialOutcomes` |
+| `service_wide_error_is_recorded` | `SignalRouteTests.ServiceCooldownSurvivesInterfaceReset` |
+| `ws_rejected_status_controls_service_wide_backoff` | `SignalRouteTests.ConfirmedUpgradeRejectionRecordsServiceCooldown` (five statuses) |
+| `client_abort_transport_error_is_fatal`, `client_abort_transport_error_is_fatal_for_h2` | `SignalRouteTests.ClientAbortStopsSharedRace` and `InterfaceChangeAbortsConnection` |
+| `self_signed_cert_is_reported_as_dedicated_error` | `SignalRouteTests.UntrustedCertificateAsFallback` |
+| `cooldowns_reset_on_network_change_even_during_connect` | `SignalRouteTests.NetworkChangeReschedulesQueuedRoutes` |
+| `service_level_cooldowns_are_applied_too`, `service_level_cooldowns_do_not_stack_with_route_cooldowns` | `SignalRouteTests.ServiceAndRouteCooldowns` |
+| `connect_h2_successful` | `SignalGrpcTests.BidirectionalStreaming` (HTTP/2 fronting case with failed ALPN on the first route) |
+| `outcome_processing::outcome_processing_long_term_vs_short_term` | `SignalRouteTests.ClassifiesDirectAndProxiedOutcomes` (six permutations) |
+| `preconnect_records_outcomes` | `SignalRouteTests.PreconnectionRecordsOutcomes` and `TlsPreconnectTests.AuthenticatedChatConsumesSavedTlsSocket` |
 
 ## Stage 8 verification
 
