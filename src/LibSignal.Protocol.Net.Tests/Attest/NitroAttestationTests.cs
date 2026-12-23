@@ -83,4 +83,91 @@ public sealed class NitroAttestationTests
         Assert.ThrowsExactly<AttestationException>(() =>
             NitroAttestation.VerifyDocument(writer.Encode(), DateTimeOffset.FromUnixTimeSeconds(1684362463)));
     }
+
+    /// <summary>Rejects malformed attestation document fields before certificate or signature validation.</summary>
+    [TestMethod]
+    [DataRow("non-string key")]
+    [DataRow("module_id")]
+    [DataRow("digest")]
+    [DataRow("timestamp")]
+    [DataRow("empty PCR map")]
+    [DataRow("large PCR map")]
+    [DataRow("PCR index")]
+    [DataRow("PCR length")]
+    [DataRow("empty certificate")]
+    [DataRow("certificate length")]
+    [DataRow("public_key")]
+    [DataRow("user_data")]
+    [DataRow("nonce")]
+    public void InvalidDocument(string field)
+    {
+        NitroCoseSign1 value = NitroCoseSign1.Parse(SgxAttestationTests.Read(FirstFixture));
+        var source = new CborReader(value.Payload);
+        var fields = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal);
+        source.ReadStartMap();
+        while (source.PeekState() != CborReaderState.EndMap)
+            fields.Add(source.ReadTextString(), source.ReadEncodedValue());
+        source.ReadEndMap();
+
+        var changed = new CborWriter();
+        string target = field;
+        switch (field)
+        {
+            case "module_id":
+                changed.WriteTextString("");
+                break;
+            case "digest":
+                changed.WriteTextString("SHA256");
+                break;
+            case "timestamp":
+                changed.WriteInt32(0);
+                break;
+            case "empty PCR map":
+            case "large PCR map":
+            case "PCR index":
+            case "PCR length":
+                target = "pcrs";
+                int count = field == "empty PCR map" ? 0 : field == "large PCR map" ? 33 : 1;
+                changed.WriteStartMap(count);
+                for (int i = 0; i < count; i++)
+                {
+                    changed.WriteInt32(field == "PCR index" ? 32 : i);
+                    changed.WriteByteString(new byte[field == "PCR length" ? 8 : 48]);
+                }
+                changed.WriteEndMap();
+                break;
+            case "empty certificate":
+            case "certificate length":
+                target = "certificate";
+                changed.WriteByteString(new byte[field == "empty certificate" ? 0 : 1025]);
+                break;
+            default:
+                changed.WriteByteString(new byte[field == "public_key" ? 1025 : 513]);
+                break;
+        }
+
+        fields[target] = changed.Encode();
+        var writer = new CborWriter();
+        writer.WriteStartMap(fields.Count);
+        foreach (var (name, data) in fields)
+        {
+            if (name == "non-string key")
+                writer.WriteInt32(42);
+            else
+                writer.WriteTextString(name);
+            writer.WriteEncodedValue(data.Span);
+        }
+        writer.WriteEndMap();
+        var cose = new CborWriter();
+        cose.WriteStartArray(4);
+        cose.WriteByteString(value.Protected);
+        cose.WriteStartMap(0);
+        cose.WriteEndMap();
+        cose.WriteByteString(writer.Encode());
+        cose.WriteByteString(value.Signature);
+        cose.WriteEndArray();
+        AttestationException error = Assert.ThrowsExactly<AttestationException>(() => NitroAttestation.VerifyDocument(
+            cose.Encode(), DateTimeOffset.FromUnixTimeSeconds(1684362463)));
+        Assert.IsFalse(error.Message.Contains("signature", StringComparison.Ordinal));
+    }
 }

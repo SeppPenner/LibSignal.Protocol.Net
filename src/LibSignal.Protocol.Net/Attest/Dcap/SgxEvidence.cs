@@ -107,7 +107,7 @@ internal sealed class SgxEvidence : IExpireable, IDisposable
             throw new AttestationException("SGX report data does not bind the attested payload.");
     }
 
-    private static Dictionary<string, byte[]> ParseClaims(ReadOnlySpan<byte> bytes)
+    internal static Dictionary<string, byte[]> ParseClaims(ReadOnlySpan<byte> bytes)
     {
         if (TakeUInt64(ref bytes) != 1)
             throw new AttestationException("Unsupported SGX custom claims version.");

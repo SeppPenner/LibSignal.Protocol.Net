@@ -61,14 +61,14 @@ internal sealed class SgxCollateral : IDisposable
 
     internal void Validate(CertChain pck, ReadOnlySpan<byte> rootPoint, DateTimeOffset now, bool allowHistoricFixture)
     {
-        int minimum = allowHistoricFixture ? 12 : MinimumEvaluationNumber;
         if (now > Tcb.NextUpdate || now > Qe.NextUpdate ||
             !ValidEvaluationNumber(Tcb.EvaluationNumber) || !ValidEvaluationNumber(Qe.EvaluationNumber))
             throw new AttestationException("SGX collateral is expired or has an outdated evaluation number.");
 
         X509Certificate2 root = TcbChain.Root;
+        using ECDsa? rootKey = root.GetECDsaPublicKey();
         if (!root.PublicKey.EncodedKeyValue.RawData.AsSpan().SequenceEqual(rootPoint) ||
-            root.PublicKey.Oid.Value != "1.2.840.10045.2.1")
+            rootKey?.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7")
             throw new AttestationException("The SGX root key does not match Intel's pinned key.");
         BcCertificate parsedRoot = ParseCertificate(root);
         parsedRoot.Verify(parsedRoot.GetPublicKey());
@@ -89,7 +89,7 @@ internal sealed class SgxCollateral : IDisposable
         }
 
         bool ValidEvaluationNumber(ushort number) =>
-            number >= MinimumEvaluationNumber || (allowHistoricFixture && number == minimum);
+            number >= MinimumEvaluationNumber || (allowHistoricFixture && number == 12);
     }
 
     private void CheckChainRevocation(CertChain chain)
@@ -140,6 +140,7 @@ internal sealed class SgxCollateral : IDisposable
         if (crl.GetExtensionValue(X509Extensions.AuthorityKeyIdentifier) is null ||
             crl.GetExtensionValue(X509Extensions.CrlNumber) is null ||
             crl.GetExtensionValue(X509Extensions.DeltaCrlIndicator) is not null ||
+            crl.GetExtensionValue(X509Extensions.IssuingDistributionPoint) is not null ||
             crl.GetCriticalExtensionOids()?.Count > 0)
             throw new AttestationException("SGX revocation list contains unsupported or missing extensions.");
         return crl;

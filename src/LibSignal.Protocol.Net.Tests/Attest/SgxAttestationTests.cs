@@ -123,6 +123,75 @@ public sealed class SgxAttestationTests
         Assert.AreEqual((byte)4, extension.Components[0]);
     }
 
+    /// <summary>Reads both Open Enclave custom claim name formats and verifies strict buffer accounting.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void CustomClaims(bool terminated)
+    {
+        string[] names = ["first_claim", "SECOND CLAIM", "\U0001F949 Claim"];
+        byte[][] values = ["foo"u8.ToArray(), "bar"u8.ToArray(), "baz"u8.ToArray()];
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true);
+        writer.Write(1UL);
+        writer.Write((ulong)names.Length);
+        for (int i = 0; i < names.Length; i++)
+        {
+            byte[] name = Encoding.UTF8.GetBytes(names[i] + (terminated ? "\0" : ""));
+            writer.Write((ulong)name.Length);
+            writer.Write((ulong)values[i].Length);
+            writer.Write(name);
+            writer.Write(values[i]);
+        }
+        byte[] source = buffer.ToArray();
+        var parsed = SgxEvidence.ParseClaims(source);
+        Assert.HasCount(names.Length, parsed);
+        for (int i = 0; i < names.Length; i++)
+            CollectionAssert.AreEqual(values[i], parsed[names[i]]);
+        Assert.ThrowsExactly<AttestationException>(() => SgxEvidence.ParseClaims(source.AsSpan(0, 16)));
+        Assert.HasCount(0, SgxEvidence.ParseClaims([1, .. new byte[15]]));
+    }
+
+    /// <summary>Parses and verifies quote signatures from the older recorded DCAP evidence files.</summary>
+    [TestMethod]
+    [DataRow("dcap")]
+    [DataRow("dcap_v3")]
+    [DataRow("dcap-expired")]
+    public void RecordedQuoteSignatures(string fixture)
+    {
+        using var quote = new SgxEvidence(Read($"{fixture}.evidence"));
+        quote.VerifySignatures();
+        byte[] key = Read($"{fixture}.pubkey");
+        CollectionAssert.AreEqual(key.Length == 32 ? key : Convert.FromHexString(Encoding.ASCII.GetString(key).Trim()),
+            quote.Claims["pk"]);
+        Assert.ThrowsExactly<AttestationException>(() => SgxAttestation.Verify(Read($"{fixture}.evidence"),
+            Read($"{fixture}.endorsements"), quote.EnclaveMeasurement, [], DateTimeOffset.FromUnixTimeSeconds(1798020000)));
+    }
+
+    /// <summary>Rejects an unsupported quote version, certification key type, or missing signature section.</summary>
+    [TestMethod]
+    [DataRow("version")]
+    [DataRow("key type")]
+    [DataRow("truncation")]
+    public void BadQuoteEncoding(string variant)
+    {
+        byte[] source = Read("dcap.evidence");
+        switch (variant)
+        {
+            case "version":
+                source[0] = 4;
+                break;
+            case "key type":
+                int authLength = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(436 + 576));
+                source[436 + 578 + authLength]++;
+                break;
+            default:
+                source = source[..432];
+                break;
+        }
+        Assert.ThrowsExactly<AttestationException>(() => new SgxEvidence(source));
+    }
+
     /// <summary>Rejects tampering to the quote, its signatures, and its custom claim payload.</summary>
     [TestMethod]
     [DataRow(12)]
