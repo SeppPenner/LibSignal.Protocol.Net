@@ -109,6 +109,8 @@ public sealed partial class ChatConnection
             MakeHeaders("application/vnd.signal-messenger.mrm", authorization), cancellationToken).ConfigureAwait(false);
         if (response.StatusCode is 409 or 410)
             throw ReadMismatch(response, null);
+        if (response.StatusCode == 401)
+            throw new ChatResponseException(response, ChatFailureKind.ServiceSpecific);
         using JsonDocument document = ParseJson(response);
         if (!document.RootElement.TryGetProperty("uuids404", out var ids))
             return [];
@@ -153,6 +155,10 @@ public sealed partial class ChatConnection
             .ConfigureAwait(false);
         if (response.StatusCode is 409 or 410)
             throw ReadMismatch(response, destination);
+        if (response.StatusCode == 404 && !sync || response.StatusCode == 401 && authorization is not null)
+            throw new ChatResponseException(response, ChatFailureKind.ServiceSpecific);
+        if (response.StatusCode == 428 && authorization is null && ReadRateLimitChallenge(response) is { } challenge)
+            throw challenge;
         using JsonDocument document = ParseJson(response);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Expected a JSON object in the response.");

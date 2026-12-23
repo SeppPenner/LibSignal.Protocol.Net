@@ -157,6 +157,15 @@ public sealed class SignalUpgradeException : IOException
     /// <summary>Whether the upgrade error met the service's response confirmation rule.</summary>
     public bool IsServerRejection { get; }
 
+    /// <summary>The chat connection failure classification for this upgrade response.</summary>
+    public ChatFailureKind Kind => !IsServerRejection ? ChatFailureKind.Transport :
+        RetryAfterSeconds is not null ? ChatFailureKind.RetryLater : (int)StatusCode switch
+        {
+            403 => ChatFailureKind.DeviceDeregistered,
+            499 => ChatFailureKind.AppExpired,
+            _ => ChatFailureKind.Transport,
+        };
+
     internal bool IsFatal => IsServerRejection &&
         ((int)StatusCode is (>= 400 and < 500) or 508 || RetryAfterSeconds is not null);
 
@@ -169,7 +178,7 @@ public sealed class SignalUpgradeException : IOException
                 return null;
             var value = Headers.FirstOrDefault(header => header.Key.Equals("retry-after", StringComparison.OrdinalIgnoreCase))
                 .Value?.FirstOrDefault();
-            return ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out ulong seconds) ? seconds : null;
+            return uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out uint seconds) ? seconds : null;
         }
     }
 }

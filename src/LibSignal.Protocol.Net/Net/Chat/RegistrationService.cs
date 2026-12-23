@@ -21,11 +21,18 @@ namespace LibSignal.Net;
 /// <summary>A registration request failed. The response may carry the most recent session state.</summary>
 public sealed class RegistrationException : IOException
 {
-    internal RegistrationException(ChatResponse response, RegistrationSession? session)
+    internal RegistrationException(ChatResponse response, RegistrationSession? session, RegistrationError? error = null,
+        VerificationCodeDeliveryFailure? delivery = null, RegistrationLockInfo? registrationLock = null)
         : base($"The registration service returned HTTP {response.StatusCode}.")
     {
         Response = response;
         Session = session;
+        Error = error;
+        DeliveryFailure = delivery;
+        RegistrationLock = registrationLock;
+        Challenge = response.StatusCode == 428 ? ChatConnection.ReadRateLimitChallenge(response)?.Challenge : null;
+        Kind = Error is not null ? ChatFailureKind.ServiceSpecific : Challenge is not null ? ChatFailureKind.Challenge :
+            ChatResponseException.Classify(response);
     }
 
     /// <summary>The HTTP error response from the registration service.</summary>
@@ -34,6 +41,16 @@ public sealed class RegistrationException : IOException
     public RegistrationSession? Session { get; }
     /// <summary>The retry delay in seconds, if provided.</summary>
     public ulong? RetryAfterSeconds => ChatConnection.ReadNumericHeader(Response.Headers, "retry-after");
+    /// <summary>The failure classification used by the Signal chat API.</summary>
+    public ChatFailureKind Kind { get; }
+    /// <summary>The endpoint-specific error, when the response maps to one.</summary>
+    public RegistrationError? Error { get; }
+    /// <summary>The delivery failure information returned for a verification code.</summary>
+    public VerificationCodeDeliveryFailure? DeliveryFailure { get; }
+    /// <summary>The registration lock information returned by the service.</summary>
+    public RegistrationLockInfo? RegistrationLock { get; }
+    /// <summary>The requested rate limit challenge, when the server provided a valid challenge.</summary>
+    public Grpc.Messages.ChallengeRequired? Challenge { get; }
 }
 
 /// <summary>A registration workflow using a reusable unauthenticated chat connection.</summary>
@@ -141,7 +158,8 @@ public sealed class RegistrationService : IAsyncDisposable
             ChatResponse response = await SendJsonAsync(chat, HttpMethod.Post, "/v2/svr/auth/check",
                 new { number = number.ToString(), tokens }, null, token).ConfigureAwait(false);
             if (response.StatusCode is < 200 or >= 300)
-                throw new RegistrationException(response, null);
+                throw new RegistrationException(response, null,
+                    response.StatusCode == 422 ? RegistrationError.CredentialsCouldNotBeParsed : null);
             using JsonDocument document = ChatConnection.ParseJson(response);
             var results = new Dictionary<string, Svr2CredentialMatch>();
             foreach (JsonProperty property in document.RootElement.GetProperty("matches").EnumerateObject())
@@ -217,7 +235,7 @@ public sealed class RegistrationService : IAsyncDisposable
             ChatResponse response = await SendJsonAsync(chat, HttpMethod.Post, "/v1/registration", body, headers, token)
                 .ConfigureAwait(false);
             if (response.StatusCode is < 200 or >= 300)
-                throw new RegistrationException(response, null);
+                throw RegistrationErrors.ForAccount(response, method.Field);
             using JsonDocument document = ChatConnection.ParseJson(response);
             return document.Deserialize<RegistrationAccount>(Json) ?? throw new InvalidDataException("Missing account registration result.");
         }, cancellationToken);
@@ -270,7 +288,7 @@ public sealed class RegistrationService : IAsyncDisposable
                 // A failed request may omit its recoverable session state.
             }
         }
-        throw new RegistrationException(response, recovered);
+        throw RegistrationErrors.ForSession(response, recovered, method, verificationCode: recover);
     }
 
     private static RegistrationSession ReadSession(JsonElement json, RegistrationSessionId? current, bool requireId)

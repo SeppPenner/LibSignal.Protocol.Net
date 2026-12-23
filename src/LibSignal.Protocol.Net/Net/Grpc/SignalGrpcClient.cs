@@ -6,7 +6,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -24,11 +23,26 @@ namespace LibSignal.Net;
 /// <summary>A service error returned by a gRPC call.</summary>
 public sealed class SignalGrpcException : IOException
 {
-    internal SignalGrpcException(int statusCode) : base($"The Signal gRPC call returned status {statusCode}.")
-        => StatusCode = statusCode;
+    internal SignalGrpcException(int statusCode, ChatFailureKind kind, uint? retryAfter = null, string? reason = null)
+        : base($"The Signal gRPC call returned status {statusCode}.")
+    {
+        StatusCode = statusCode;
+        Kind = kind;
+        RetryAfterSeconds = retryAfter;
+        ServerReason = reason;
+    }
 
     /// <summary>The gRPC status code returned by the peer.</summary>
     public int StatusCode { get; }
+
+    /// <summary>The failure classification used by the Signal chat API.</summary>
+    public ChatFailureKind Kind { get; }
+
+    /// <summary>The server-supplied retry delay in seconds, when present.</summary>
+    public uint? RetryAfterSeconds { get; }
+
+    /// <summary>The reason in a Signal ErrorInfo detail, when present.</summary>
+    public string? ServerReason { get; }
 }
 
 /// <summary>Executes Signal gRPC calls over a pinned HTTP/2 connection.</summary>
@@ -122,7 +136,9 @@ public sealed partial class SignalGrpcClient : IDisposable
         {
             using HttpResponseMessage response = await WithTimeoutAsync(
                 () => transport.SendAsync(request, timeout.Token), cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            if ((!response.IsSuccessStatusCode || response.Headers.Contains("grpc-status")) &&
+                SignalGrpcStatus.GetError(response) is { } initialError)
+                throw initialError;
             if (response.Content.Headers.ContentType?.MediaType is not ("application/grpc" or "application/grpc+proto"))
                 throw new InvalidDataException("Invalid gRPC response content type.");
 
@@ -137,7 +153,8 @@ public sealed partial class SignalGrpcClient : IDisposable
                     break;
                 yield return parser.ParseFrom(Decode(frame[0], payload, acceptGzip, response.Headers, options.MaxWebSocketMessageBytes));
             }
-            CheckStatus(response);
+            if (SignalGrpcStatus.GetError(response) is { } finalError)
+                throw finalError;
         }
         finally
         {
@@ -256,18 +273,6 @@ public sealed partial class SignalGrpcClient : IDisposable
             decompressed.Write(buffer, 0, read);
         }
         return decompressed.ToArray();
-    }
-
-    private static void CheckStatus(HttpResponseMessage response)
-    {
-        if (!response.TrailingHeaders.TryGetValues("grpc-status", out var values) &&
-            !response.Headers.TryGetValues("grpc-status", out values))
-            throw new InvalidDataException("Missing gRPC status.");
-        string[] statuses = values.ToArray();
-        if (statuses.Length != 1 || !int.TryParse(statuses[0], NumberStyles.None, CultureInfo.InvariantCulture, out int status))
-            throw new InvalidDataException("Invalid gRPC status.");
-        if (status != 0)
-            throw new SignalGrpcException(status);
     }
 
     /// <summary>Releases the HTTP transport if this client owns it.</summary>

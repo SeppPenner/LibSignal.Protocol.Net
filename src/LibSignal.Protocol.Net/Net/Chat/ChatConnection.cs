@@ -70,11 +70,25 @@ public sealed record ChatResponse(int StatusCode, string? Message, IReadOnlyList
 /// <summary>A service error returned by a chat API request.</summary>
 public sealed class ChatResponseException : IOException
 {
-    internal ChatResponseException(ChatResponse response) : base($"The chat request returned HTTP {response.StatusCode}.")
-        => Response = response;
+    internal ChatResponseException(ChatResponse response, ChatFailureKind? kind = null)
+        : base($"The chat request returned HTTP {response.StatusCode}.")
+    {
+        Response = response;
+        Kind = kind ?? Classify(response);
+    }
+
+    internal static ChatFailureKind Classify(ChatResponse response) => response.StatusCode switch
+        {
+            >= 500 and < 600 => ChatFailureKind.ServerSideError,
+            429 when ChatConnection.ReadNumericHeader(response.Headers, "retry-after") is <= uint.MaxValue => ChatFailureKind.RetryLater,
+            _ => ChatFailureKind.Unexpected,
+        };
 
     /// <summary>The status code, headers and body returned by the service.</summary>
     public ChatResponse Response { get; }
+
+    /// <summary>The failure classification used by the Signal chat API.</summary>
+    public ChatFailureKind Kind { get; }
 
     /// <summary>The server's retry delay in seconds, when supplied.</summary>
     public ulong? RetryAfterSeconds => ChatConnection.ReadNumericHeader(Response.Headers, "retry-after");
@@ -89,6 +103,14 @@ public sealed class ChatDisconnectedException : IOException
 
     /// <summary>The peer's WebSocket close code, if supplied.</summary>
     public ushort? CloseCode { get; }
+
+    /// <summary>The disconnection kind reported by the chat service.</summary>
+    public ChatFailureKind Kind => CloseCode switch
+    {
+        4401 => ChatFailureKind.ConnectionInvalidated,
+        4409 => ChatFailureKind.ConnectedElsewhere,
+        _ => ChatFailureKind.Closed,
+    };
 }
 
 /// <summary>An authenticated or unauthenticated Signal chat WebSocket connection.</summary>

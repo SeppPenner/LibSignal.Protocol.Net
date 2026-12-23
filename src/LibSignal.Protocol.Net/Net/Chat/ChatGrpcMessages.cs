@@ -83,7 +83,7 @@ public sealed partial class ChatConnection
             if (response.MismatchedDevices is { } devices)
                 throw new ChatDeviceMismatchException([DeviceMismatch(devices)]);
             if (response.ChallengeRequired is { } challenge)
-                throw new ChatChallengeException(challenge);
+                throw ReadRateLimitChallenge(challenge);
             if (response.DestinationNotFound is not null)
                 throw GrpcResponseError(404);
             throw new InvalidDataException("Missing result in the send response.");
@@ -150,5 +150,6 @@ public sealed partial class ChatConnection
         throw new InvalidDataException("Missing or invalid result in the multi-recipient response.");
     }
 
-    private static ChatResponseException GrpcResponseError(int status) => new(new ChatResponse(status, null, [], null));
+    private static ChatResponseException GrpcResponseError(int status) =>
+        new(new ChatResponse(status, null, [], null), ChatFailureKind.ServiceSpecific);
 }

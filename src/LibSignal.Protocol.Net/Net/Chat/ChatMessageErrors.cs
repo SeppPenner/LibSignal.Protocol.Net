@@ -37,12 +37,59 @@ public sealed class ChatChallengeException : IOException
     internal ChatChallengeException(Messages.ChallengeRequired challenge)
         : base("The chat service requires a challenge before accepting more messages.") => Challenge = challenge;
 
-    /// <summary>The gRPC challenge details returned by the service.</summary>
+    /// <summary>The challenge token, options and retry delay returned by the service.</summary>
     public Messages.ChallengeRequired Challenge { get; }
+
+    /// <summary>The failure classification used by the Signal chat API.</summary>
+    public ChatFailureKind Kind => ChatFailureKind.Challenge;
 }
 
 public sealed partial class ChatConnection
 {
+    internal static ChatChallengeException? ReadRateLimitChallenge(ChatResponse response)
+    {
+        try
+        {
+            using JsonDocument document = ParseJsonBody(response);
+            JsonElement body = document.RootElement;
+            if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("token", out var token) ||
+                token.ValueKind != JsonValueKind.String || !body.TryGetProperty("options", out var options) ||
+                options.ValueKind != JsonValueKind.Array)
+                return null;
+            var challenge = new Messages.ChallengeRequired { Token = token.GetString()! };
+            foreach (JsonElement option in options.EnumerateArray())
+            {
+                if (option.ValueKind != JsonValueKind.String)
+                    return null;
+                var type = option.GetString() switch
+                {
+                    "captcha" => Messages.ChallengeRequired.Types.ChallengeType.Captcha,
+                    "pushChallenge" => Messages.ChallengeRequired.Types.ChallengeType.PushChallenge,
+                    _ => Messages.ChallengeRequired.Types.ChallengeType.Unspecified,
+                };
+                if (type == Messages.ChallengeRequired.Types.ChallengeType.Unspecified)
+                    return null;
+                challenge.ChallengeOptions.Add(type);
+            }
+            if (ReadNumericHeader(response.Headers, "retry-after") is { } delay && delay <= uint.MaxValue)
+                challenge.RetryAfterSeconds = delay;
+            return new ChatChallengeException(challenge);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static ChatChallengeException ReadRateLimitChallenge(Messages.ChallengeRequired challenge)
+    {
+        if (challenge.ChallengeOptions.Any(option => option is not (Messages.ChallengeRequired.Types.ChallengeType.Captcha or
+            Messages.ChallengeRequired.Types.ChallengeType.PushChallenge)) ||
+            challenge.HasRetryAfterSeconds && challenge.RetryAfterSeconds > uint.MaxValue)
+            throw new InvalidDataException("Invalid rate limit challenge.");
+        return new ChatChallengeException(challenge);
+    }
+
     private static ChatDeviceMismatchException ReadMismatch(ChatResponse response, ServiceId? destination)
     {
         using var document = ParseJsonBody(response);

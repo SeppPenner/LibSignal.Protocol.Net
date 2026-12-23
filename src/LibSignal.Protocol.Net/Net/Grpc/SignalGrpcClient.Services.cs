@@ -52,9 +52,9 @@ public sealed partial class SignalGrpcClient
             return context.Receive(server, ExpiringProfileKeyCredentialResponse.Deserialize(result.ProfileKeyCredential.Span),
                 checked((ulong)now.ToUnixTimeSeconds()));
         if (response.NotFound is not null)
-            throw new ChatResponseException(new ChatResponse(404, null, [], null));
+            throw new ChatResponseException(new ChatResponse(404, null, [], null), ChatFailureKind.ServiceSpecific);
         if (response.FailedUnidentifiedAuthorization is not null)
-            throw new ChatResponseException(new ChatResponse(403, null, [], null));
+            throw new ChatResponseException(new ChatResponse(403, null, [], null), ChatFailureKind.ServiceSpecific);
         throw new InvalidDataException("Missing profile key credential response.");
     }
 
@@ -69,7 +69,7 @@ public sealed partial class SignalGrpcClient
         if (response.SvrbCredentials is { } credentials)
             return new EnclaveAuth(credentials.Username, credentials.Password);
         if (response.FailedAuthentication is not null)
-            throw new ChatResponseException(new ChatResponse(403, null, [], null));
+            throw new ChatResponseException(new ChatResponse(403, null, [], null), ChatFailureKind.ServiceSpecific);
         throw new InvalidDataException("Missing SVRB credentials response.");
     }
 }
