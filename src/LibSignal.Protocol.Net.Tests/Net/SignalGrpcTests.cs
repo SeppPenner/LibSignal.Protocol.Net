@@ -6,6 +6,8 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
 using System.Runtime.CompilerServices;
 using System.Net;
 using System.Net.Http;
@@ -13,8 +15,12 @@ using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
+using Google.Protobuf.Reflection;
+using Google.Protobuf.WellKnownTypes;
+using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Net.Grpc.KeyTransparencyService;
+using LibSignal.Protocol;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -66,6 +72,153 @@ public sealed class SignalGrpcTests
         Assert.HasCount(2, events);
         Assert.AreEqual("address", events[0].Address.ToStringUtf8());
         Assert.AreEqual("message", events[1].Message.ToStringUtf8());
+    }
+
+    /// <summary>Loads the supplemental service descriptors using their upstream HTTP/2 names.</summary>
+    [TestMethod]
+    public void SupplementalServiceDescriptors()
+    {
+        (FileDescriptor File, string Service, string Method)[] services =
+        [
+            (LibSignal.Net.Grpc.CallQuality.CallQualityReflection.Descriptor, "org.signal.chat.calling.quality.CallQuality",
+                "SubmitCallQualitySurvey"),
+            (LibSignal.Net.Grpc.Calling.CallingReflection.Descriptor, "org.signal.chat.calling.Calling", "GetCallingRelays"),
+            (LibSignal.Net.Grpc.Credentials.CredentialsReflection.Descriptor, "org.signal.chat.credentials.Credentials",
+                "GetDeliveryCertificate"),
+            (LibSignal.Net.Grpc.Donations.DonationsReflection.Descriptor, "org.signal.chat.donations.Donations", "CreateDonationPermits"),
+            (LibSignal.Net.Grpc.Purchase.LoginPurchaseReflection.Descriptor, "org.signal.chat.purchase.LoginPurchase", "CreateLoginReceiptCredential"),
+            (LibSignal.Net.Grpc.Purchase.OneTimeDonationsReflection.Descriptor, "org.signal.chat.purchase.OneTimeDonations", "CreateBoostReceiptCredential"),
+            (LibSignal.Net.Grpc.Payments.PaymentsReflection.Descriptor, "org.signal.chat.payments.Payments", "GetCurrencyConversions"),
+            (LibSignal.Net.Grpc.Purchase.ProductConfigurationReflection.Descriptor, "org.signal.chat.purchase.ProductConfiguration",
+                "GetConfiguration"),
+            (LibSignal.Net.Grpc.RemoteConfiguration.RemoteConfigurationReflection.Descriptor,
+                "org.signal.chat.remoteconfiguration.RemoteConfiguration", "GetConfiguration"),
+            (LibSignal.Net.Grpc.Purchase.SubscriptionsReflection.Descriptor, "org.signal.chat.purchase.Subscriptions",
+                "GetSubscriptionInformation"),
+        ];
+        foreach (var (file, service, method) in services)
+        {
+            var descriptor = System.Linq.Enumerable.Single(file.Services, entry => entry.FullName == service);
+            Assert.IsNotNull(descriptor.FindMethodByName(method), method);
+        }
+        Assert.AreEqual("org.signal.chat.profile", LibSignal.Net.Grpc.Profile.PlaintextProfileDataReflection.Descriptor.Package);
+    }
+
+    /// <summary>Uses the upstream versioned remote configuration keys and the exact WebSocket override value.</summary>
+    [TestMethod]
+    public void RemoteWebSocketOverride()
+    {
+        var config = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["grpc.AccountsAnonymousLookupUsernameHash"] = "ws",
+            ["grpc.AccountsAnonymousLookupUsernameLink"] = "ws",
+            ["grpc.MessagesSendMessage"] = "grpc",
+            ["grpc.AttachmentsGetUploadForm"] = "WS",
+        };
+        Assert.IsTrue(ChatConnection.UseWebSocket(config, "grpc.AccountsAnonymousLookupUsernameHash"));
+        Assert.IsFalse(ChatConnection.UseWebSocket(config, "grpc.AccountsAnonymousLookupUsernameLink.2"));
+        Assert.IsFalse(ChatConnection.UseWebSocket(config, "grpc.MessagesSendMessage"));
+        Assert.IsFalse(ChatConnection.UseWebSocket(config, "grpc.AttachmentsGetUploadForm"));
+    }
+
+    /// <summary>Pairs identity key results in order and rejects missing, extra or malformed responses.</summary>
+    [TestMethod]
+    [DataRow("valid")]
+    [DataRow("extra")]
+    [DataRow("short")]
+    [DataRow("empty")]
+    [DataRow("malformed-key")]
+    public async Task IdentityKeyResults(string scenario)
+    {
+        var key = IdentityKey.Deserialize(Convert.FromHexString(
+            "05cdcbb178067f0ddfd258bb21d006e0aa9c7ab132d9fb5e8b027de07d947f9d0c"));
+        var newKey = IdentityKey.Deserialize(Convert.FromHexString(
+            "058866666666666666666666666666666666666666666666666666666666666666"));
+        var aci = new Aci(new Guid("11111111-1111-1111-1111-111111111111")).ToServiceId();
+        var pni = new Pni(new Guid("22222222-2222-2222-2222-222222222222")).ToServiceId();
+        (ServiceId Account, IdentityKey Key)[] accounts = [(aci, key), (pni, key), (pni, key)];
+        var replies = new List<KeysRpc.CheckIdentityKeyResponse>
+        {
+            new() { Matched = new Empty() },
+            new() { IdentityKey = ByteString.CopyFrom(newKey.Serialize()) },
+            new() { TargetNotFound = new() },
+        };
+        switch (scenario)
+        {
+            case "extra":
+                replies.Add(replies[0]);
+                break;
+            case "short":
+                replies.RemoveAt(2);
+                break;
+            case "empty":
+                replies[1].ClearResponse();
+                break;
+            case "malformed-key":
+                replies[1].IdentityKey = ByteString.CopyFromUtf8("bad");
+                break;
+        }
+
+        using var transport = new HttpMessageInvoker(new IdentityCheckHandler(accounts, replies));
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), transport,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        var result = new List<IdentityKeyCheckResult>();
+        if (scenario == "valid")
+        {
+            await ReadAsync();
+            CollectionAssert.AreEqual(new IdentityKeyCheckResult[]
+            {
+                new(aci, IdentityKeyCheckOutcome.Matched),
+                new(pni, IdentityKeyCheckOutcome.NewKey, newKey),
+                new(pni, IdentityKeyCheckOutcome.AccountNotFound),
+            }, result);
+        }
+        else
+        {
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(ReadAsync);
+        }
+
+        async Task ReadAsync()
+        {
+            await foreach (var item in client.CheckIdentityKeysAsync(accounts))
+                result.Add(item);
+        }
+    }
+
+    private sealed class IdentityCheckHandler((ServiceId Account, IdentityKey Key)[] accounts,
+        List<KeysRpc.CheckIdentityKeyResponse> replies) : HttpMessageHandler
+    {
+        /// <inheritdoc/>
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.AreEqual("/org.signal.chat.keys.KeysAnonymous/CheckIdentityKeys", request.RequestUri!.AbsolutePath);
+            byte[] requests = await request.Content!.ReadAsByteArrayAsync(token);
+            int offset = 0;
+            foreach (var (account, key) in accounts)
+            {
+                Assert.AreEqual(0, requests[offset]);
+                int length = BinaryPrimitives.ReadInt32BigEndian(requests.AsSpan(offset + 1));
+                var fingerprint = KeysRpc.CheckIdentityKeyRequest.Parser.ParseFrom(requests.AsSpan(offset + 5, length));
+                Assert.AreEqual(ChatConnection.ToGrpcServiceId(account), fingerprint.TargetIdentifier);
+                CollectionAssert.AreEqual(SHA256.HashData(key.Serialize())[..4], fingerprint.Fingerprint.ToByteArray());
+                offset += length + 5;
+            }
+            Assert.AreEqual(requests.Length, offset);
+
+            using var body = new MemoryStream();
+            byte[] header = new byte[5];
+            foreach (var reply in replies)
+            {
+                byte[] bytes = reply.ToByteArray();
+                BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(1), bytes.Length);
+                body.Write(header);
+                body.Write(bytes);
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body.ToArray()) };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
+            response.TrailingHeaders.Add("grpc-status", "0");
+            return response;
+        }
     }
 
     /// <summary>Exchanges frames before the client closes its send stream and observes the final status.</summary>

@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2023 Signal Messenger, LLC
+// Port of rust/net/grpc/proto/org/signal/chat/payments.proto (libsignal v0.110.0).
+syntax = "proto3";
+
+option java_multiple_files = true;
+
+package org.signal.chat.payments;
+option csharp_namespace = "LibSignal.Net.Grpc.Payments";
+
+import "org/signal/chat/require.proto";
+
+// Provides methods for working with payments.
+service Payments {
+  option (require.auth) = AUTH_ONLY_AUTHENTICATED;
+
+
+  rpc GetCurrencyConversions(GetCurrencyConversionsRequest) returns (GetCurrencyConversionsResponse) {}
+}
+
+message GetCurrencyConversionsRequest {
+}
+
+message GetCurrencyConversionsResponse {
+
+  message CurrencyConversionEntity {
+
+    string base = 1;
+
+    map<string, string> conversions = 2;
+  }
+
+  uint64 timestamp = 1;
+
+  repeated CurrencyConversionEntity currencies = 2;
+}

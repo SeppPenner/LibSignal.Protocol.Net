@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/src/chat.rs, rust/net/src/chat/ws.rs and rust/net/src/connect_state.rs (libsignal v0.110.0).
+// Port of rust/net/src/chat.rs, rust/net/src/chat/ws.rs, rust/net/src/connect_state.rs and
+// rust/bridge/shared/types/src/net/remote_config.rs (libsignal v0.110.0).
 
 #nullable enable
 
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -37,6 +39,10 @@ public sealed class ChatConnectionOptions
 
     /// <summary>Whether to use available gRPC APIs when the chat upgrade negotiates HTTP/2.</summary>
     public bool UseGrpc { get; init; } = true;
+
+    /// <summary>The enabled Signal remote configuration entries to apply when opening this connection.</summary>
+    /// <remarks>A gRPC override with value <c>ws</c> selects WebSocket for the corresponding API.</remarks>
+    public IReadOnlyDictionary<string, string> RemoteConfiguration { get; init; } = ReadOnlyDictionary<string, string>.Empty;
 
     internal IReadOnlyDictionary<string, string> Headers()
     {
@@ -117,7 +123,8 @@ public sealed class ChatDisconnectedException : IOException
 public sealed partial class ChatConnection : IAsyncDisposable
 {
     private readonly SignalWebSocket socket;
-    internal SignalGrpcClient? Grpc { get; }
+    private readonly SignalGrpcClient? grpc;
+    private readonly IReadOnlyDictionary<string, string> remoteConfiguration;
     private readonly Func<CancellationToken, Task<ChatConnection>> connect;
     private readonly SignalNetworkOptions network;
     private readonly TimeSpan requestTimeout;
@@ -135,13 +142,14 @@ public sealed partial class ChatConnection : IAsyncDisposable
     private int stopped;
 
     private ChatConnection(SignalWebSocket socket, Func<CancellationToken, Task<ChatConnection>> connect,
-        SignalNetworkOptions network, SignalGrpcClient? grpc)
+        SignalNetworkOptions network, SignalGrpcClient? grpc, IReadOnlyDictionary<string, string> remoteConfiguration)
     {
         this.socket = socket;
         this.connect = connect;
         this.network = network;
         requestTimeout = network.RequestTimeout;
-        Grpc = grpc;
+        this.grpc = grpc;
+        this.remoteConfiguration = new Dictionary<string, string>(remoteConfiguration, StringComparer.Ordinal);
         stoppedToken = stop.Token;
         if (socket.Headers.TryGetValue("x-signal-timestamp", out var timestamps) &&
             ulong.TryParse(timestamps.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong timestamp))
@@ -182,8 +190,15 @@ public sealed partial class ChatConnection : IAsyncDisposable
             ? new SignalGrpcClient(new UriBuilder(uri) { Scheme = "https" }.Uri, transport, headers, network, ownsTransport: false)
             : null;
         return new ChatConnection(socket, cancellation => ConnectCoreAsync(uri, chat, network, fallback, useHttp2, cancellation),
-            network, grpc);
+            network, grpc, chat.RemoteConfiguration);
     }
+
+    internal SignalGrpcClient? GrpcFor(string key) => UseWebSocket(remoteConfiguration, key) ? null : grpc;
+
+    internal static bool UseWebSocket(IReadOnlyDictionary<string, string> config, string key) =>
+        config.TryGetValue(key, out string? choice) && choice == "ws";
+
+    internal bool OfferKeyTransparencyCompression => remoteConfiguration.ContainsKey("offerCompressionForKeyTransparency");
 
     /// <summary>Whether the chat connection is still accepting requests.</summary>
     public bool IsConnected => Volatile.Read(ref stopped) == 0;
@@ -341,7 +356,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
             Interlocked.Exchange(ref stopped, 1);
             await stop.CancelAsync().ConfigureAwait(false);
             events.Writer.TryComplete(failure);
-            Grpc?.Dispose();
+        grpc?.Dispose();
             await socket.DisposeAsync().ConfigureAwait(false);
         }
         return failure;

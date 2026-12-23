@@ -85,14 +85,14 @@ public sealed class ChatKeyTransparency
         this.chat = chat;
         this.verifier = verifier;
         this.clock = clock ?? TimeProvider.System;
-        this.acceptGzip = acceptGzip;
+        this.acceptGzip = acceptGzip || chat.OfferKeyTransparencyCompression;
     }
 
     /// <summary>Fetches the distinguished tree head used as a baseline for search and monitoring.</summary>
     public async Task<VerifiedTreeHead> GetDistinguishedAsync(VerifiedTreeHead? last = null, CancellationToken cancellationToken = default)
     {
         DistinguishedResponse response;
-        if (chat.Grpc is { } grpc)
+        if (chat.GrpcFor("grpc.KeyTransparencyQueryServiceSearchV2") is { } grpc)
         {
             var request = new KtGrpc.DistinguishedRequest();
             if (last is not null)
@@ -127,7 +127,7 @@ public sealed class ChatKeyTransparency
             throw new ArgumentException("Expected a 32-byte username hash.", nameof(usernameHash));
 
         SearchResponse response;
-        if (chat.Grpc is { } grpc)
+        if (chat.GrpcFor("grpc.KeyTransparencyQueryServiceSearchV2") is { } grpc)
         {
             var consistency = new KtGrpc.ConsistencyParameters { Distinguished = distinguished.Size };
             if (previous is not null)
@@ -232,7 +232,7 @@ public sealed class ChatKeyTransparency
             AddKey(usernameKey, account.UsernameHash!);
 
         ChatMonitorResponse response;
-        if (chat.Grpc is { } grpc)
+        if (chat.GrpcFor("grpc.KeyTransparencyQueryServiceSearchV2") is { } grpc)
         {
             var grpcRequest = new KtGrpc.MonitorRequest
             {

@@ -37,7 +37,7 @@ public sealed partial class ChatConnection
     /// <summary>Checks whether the given service identifier belongs to a registered account.</summary>
     public async Task<bool> AccountExistsAsync(ServiceId id, CancellationToken cancellationToken = default)
     {
-        if (Grpc is { } grpc)
+        if (GrpcFor("grpc.AccountsAnonymousCheckAccountExistence.2") is { } grpc)
         {
             var result = await grpc.CallCoreAsync(AccountsAnonymousRpc + "CheckAccountExistence",
                 new Acct.CheckAccountExistenceRequest { ServiceIdentifier = ToGrpcServiceId(id) },
@@ -61,7 +61,7 @@ public sealed partial class ChatConnection
         if (hash.Length != 32)
             throw new ArgumentException("Expected a 32-byte username hash.", nameof(hash));
 
-        if (Grpc is { } grpc)
+        if (GrpcFor("grpc.AccountsAnonymousLookupUsernameHash") is { } grpc)
         {
             var result = await grpc.CallCoreAsync(AccountsAnonymousRpc + "LookupUsernameHash",
                 new Acct.LookupUsernameHashRequest { UsernameHash = ByteString.CopyFrom(hash.Span) },
@@ -86,7 +86,7 @@ public sealed partial class ChatConnection
         if (entropy.Length != UsernameLink.EntropySize)
             throw new ArgumentException("Expected 32 bytes of username link entropy.", nameof(entropy));
         byte[] ciphertext;
-        if (Grpc is { } grpc)
+        if (GrpcFor("grpc.AccountsAnonymousLookupUsernameLink.2") is { } grpc)
         {
             var result = await grpc.CallCoreAsync(AccountsAnonymousRpc + "LookupUsernameLink",
                 new Acct.LookupUsernameLinkRequest { UsernameLinkHandle = ByteString.CopyFrom(handle.ToByteArray(true)) },
@@ -113,7 +113,7 @@ public sealed partial class ChatConnection
     /// <summary>Gets a signed upload form for a message attachment.</summary>
     public async Task<ChatUploadForm> GetAttachmentUploadFormAsync(ulong size, CancellationToken cancellationToken = default)
     {
-        if (Grpc is { } grpc)
+        if (GrpcFor("grpc.AttachmentsGetUploadForm") is { } grpc)
         {
             var response = await grpc.CallCoreAsync("/org.signal.chat.attachments.Attachments/GetUploadForm",
                 new Attach.GetUploadFormRequest { UploadLength = size }, Attach.GetUploadFormResponse.Parser,
@@ -125,6 +125,10 @@ public sealed partial class ChatConnection
 
         var ws = await SendAsync(HttpMethod.Get, string.Create(CultureInfo.InvariantCulture,
             $"/v4/attachments/form/upload?uploadLength={size}"), cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (ws.StatusCode == 413)
+            throw new ChatResponseException(ws, ChatFailureKind.ServiceSpecific);
+        if (ws.StatusCode == 428 && ReadRateLimitChallenge(ws) is { } challenge)
+            throw challenge;
         return ParseUploadForm(ws);
     }
 
@@ -133,7 +137,7 @@ public sealed partial class ChatConnection
         bool media = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(authentication);
-        if (Grpc is { } grpc)
+        if (GrpcFor("grpc.BackupsAnonymousGetUploadForm") is { } grpc)
         {
             var request = new Backup.GetUploadFormRequest { UploadLength = size, SignedPresentation = authentication };
             if (media)
@@ -158,6 +162,8 @@ public sealed partial class ChatConnection
         var ws = await SendAsync(HttpMethod.Get, string.Create(CultureInfo.InvariantCulture,
             $"{directory}/upload/form?uploadLength={size}"), headers: headers, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
+        if (ws.StatusCode is 403 or 413)
+            throw new ChatResponseException(ws, ChatFailureKind.ServiceSpecific);
         return ParseUploadForm(ws);
     }
 

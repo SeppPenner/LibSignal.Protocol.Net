@@ -95,7 +95,7 @@ public sealed partial class ChatConnection
         ArgumentNullException.ThrowIfNull(authorization);
         if (authorization.Header is not (null or "group-send-token"))
             throw new ArgumentException("Multi-recipient messages require a group token or story authorization.", nameof(authorization));
-        if (Grpc is { } grpc)
+        if (GrpcFor("grpc.MessagesAnonymousSendMultiRecipientMessage.2") is { } grpc)
         {
             if (authorization.Header is null && onlineOnly)
                 throw new ArgumentException("Stories cannot be sent online-only over gRPC.", nameof(onlineOnly));
@@ -128,7 +128,8 @@ public sealed partial class ChatConnection
                 : message.Type != ChatEnvelopeType.UnidentifiedSender)))
             throw new ArgumentException("Supply at least one device message of an allowed type.", nameof(messages));
 
-        if (Grpc is { } grpc)
+        string grpcOverride = authorization is null ? "grpc.MessagesSendMessage" : "grpc.MessagesAnonymousSendSingleRecipientMessage";
+        if (GrpcFor(grpcOverride) is { } grpc)
         {
             if (authorization is { Header: null } && onlineOnly)
                 throw new ArgumentException("Stories cannot be sent online-only over gRPC.", nameof(onlineOnly));
