@@ -64,9 +64,13 @@ dotnet test src/LibSignal.Protocol.Net.sln
 
 ## Known quirks
 
-- **The license is GPL-3.0-only.** It was inherited from signal-csharp when the sources were adopted
-  in 1.0.1.0 (the repository was MIT before, but never shipped a working build). `License.txt` holds
-  the GPL text, `PackageRequireLicenseAcceptance` is on.
+- **The license is AGPL-3.0-only.** The repository was MIT before 1.0.1.0 (it never shipped a
+  working build), GPL-3.0-only when the signal-csharp sources were adopted, and AGPL-3.0-only since
+  the owner decided on 2026-12-23 to port the official Rust libsignal (AGPL-3.0-only) to C#.
+  `License.txt` holds the AGPL text, `PackageRequireLicenseAcceptance` is on. The signal-csharp files
+  keep their GPL-3.0-or-later headers (GPL section 13 allows the combination). Every new file that
+  ports official libsignal code starts with an AGPL-3.0-only header naming the Rust file(s) it
+  follows, for example `// Port of rust/protocol/src/kem.rs (libsignal v0.110.0)`.
 - **`Google.Protobuf` is pinned at 3.37.1.** The committed `*Protos.cs` were generated for that
   version. Upgrading the package means regenerating the protobuf classes from the `.proto` files, do
   not bump it on its own.

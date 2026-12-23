@@ -10,7 +10,7 @@ port and is published as the NuGet package
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)
 [![GitHub stars](https://img.shields.io/github/stars/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/stargazers)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
 ## Available for
 * Net 10.0
@@ -25,9 +25,14 @@ dotnet add package LibSignal.Protocol.Net
 ```
 
 ## License
-This project is licensed under the GNU General Public License v3.0 (GPL-3.0-only). This license is
-inherited from the signal-csharp port that this library is based on. See
+This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See
 [License.txt](License.txt) for the full text.
+
+The library is being extended into a C# port of the official
+[signalapp/libsignal](https://github.com/signalapp/libsignal) (AGPL-3.0-only), so that a complete
+Signal client can be built on it. The files taken over from signal-csharp keep their original
+GPL-3.0-or-later headers, which section 13 of the GPL allows to be combined with AGPL-3.0 code.
+Ported files carry an AGPL-3.0-only header that names the Rust source they follow.
 
 ## Acknowledgements
 This library is a repackaging of

@@ -17,7 +17,7 @@
     <PackageIcon>Icon.png</PackageIcon>
     <RepositoryType>Github</RepositoryType>
     <PackageLicenseFile>License.txt</PackageLicenseFile>
-    <PackageReleaseNotes>Version 1.0.1.0 (2026-12-18): Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, relicensed to GPL-3.0-only.</PackageReleaseNotes>
+    <PackageReleaseNotes>Version 1.0.1.0 (2026-12-18): Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, relicensed to AGPL-3.0-only.</PackageReleaseNotes>
     <LangVersion>latest</LangVersion>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
