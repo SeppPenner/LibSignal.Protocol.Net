@@ -29,8 +29,8 @@ interop tests against the official library green, then commit and push to master
 | 3c | Rust protocol stack through PQXDH, the SPQR triple ratchet, Tahini, and current sender keys | rust/core, rust/crypto, rust/protocol | Core and protocol tests, bidirectional sessions and groups, out-of-order SPQR, wire round trips, safety numbers | done |
 | 4 | Sealed sender v1 and v2, certificates, and multi-recipient SentMessage parsing | rust/protocol/src/sealed_sender.rs, rust/protocol/src/crypto.rs, rust/bridge/shared/src/crypto.rs | Rust fixtures and tests, bidirectional certificates and envelopes, native multi-device fan-out | done |
 | 5 | Ristretto255, Lizard, Poksho, zkcredential, account keys, zkgroup and usernames | curve25519-dalek, rust/poksho, rust/zkcredential, rust/account-keys, rust/zkgroup, rust/usernames | Rust vectors, libsodium comparisons, bidirectional credential and username interop | done |
-| 8 | provisioning (PQ), media, device-transfer, crypto helpers, attachment crypto | rust/provisioning, media, device-transfer, crypto | interop where exposed | open |
-| 9 | attest (SGX DCAP, Noise), CDSI, SVR2, SVRB | rust/attest, svrb, net (cdsi, svr) | libsignal test vectors | open |
+| 6 | Device provisioning, device transfer, attestation, and enclave clients | rust/provisioning, rust/device-transfer, rust/attest, rust/svrb, rust/net (CDSI, SVR2, SVRB) | Rust fixtures and tests, Node interop where exposed | in progress |
+| 8 | Media, crypto helpers, and attachment crypto | rust/media, rust/crypto | interop where exposed | open |
 | 10 | net: chat websocket, REST services, registration, keytrans | rust/net, keytrans | mock servers, test vectors | open |
 | 11 | message-backup | rust/message-backup | libsignal test cases | open |
 
@@ -101,3 +101,17 @@ endorsement batches and platform randomness for candidate generation. The Rust p
 performance harnesses remain upstream. The managed field, scalar and point routines use fixed
 iteration counts and mask selection for secret arithmetic. Machine-code timing remains unverified
 across .NET JITs and platforms.
+
+## Stage 6 verification
+
+Provisioning v1 and v2 match all five Signal Android v1 vectors embedded in Rust and all
+sixteen vectors in `rust/provisioning/src/v2_test_vectors.jsonl`. The latter cover linking and
+re-registration, deterministic key derivation and encapsulation, the envelope bytes, and both
+exported secrets. The official npm oracle exchanges v1 envelopes with C# in both directions.
+The npm v2 public key and receive state are only available through chat services. The published
+binary omits the native fake chat entry points, so the v2 Rust vectors provide the offline
+reference. Device transfer is verified with the upstream key and certificate test for both
+PKCS#8 and PKCS#1. The npm package does not expose device transfer certificates.
+
+The C# v1 sender rejects non-contributory recipient keys. The Rust v1 sender derives keys from
+the all-zero shared secret in this case. Both receivers reject a non-contributory sender key.

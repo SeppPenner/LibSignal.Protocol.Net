@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/provisioning/src/proto/provisioning.proto (libsignal v0.110.0).
+syntax = "proto3";
+
+//
+// Copyright 2026 Signal Messenger, LLC.
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+package signal.proto.provisioning;
+option csharp_namespace = "LibSignal.Provisioning.Proto";
+
+message ProvisionEnvelope {
+  bytes publicKey = 1; // Deprecated: X25519 public keys are only used in provisioning v1
+  bytes body      = 2; // Encrypted ProvisionMessage or RegistrationProvisionMessage
+  bytes encapped_key_v2 = 3;
+}

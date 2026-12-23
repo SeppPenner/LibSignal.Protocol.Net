@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import * as signal from '@signalapp/libsignal-client';
 import * as zkgroup from '@signalapp/libsignal-client/zkgroup.js';
 import * as native from '@signalapp/libsignal-client/dist/Native.js';
+import * as provisioning from '@signalapp/libsignal-client/dist/Provisioning.js';
 import SealedSenderMultiRecipientMessage from '@signalapp/libsignal-client/dist/SealedSenderMultiRecipientMessage.js';
 
 const encode = (bytes) => Buffer.from(bytes).toString('base64');
@@ -198,7 +199,20 @@ function usmcFields(content) {
   };
 }
 
+let provisioningRecipient;
+
 const operations = {
+  provisioningV1Encrypt({ key, message }) {
+    return { envelope: encode(provisioning.encryptProvisionMessage(
+      provisioning.ProvisioningPublicKey.deserialize(decode(key)), decode(message))) };
+  },
+  provisioningV1Generate() {
+    provisioningRecipient = provisioning.RecvProvisionCiphertextState.generate();
+    return { key: encode(provisioningRecipient.publicKey.serialize()) };
+  },
+  provisioningV1Decrypt({ envelope }) {
+    return { message: encode(provisioningRecipient.decryptEnvelope(decode(envelope))) };
+  },
   zkAvatarRequest({ aci, keyRandomness, rotationId, randomness }) {
     const key = zkgroup.ZkCredentialKeyPair.generateWithRandom(decode(keyRandomness));
     const context = zkgroup.AvatarUploadCredentialRequestContext.createWithRandom(signal.Aci.parseFromServiceIdString(aci),

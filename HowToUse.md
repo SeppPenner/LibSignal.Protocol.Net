@@ -2,6 +2,28 @@
 
 Use `LibSignal.Core` for addresses and Curve25519 keys, and `LibSignal.Protocol` for sessions, sender keys, sealed sender and safety numbers. The protocol API takes asynchronous stores. `InMemoryProtocolStore` implements the store interfaces for local use and testing.
 
+## Provision a secondary device
+
+The secondary uploads its v2 public key and puts the key hash and preshared key in its QR code. The primary checks the downloaded public key against that QR code hash before encrypting its serialized provisioning message.
+
+```csharp
+using LibSignal.Provisioning;
+
+using var secondary = ProvisioningCipherV2.Generate(ProvisioningType.Link);
+byte[] uploadedKey = secondary.GetPublicKey();
+byte[] qrHash = secondary.GetPublicKeyHash();
+byte[] qrPsk = secondary.GetPresharedKey();
+
+if (!ProvisioningCipherV2.PublicKeyHashMatches(uploadedKey, qrHash))
+    throw new System.Security.Cryptography.CryptographicException("Provisioning public key mismatch.");
+
+byte[] serializedMessage = GetSerializedProvisionMessage();
+var encrypted = ProvisioningCipherV2.Encrypt(uploadedKey, qrPsk, serializedMessage, ProvisioningType.Link);
+var received = secondary.Decrypt(encrypted.Envelope);
+```
+
+The sender and receiver derive the same `ProvisionTimeSecret` and `SecondaryUid`. The receive state is consumed after one decryption attempt. Use `ProvisioningType.Rereg` for re-registration or `ProvisioningCipherV1` for the legacy envelope. For device transfer, call `DeviceTransferCertificates.CreateRsaPrivateKey(4096)` and pass the result to `DeviceTransferCertificates.CreateSelfSignedCertificate` with the device name and validity in days.
+
 ## Publish a prekey bundle and start a session
 
 A device keeps its identity key pair, registration ID, and private prekey records in its local store. A remote party receives the public `PreKeyBundle`. The two signatures in the bundle authenticate the serialized Curve25519 and KEM public keys with the publishing device's identity key.

@@ -44,7 +44,12 @@ internal static class Keccak
     internal static void Shake256(ReadOnlySpan<byte> input, Span<byte> output) =>
         Hash(input, output, Shake256Rate, 0x1F);
 
-    internal static void Absorb(Span<ulong> state, ReadOnlySpan<byte> input, int rate, byte domain)
+    // TurboSHAKE256 uses Keccak-p[1600,12] with the last 12 Keccak-f rounds.
+    internal static void TurboShake256(ReadOnlySpan<byte> input, Span<byte> output) =>
+        Hash(input, output, Shake256Rate, 0x1F, firstRound: 12);
+
+    internal static void Absorb(Span<ulong> state, ReadOnlySpan<byte> input, int rate, byte domain,
+        int firstRound = 0)
     {
         state.Clear();
         while (input.Length >= rate)
@@ -52,7 +57,7 @@ internal static class Keccak
             for (int i = 0; i < rate / sizeof(ulong); i++)
                 state[i] ^= BinaryPrimitives.ReadUInt64LittleEndian(input[(i * sizeof(ulong))..]);
 
-            Permute(state);
+            Permute(state, firstRound);
             input = input[rate..];
         }
 
@@ -63,9 +68,9 @@ internal static class Keccak
         state[rate / sizeof(ulong) - 1] ^= 1UL << 63;
     }
 
-    internal static void SqueezeBlock(Span<ulong> state, Span<byte> output)
+    internal static void SqueezeBlock(Span<ulong> state, Span<byte> output, int firstRound = 0)
     {
-        Permute(state);
+        Permute(state, firstRound);
         int lanes = output.Length / sizeof(ulong);
         for (int i = 0; i < lanes; i++)
             BinaryPrimitives.WriteUInt64LittleEndian(output[(i * sizeof(ulong))..], state[i]);
@@ -74,25 +79,25 @@ internal static class Keccak
             output[lanes * sizeof(ulong) + i] = (byte)(state[lanes] >> (8 * i));
     }
 
-    private static void Hash(ReadOnlySpan<byte> input, Span<byte> output, int rate, byte domain)
+    private static void Hash(ReadOnlySpan<byte> input, Span<byte> output, int rate, byte domain, int firstRound = 0)
     {
         Span<ulong> state = stackalloc ulong[25];
-        Absorb(state, input, rate, domain);
+        Absorb(state, input, rate, domain, firstRound);
         while (!output.IsEmpty)
         {
             int count = Math.Min(output.Length, rate);
-            SqueezeBlock(state, output[..count]);
+            SqueezeBlock(state, output[..count], firstRound);
             output = output[count..];
         }
 
         CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(state));
     }
 
-    private static void Permute(Span<ulong> state)
+    private static void Permute(Span<ulong> state, int firstRound)
     {
         Span<ulong> columns = stackalloc ulong[5];
         Span<ulong> rotated = stackalloc ulong[25];
-        foreach (ulong roundConstant in RoundConstants)
+        foreach (ulong roundConstant in RoundConstants[firstRound..])
         {
             for (int x = 0; x < 5; x++)
                 columns[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20];

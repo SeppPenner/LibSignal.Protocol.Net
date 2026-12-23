@@ -10,6 +10,7 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `LibSignal.Crypto.Ristretto` contains the managed Ristretto255, scalar and SHA-256 Lizard implementations. `LibSignal.Poksho` contains the SHO and proof primitives. `LibSignal.ZkCredential` implements issuance, presentation, attribute encryption and endorsements.
 - `LibSignal.ZkGroup` contains the group, profile, receipt, backup, call link, avatar and donation credential APIs. `LibSignal.AccountKeys` contains account and backup key derivations, PIN hashing and MFA metadata. `LibSignal.Usernames` implements username hashes, proofs and links.
 - `LibSignal.Protocol` contains PQXDH, session management, the triple ratchet, wire messages, sender keys, safety numbers, incremental MACs and sealed sender v1 and v2. Stores are Task-returning interfaces with in-memory implementations.
+- `LibSignal.Provisioning` contains the v1 and hybrid HPKE v2 provisioning ciphers and envelope protobuf. `LibSignal.DeviceTransfer` generates RSA keys and self-signed DER certificates.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 
 The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, and `BouncyCastle.Cryptography` for AES-256-GCM-SIV and Argon2. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
@@ -57,6 +58,8 @@ protoc --proto_path=. --csharp_out=. wire.proto storage.proto fingerprint.proto 
 The generated files are `Wire.cs`, `Storage.cs`, `Fingerprint.cs`, `Service.cs`, and `SealedSender.cs`. Prefix each with its existing SPDX and upstream source header. Keep the remaining generated output unformatted. Keep the protobuf packages, field numbers, and presence semantics from Rust and use the schema's `csharp_namespace` for the C# namespace.
 
 The SPQR schema is `src/LibSignal.Protocol.Net/Spqr/Proto/pq_ratchet.proto`. Use the same compiler and preserve the generated filename `PqRatchetProtos.cs` and its source header.
+
+Use the same compiler for `src/LibSignal.Protocol.Net/Provisioning/Proto/provisioning.proto`. Preserve the source header on `Provisioning.cs`.
 
 ## Git and releases
 

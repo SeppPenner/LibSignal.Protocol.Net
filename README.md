@@ -2,6 +2,8 @@
 
 LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](https://github.com/signalapp/libsignal/tree/v0.110.0). It implements PQXDH, the Double Ratchet with SPQR, sender keys, safety numbers, and sealed sender v1 and v2. It also implements zkgroup credentials and endorsements, account and backup key derivation, and username hashes, proofs, and links. It targets .NET 10 and .NET 11.
 
+The library includes v1 and post-quantum v2 device provisioning and can generate RSA keys and self-signed certificates for device transfer.
+
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)
 [![GitHub stars](https://img.shields.io/github/stars/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/stargazers)
