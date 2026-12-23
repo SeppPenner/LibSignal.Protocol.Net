@@ -198,6 +198,27 @@ function usmcFields(content) {
 }
 
 const operations = {
+  zkBackupRequest({ key, aci }) {
+    const context = zkgroup.BackupAuthCredentialRequestContext.create(decode(key), aci);
+    return { context: encode(context.serialize()), request: encode(context.getRequest().serialize()) };
+  },
+  zkBackupIssue({ secret, request, redemptionTime, level, type, randomness }) {
+    const params = new zkgroup.GenericServerSecretParams(decode(secret));
+    const response = new zkgroup.BackupAuthCredentialRequest(decode(request))
+      .issueCredentialWithRandom(redemptionTime, level, type, params, decode(randomness));
+    return { response: encode(response.serialize()) };
+  },
+  zkBackupPresent({ publicParams, context, response, redemptionTime, type, randomness }) {
+    const params = new zkgroup.GenericServerPublicParams(decode(publicParams));
+    const credential = new zkgroup.BackupAuthCredentialRequestContext(decode(context))
+      .receive(new zkgroup.BackupAuthCredentialResponse(decode(response)), redemptionTime, type, params);
+    return { credential: encode(credential.serialize()), presentation: encode(credential.presentWithRandom(params, decode(randomness)).serialize()) };
+  },
+  zkBackupVerify({ secret, presentation, now }) {
+    new zkgroup.BackupAuthCredentialPresentation(decode(presentation))
+      .verify(new zkgroup.GenericServerSecretParams(decode(secret)), new Date(now * 1000));
+    return { valid: true };
+  },
   zkProfileRequest({ publicParams, aci, key, randomness }) {
     const client = new zkgroup.ClientZkProfileOperations(new zkgroup.ServerPublicParams(decode(publicParams)));
     const context = client.createProfileKeyCredentialRequestContextWithRandom(decode(randomness),
