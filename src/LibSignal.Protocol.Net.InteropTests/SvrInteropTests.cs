@@ -4,12 +4,16 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Google.Protobuf;
+using LibSignal.AccountKeys;
+using LibSignal.Crypto.Ristretto;
 using LibSignal.Net;
 using LibSignal.Net.Proto.Svr2;
+using LibSignal.Svrb;
 using LibSignal.Svrb.Proto;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Backup4 = LibSignal.Svrb.Backup4;
@@ -60,6 +64,12 @@ public sealed class SvrInteropTests
         };
         CollectionAssert.AreEqual(secret, canonical.ToByteArray());
         Assert.IsNotEmpty(plan.Backup.Backup4.Requests);
+        byte[] password = new BackupKey(key).DeriveForwardSecrecyPassword(plan.Backup.PwSalt.Span);
+        byte[] input = SvrbProtocol.PasswordInput(password);
+        Scalar total = Scalar.Zero;
+        Scalar zero = Scalar.Zero;
+        byte[] encryption = new byte[32];
+        var commitments = new List<ByteString>();
         uint? version = null;
         foreach (ByteString wire in plan.Backup.Backup4.Requests)
         {
@@ -73,6 +83,18 @@ public sealed class SvrInteropTests
             Assert.AreEqual(32, parsed.Create.EncryptionSecretshare.Length);
             Assert.AreEqual(32, parsed.Create.ZeroSecretshare.Length);
             CollectionAssert.AreEqual(wire.ToByteArray(), parsed.ToByteArray());
+            Assert.IsTrue(Scalar.TryFromCanonicalBytes(parsed.Create.OprfSecretshare.Span, out Scalar oprf));
+            Assert.IsTrue(Scalar.TryFromCanonicalBytes(parsed.Create.ZeroSecretshare.Span, out Scalar zeroShare));
+            total += oprf;
+            zero += zeroShare;
+            SvrbProtocol.Xor(parsed.Create.EncryptionSecretshare.Span, encryption);
+            commitments.Add(parsed.Create.AuthCommitment);
         }
+        Assert.AreEqual(Scalar.Zero, zero);
+        byte[] auth = SvrbProtocol.AuthSecret(input, RistrettoPoint.FromUniformBytes(input) * total);
+        Assert.HasCount(1, commitments);
+        CollectionAssert.AreEqual((RistrettoPoint.BasePoint * SvrbProtocol.AuthorizationScalar(auth, 1)).Encode(),
+            commitments[0].ToByteArray());
+        CollectionAssert.AreEqual(plan.Backup.Backup4.Output.ToByteArray(), SvrbProtocol.EncryptionKey(encryption, auth));
     }
 }

@@ -29,7 +29,7 @@ interop tests against the official library green, then commit and push to master
 | 3c | Rust protocol stack through PQXDH, the SPQR triple ratchet, Tahini, and current sender keys | rust/core, rust/crypto, rust/protocol | Core and protocol tests, bidirectional sessions and groups, out-of-order SPQR, wire round trips, safety numbers | done |
 | 4 | Sealed sender v1 and v2, certificates, and multi-recipient SentMessage parsing | rust/protocol/src/sealed_sender.rs, rust/protocol/src/crypto.rs, rust/bridge/shared/src/crypto.rs | Rust fixtures and tests, bidirectional certificates and envelopes, native multi-device fan-out | done |
 | 5 | Ristretto255, Lizard, Poksho, zkcredential, account keys, zkgroup and usernames | curve25519-dalek, rust/poksho, rust/zkcredential, rust/account-keys, rust/zkgroup, rust/usernames | Rust vectors, libsodium comparisons, bidirectional credential and username interop | done |
-| 6 | Device provisioning, device transfer, attestation, and enclave clients | rust/provisioning, rust/device-transfer, rust/attest, rust/svrb, rust/net (CDSI, SVR2, SVRB) | Rust fixtures and tests, Node interop where exposed | in progress |
+| 6 | Device provisioning, device transfer, attestation, and enclave clients | rust/provisioning, rust/device-transfer, rust/attest, rust/svrb, rust/net (CDSI, SVR2, SVRB) | Rust fixtures, fake transports, and offline Node interop | ported |
 | 8 | Media, crypto helpers, and attachment crypto | rust/media, rust/crypto | interop where exposed | open |
 | 10 | net: chat websocket, REST services, registration, keytrans | rust/net, keytrans | mock servers, test vectors | open |
 | 11 | message-backup | rust/message-backup | libsignal test cases | open |
@@ -104,14 +104,47 @@ across .NET JITs and platforms.
 
 ## Stage 6 verification
 
-Provisioning v1 and v2 match all five Signal Android v1 vectors embedded in Rust and all
-sixteen vectors in `rust/provisioning/src/v2_test_vectors.jsonl`. The latter cover linking and
-re-registration, deterministic key derivation and encapsulation, the envelope bytes, and both
-exported secrets. The official npm oracle exchanges v1 envelopes with C# in both directions.
-The npm v2 public key and receive state are only available through chat services. The published
-binary omits the native fake chat entry points, so the v2 Rust vectors provide the offline
-reference. Device transfer is verified with the upstream key and certificate test for both
-PKCS#8 and PKCS#1. The npm package does not expose device transfer certificates.
+Debug and Release build with zero warnings. The solution passes 523 unit cases and 48 interop
+cases with zero skips.
 
-The C# v1 sender rejects non-contributory recipient keys. The Rust v1 sender derives keys from
-the all-zero shared secret in this case. Both receivers reject a non-contributory sender key.
+Provisioning v1 and v2 match all five Signal Android v1 vectors embedded in Rust and all sixteen
+vectors in `rust/provisioning/src/v2_test_vectors.jsonl`. The latter cover both provisioning
+types, key derivation, encapsulation, exact envelope bytes, decryption, and exported secrets.
+The npm oracle exchanges v1 envelopes in both directions. The npm v2 API requires a chat
+session to obtain a public key or receive a message. The published binary omits its fake chat
+entry points, so the v2 Rust vectors provide the offline reference. Device transfer verification
+uses the upstream key and certificate scenario with both PKCS#8 and PKCS#1.
+
+Noise NK matches snow 0.10.3's SHA-256 and BLAKE2b transcripts. The official HSM initiator
+completes NK with the C# responder and exchanges multi-packet transport messages. Hybrids use
+ML-KEM-1024 with the upstream `NKhfs` protocol name. The official CDSI and SVR2 clients accept
+the recorded SGX evidence at the same timestamps and produce the same initial packet lengths.
+Managed tests complete NK and NKhfs with the recorded CDS2 test key. DCAP tests exercise quote
+and claims parsing, TCB v2 and v3, issuer roles, revocations, expiry, measurements, and advisory
+policy. Nitro uses both recorded AWS documents and the canonical COSE signature input fixture.
+
+The SVRB tests cover scalar and byte sharing at the upstream sizes, the encryption key vector,
+and two-round restore with per-server channel binding. The offline client tests cover CDSI
+encoding, tokens, close codes and packet splitting, SVR2 restore errors and resumable migration,
+and SVRB interrupted uploads, fallback and partial failures. Three attested fake servers handle a
+complete SVRB create, query, restore, and remove sequence. The npm oracle round-trips pending and
+completed SVR2 backup and migration state. It checks the wire encodings of the native SVRB
+creation requests and rederives their authorization commitment and encryption key in C#.
+The CDSI wire request checks use fake transports and the Rust format.
+
+The C# provisioning v1 sender rejects non-contributory recipient keys. The Rust sender derives
+keys from the all-zero shared secret in this case. Both receivers reject non-contributory sender
+keys. Device transfer uses .NET RSA and DER encoding, with the upstream certificate shape and
+validity rule tested by structure and signature.
+
+SGX and Nitro use `X509Chain` with a pinned trust root, explicit verification time, and
+certificate downloads disabled. SGX also verifies and applies the supplied CRLs offline.
+The platform and BoringSSL `X509_STRICT` can accept different X.509 paths. The C# verifier requires
+the presented SGX path to match the verified path, enforces declared quote signature-section
+lengths, and rejects scoped or delta CRLs.
+Nitro requires matching trusted values for PCRs 0, 1, and 2. Libsignal v0.110.0 ships an empty
+deployed Nitro PCR map, so callers supply the trusted values.
+
+The test port uses deterministic scenarios for the Rust property-test ranges and retains fixture
+coverage for the cryptographic wire formats. Exact coverage of every Rust error permutation and the Rust socket, HTTP
+upgrade, and randomized backup scheduling harnesses remains open.

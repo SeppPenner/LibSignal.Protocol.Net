@@ -24,6 +24,27 @@ var received = secondary.Decrypt(encrypted.Envelope);
 
 The sender and receiver derive the same `ProvisionTimeSecret` and `SecondaryUid`. The receive state is consumed after one decryption attempt. Use `ProvisioningType.Rereg` for re-registration or `ProvisioningCipherV1` for the legacy envelope. For device transfer, call `DeviceTransferCertificates.CreateRsaPrivateKey(4096)` and pass the result to `DeviceTransferCertificates.CreateSelfSignedCertificate` with the device name and validity in days.
 
+## Look up contacts over an enclave connection
+
+Implement `IEnclaveTransport` using an authenticated WebSocket that sends and receives complete messages and reports close events. The transport opens the path returned by `EnclaveEndpoint.CdsiPath` and uses the HTTP authorization header from `EnclaveAuth`. The connection validates the first server message against the expected enclave measurement and then completes the hybrid Noise handshake.
+
+```csharp
+using System;
+using LibSignal.Attest;
+using LibSignal.Core;
+using LibSignal.Net;
+
+await using var cdsi = new CdsiClient(await EnclaveConnection.ConnectAsync(
+    transport, message => Cds2Attestation.Start(expectedMeasurement, message.Span, DateTimeOffset.UtcNow)));
+
+byte[] updatedToken = await cdsi.SendRequestAsync(
+    new CdsiLookupRequest([E164.Parse("+12025550123")], [], []));
+SaveLookupToken(updatedToken);
+CdsiLookupResponse contacts = await cdsi.CollectAsync();
+```
+
+For SVR2, use `Svr2Attestation.Start` to validate the expected Raft configuration and wrap the resulting enclave connection in `Svr2Client`. Persist `Svr2BackupSession.Serialize()` after the upload, then call `FinishAsync` to resume a pending expose operation. For SVRB, configure a `SvrbClient` with ordered server IDs and attested connection factories. Store the recovery metadata with the backup file and persist the returned private chain state locally after the backup upload succeeds.
+
 ## Publish a prekey bundle and start a session
 
 A device keeps its identity key pair, registration ID, and private prekey records in its local store. A remote party receives the public `PreKeyBundle`. The two signatures in the bundle authenticate the serialized Curve25519 and KEM public keys with the publishing device's identity key.

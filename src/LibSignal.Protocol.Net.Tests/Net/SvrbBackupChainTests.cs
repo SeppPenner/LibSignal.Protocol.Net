@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.AccountKeys;
 using LibSignal.Net;
+using LibSignal.Protocol.Net.Tests.Svrb;
 using LibSignal.Svrb;
 using LibSignal.Svrb.Proto;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -137,6 +138,59 @@ public sealed class SvrbBackupChainTests
         Assert.AreEqual(1, remote.RequestCount);
 
         static Task<EnclaveConnection> NoConnection(CancellationToken _) => throw new IOException("first error");
+    }
+
+    /// <summary>Exchanges create, query, both restore rounds and removal with three attested mock servers.</summary>
+    [TestMethod]
+    public async Task ParticipantRoundTrip()
+    {
+        var servers = new SvrbTests.FakeServer?[3];
+        SvrbServer[] participants = Enumerable.Range(0, servers.Length)
+            .Select(i => new SvrbServer((ulong)i + 1, _ => Connect(i))).ToArray();
+        var client = new SvrbClient(participants);
+        byte[] password = RandomNumberGenerator.GetBytes(67);
+        Backup4 backup = client.Prepare(password);
+        await client.FinalizeAsync(backup);
+        Assert.AreEqual(255u, await client.QueryAsync());
+        CollectionAssert.AreEqual(backup.Output.ToArray(), await client.RestoreAsync(password));
+        Assert.AreEqual(254u, await client.QueryAsync());
+        await client.RemoveAsync();
+        Assert.IsTrue(servers.All(s => s is null));
+
+        Task<EnclaveConnection> Connect(int index)
+        {
+            var remote = new EnclaveClientTests.FakeTransport();
+            remote.Responses = (packet, _) =>
+            {
+                Request4 request = Request4.Parser.ParseFrom(packet);
+                switch (request.InnerCase)
+                {
+                    case Request4.InnerOneofCase.Create:
+                        servers[index] = new SvrbTests.FakeServer(request.Create);
+                        remote.Enqueue(new Response4 { Create = new Response4.Types.Create { Status = Status.Ok } });
+                        break;
+                    case Request4.InnerOneofCase.Query:
+                        remote.Enqueue(new Response4
+                        {
+                            Query = new Response4.Types.Query { Status = Status.Ok, TriesRemaining = servers[index]!.Tries },
+                        });
+                        break;
+                    case Request4.InnerOneofCase.Restore1:
+                        remote.Enqueue(Response4.Parser.ParseFrom(servers[index]!.Start(packet).Span));
+                        break;
+                    case Request4.InnerOneofCase.Restore2:
+                        remote.Enqueue(Response4.Parser.ParseFrom(servers[index]!.Complete(packet, remote.Transcript).Span));
+                        break;
+                    case Request4.InnerOneofCase.Remove:
+                        servers[index] = null;
+                        remote.Enqueue(new Response4 { Remove = new Response4.Types.Remove() });
+                        break;
+                    default:
+                        throw new AssertFailedException("Unexpected request to the SVRB fake.");
+                }
+            };
+            return remote.ConnectAsync();
+        }
     }
 
     private sealed class FakeBackend(Dictionary<string, byte[]>? sharedPlans = null) : ISvrbBackend

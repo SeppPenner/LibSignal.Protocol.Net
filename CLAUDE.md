@@ -11,9 +11,10 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `LibSignal.ZkGroup` contains the group, profile, receipt, backup, call link, avatar and donation credential APIs. `LibSignal.AccountKeys` contains account and backup key derivations, PIN hashing and MFA metadata. `LibSignal.Usernames` implements username hashes, proofs and links.
 - `LibSignal.Protocol` contains PQXDH, session management, the triple ratchet, wire messages, sender keys, safety numbers, incremental MACs and sealed sender v1 and v2. Stores are Task-returning interfaces with in-memory implementations.
 - `LibSignal.Provisioning` contains the v1 and hybrid HPKE v2 provisioning ciphers and envelope protobuf. `LibSignal.DeviceTransfer` generates RSA keys and self-signed DER certificates.
+- `LibSignal.Attest` validates SGX DCAP and AWS Nitro evidence, and implements the Noise channels used by CDSI, SVR and HSM enclaves. `LibSignal.Svrb` implements secure backup recovery and its protobufs. `LibSignal.Net` provides CDSI and SVR operations over an injected WebSocket transport.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 
-The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, and `BouncyCastle.Cryptography` for AES-256-GCM-SIV and Argon2. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
+The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, `BouncyCastle.Cryptography` for AES-256-GCM-SIV, Argon2, BLAKE2b and offline CRL verification, and `System.Formats.Cbor` for Nitro evidence. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
 
 ## Build and test
 
@@ -44,6 +45,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Every file that ports official libsignal code starts with an AGPL-3.0-only header naming the upstream Rust source, for example `// Port of rust/protocol/src/kem.rs (libsignal v0.110.0)`. `License.txt` contains the license text and the package requires license acceptance. Use `//` for license header lines.
 - Files ported from curve25519-dalek also retain its BSD-3-Clause notice. Package `ThirdPartyNotices.txt` with the library.
 - Preserve the fixed-width little-endian bincode layouts, version bytes and rejection of trailing bytes for zkgroup wire values. Preserve each SHO domain label, input ordering, and squeeze size. Credential times are Unix epoch seconds.
+- Bind enclave Noise keys to verified evidence. Keep historical SGX TCB allowances inside fixture tests. Preserve signed JSON, DER and COSE inputs as received when checking signatures. Use the timestamps stored with the recorded evidence.
 
 ## Generated protobuf code
 
@@ -60,6 +62,8 @@ The generated files are `Wire.cs`, `Storage.cs`, `Fingerprint.cs`, `Service.cs`,
 The SPQR schema is `src/LibSignal.Protocol.Net/Spqr/Proto/pq_ratchet.proto`. Use the same compiler and preserve the generated filename `PqRatchetProtos.cs` and its source header.
 
 Use the same compiler for `src/LibSignal.Protocol.Net/Provisioning/Proto/provisioning.proto`. Preserve the source header on `Provisioning.cs`.
+
+Use the same compiler for the schemas under `Attest/Proto`, `Svrb/Proto` and `Net/Proto` within the library project. Run it separately for each directory because attestation and CDSI each have a `cds2.proto` with its own package and namespace.
 
 ## Git and releases
 

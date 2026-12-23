@@ -73,11 +73,13 @@ public sealed class SvrbTests
         CollectionAssert.AreEqual(backup.Output.ToArray(), continuation.Finish(round2));
     }
 
-    private sealed class FakeServer(Request4.Types.Create create)
+    internal sealed class FakeServer(Request4.Types.Create create)
     {
         private readonly RistrettoPoint userHash = RistrettoPoint.FromUniformBytes(Enumerable.Repeat((byte)1, 64).ToArray());
         private ByteString blinded = ByteString.Empty;
         private uint tries = create.MaxTries;
+
+        internal uint Tries => tries;
 
         internal ReadOnlyMemory<byte> Start(ReadOnlyMemory<byte> request)
         {
