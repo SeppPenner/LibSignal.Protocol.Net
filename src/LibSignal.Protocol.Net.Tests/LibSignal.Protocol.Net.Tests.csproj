@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Crypto\MlKem\Vectors\*.json" LogicalName="Kats.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Spqr\Vectors\*.in" LogicalName="Spqr.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

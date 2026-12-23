@@ -2,6 +2,7 @@
 # Set default behavior to automatically normalize line endings.
 ###############################################################################
 * text=auto
+src/LibSignal.Protocol.Net.Tests/Spqr/Vectors/issue1275_*_state.in binary
 
 ###############################################################################
 # Set default behavior for command prompt diff.
