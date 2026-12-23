@@ -202,12 +202,14 @@ internal static class SessionState
     internal static byte[] ChainKeyBytes(Chain chain) =>
         chain.ChainKey is { Key.Length: 32 } key ? key.Key.ToByteArray() : throw Invalid("Invalid chain key.");
 
-    internal static bool IsStale(SessionStructure state, DateTimeOffset now) =>
-        state.PendingPreKey is { } pending && now.ToUnixTimeMilliseconds() > 0 &&
-        (ulong)now.ToUnixTimeMilliseconds() / 1000 >= ProtocolLimits.MaxUnacknowledgedSessionAgeSeconds &&
-        (ulong)now.ToUnixTimeMilliseconds() - ProtocolLimits.MaxUnacknowledgedSessionAgeSeconds * 1000 > 0 &&
-        pending.Timestamp <= ((ulong)now.ToUnixTimeMilliseconds() -
-            ProtocolLimits.MaxUnacknowledgedSessionAgeSeconds * 1000 - 1) / 1000;
+    internal static bool IsStale(SessionStructure state, DateTimeOffset now)
+    {
+        if (state.PendingPreKey is not { } pending)
+            return false;
+        long ticks = (now - DateTimeOffset.UnixEpoch).Ticks -
+            (long)ProtocolLimits.MaxUnacknowledgedSessionAgeSeconds * TimeSpan.TicksPerSecond;
+        return ticks > 0 && pending.Timestamp <= (ulong)(ticks - 1) / TimeSpan.TicksPerSecond;
+    }
 
     internal static void ClearPending(SessionStructure state)
     {

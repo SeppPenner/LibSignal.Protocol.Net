@@ -38,21 +38,24 @@ public sealed record RecipientParameters(IdentityKeyPair OurIdentity, KeyPair Ou
 
 internal sealed record HandshakeKeys(byte[] Root, ChainKey Chain, byte[] PqKey);
 
-internal static class Pqxdh
+internal sealed class Pqxdh : IHandshake<InitiatorParameters, RecipientParameters, byte[], HandshakeKeys>
 {
-    internal static (byte[] Ciphertext, HandshakeKeys Keys) Initiate(InitiatorParameters parameters,
+    /// <inheritdoc/>
+    public static (byte[] Message, HandshakeKeys Secret) Initiate(InitiatorParameters parameters,
         RandomNumberGenerator? random)
     {
         var ephemeral = parameters.OurEphemeralKey.PrivateKey;
+        byte[] first = Agree(parameters.OurIdentity.PrivateKey, parameters.TheirSignedPreKey);
+        byte[] second = Agree(ephemeral, parameters.TheirIdentity.PublicKey);
+        byte[] third = Agree(ephemeral, parameters.TheirSignedPreKey);
         byte[]? oneTimeSecret = parameters.TheirOneTimePreKey is { } oneTime ? Agree(ephemeral, oneTime) : null;
         var (kemSecret, ciphertext) = parameters.TheirKyberPreKey.Encapsulate(random);
-        var keys = Derive(Agree(parameters.OurIdentity.PrivateKey, parameters.TheirSignedPreKey),
-            Agree(ephemeral, parameters.TheirIdentity.PublicKey), Agree(ephemeral, parameters.TheirSignedPreKey),
-            oneTimeSecret, kemSecret);
+        var keys = Derive(first, second, third, oneTimeSecret, kemSecret);
         return (ciphertext, keys);
     }
 
-    internal static HandshakeKeys Accept(RecipientParameters parameters)
+    /// <inheritdoc/>
+    public static HandshakeKeys Accept(RecipientParameters parameters)
     {
         var ephemeral = parameters.TheirEphemeralKey;
         if (!ephemeral.IsCanonical())
