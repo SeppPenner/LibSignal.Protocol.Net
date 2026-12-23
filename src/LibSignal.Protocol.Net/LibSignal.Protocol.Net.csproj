@@ -29,11 +29,11 @@
     <PackageReference Include="curve25519-dotnet" Version="1.3.2" />
     <PackageReference Include="Google.Protobuf" Version="3.12.4" />
     <PackageReference Include="May-dotnet" Version="1.2.3" />
-    <PackageReference Include="GitVersion.MsBuild" Version="6.8.2">
+    <PackageReference Include="GitVersion.MsBuild" Version="7.0.2">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.0.0" PrivateAssets="All" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>
 
   <ItemGroup>

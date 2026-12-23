@@ -1,5 +1,5 @@
 Change history
 --------------
 
-* **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to GPL-3.0-only.
+* **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to GPL-3.0-only, updated the NuGet packages.
 * **Version 1.0.0.0 (2019-06-21)** : 1.0 release.
