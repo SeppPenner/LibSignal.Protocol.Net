@@ -8,8 +8,8 @@ using System.Security.Cryptography;
 
 namespace LibSignal.Crypto.MlKem;
 
-/// <summary>Portable FIPS 203 key encapsulation with the raw libcrux key and ciphertext encodings.</summary>
-public sealed partial class MlKem
+/// <summary>Portable ML-KEM and round 3 Kyber with the raw libcrux key and ciphertext encodings.</summary>
+public sealed class MlKem
 {
     /// <summary>The FIPS 203 key generation seed length in bytes, encoded as d followed by z.</summary>
     public const int KeyGenerationSeedSize = 64;
@@ -32,17 +32,22 @@ public sealed partial class MlKem
     /// <summary>The ML-KEM-1024 parameter set.</summary>
     public static MlKem MlKem1024 { get; } = new(4, 2, 11, 5);
 
+    /// <summary>The compatibility variant for Signal's Kyber1024 round 3 key type (0x08).</summary>
+    public static MlKem Kyber1024 { get; } = new(4, 2, 11, 5, kyber: true);
+
     private readonly int rank;
     private readonly int eta1;
     private readonly int du;
     private readonly int dv;
+    private readonly bool kyber;
 
-    private MlKem(int rank, int eta1, int du, int dv)
+    private MlKem(int rank, int eta1, int du, int dv, bool kyber = false)
     {
         this.rank = rank;
         this.eta1 = eta1;
         this.du = du;
         this.dv = dv;
+        this.kyber = kyber;
     }
 
     internal int VectorSize => rank * Polynomial.Degree;
@@ -84,7 +89,7 @@ public sealed partial class MlKem
         Span<byte> expanded = stackalloc byte[2 * DigestSize];
         seed[..DigestSize].CopyTo(input);
         input[DigestSize] = (byte)rank;
-        Keccak.Hash512(input, expanded);
+        Keccak.Hash512(kyber ? input[..DigestSize] : input, expanded);
         CryptographicOperations.ZeroMemory(input);
 
         Span<int> secret = stackalloc int[MaxRank * Polynomial.Degree];
@@ -168,18 +173,29 @@ public sealed partial class MlKem
         if (!ValidatePublicKey(publicKey))
             throw new CryptographicException("Invalid KEM public key.");
 
+        Span<byte> message = stackalloc byte[EncapsulationSeedSize];
         Span<byte> hashed = stackalloc byte[2 * DigestSize];
         Span<byte> publicKeyHash = stackalloc byte[DigestSize];
+        if (kyber)
+            Keccak.Hash256(randomness, message);
+        else
+            randomness.CopyTo(message);
+
         Keccak.Hash256(publicKey, publicKeyHash);
-        PrepareEncapsulation(randomness, publicKeyHash, hashed);
+        PrepareEncapsulation(message, publicKeyHash, hashed);
         byte[] ciphertext = new byte[CiphertextSize];
-        Encrypt(publicKey, randomness, hashed[SharedSecretSize..], ciphertext, default);
+        Encrypt(publicKey, message, hashed[SharedSecretSize..], ciphertext, default);
         byte[] sharedSecret = hashed[..SharedSecretSize].ToArray();
+        if (kyber)
+            DeriveKyberSecret(sharedSecret, ciphertext);
+
+        CryptographicOperations.ZeroMemory(message);
         CryptographicOperations.ZeroMemory(hashed);
         return (ciphertext, sharedSecret);
     }
 
     /// <summary>Recovers the shared secret, or derives the implicit rejection secret for an invalid ciphertext.</summary>
+    /// <remarks>The Kyber variant uses libcrux's rejection derivation followed by the round 3 KDF.</remarks>
     /// <exception cref="CryptographicException">The private key failed validation.</exception>
     public byte[] Decapsulate(ReadOnlySpan<byte> privateKey, ReadOnlySpan<byte> ciphertext)
     {
@@ -227,12 +243,24 @@ public sealed partial class MlKem
         for (int i = 0; i < sharedSecret.Length; i++)
             sharedSecret[i] = (byte)((hashed[i] & ~rejectionMask) | (rejection[i] & rejectionMask));
 
+        if (kyber)
+            DeriveKyberSecret(sharedSecret, ciphertext);
+
         CryptographicOperations.ZeroMemory(message);
         CryptographicOperations.ZeroMemory(hashed);
         CryptographicOperations.ZeroMemory(reencrypted);
         CryptographicOperations.ZeroMemory(rejectionInput);
         CryptographicOperations.ZeroMemory(rejection);
         return sharedSecret;
+    }
+
+    private static void DeriveKyberSecret(Span<byte> secret, ReadOnlySpan<byte> ciphertext)
+    {
+        Span<byte> input = stackalloc byte[SharedSecretSize + DigestSize];
+        secret.CopyTo(input);
+        Keccak.Hash256(ciphertext, input[SharedSecretSize..]);
+        Keccak.Shake256(input, secret);
+        CryptographicOperations.ZeroMemory(input);
     }
 
     internal static void PrepareEncapsulation(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKeyHash, Span<byte> hashed)

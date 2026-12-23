@@ -25,6 +25,32 @@ public sealed class MlKemTests
     [DataRow(1024)]
     public void KnownAnswers(int parameterSet) => CheckKnownAnswers(Parameters(parameterSet), $"mlkem_{parameterSet}");
 
+    /// <summary>Checks all upstream Kyber1024 round 3 vectors.</summary>
+    [TestMethod]
+    public void KyberKnownAnswers() => CheckKnownAnswers(PortableKem.Kyber1024, "kyber_1024");
+
+    /// <summary>Checks libcrux's Kyber rejection output, including its ciphertext-bound KDF.</summary>
+    [TestMethod]
+    public void KyberImplicitRejection()
+    {
+        PortableKem kem = PortableKem.Kyber1024;
+        byte[] seed = RandomNumberGenerator.GetBytes(PortableKem.KeyGenerationSeedSize);
+        (byte[] publicKey, byte[] privateKey) = kem.GenerateKeyPair(seed);
+        (byte[] ciphertext, byte[] sharedSecret) = kem.Encapsulate(publicKey);
+        ciphertext[^1] ^= 0x80;
+
+        byte[] rejectionInput = new byte[32 + ciphertext.Length];
+        seed.AsSpan(32).CopyTo(rejectionInput);
+        ciphertext.CopyTo(rejectionInput.AsSpan(32));
+        byte[] kdfInput = new byte[64];
+        Shake256.HashData(rejectionInput, kdfInput.AsSpan(0, 32));
+        SHA3_256.HashData(ciphertext, kdfInput.AsSpan(32));
+        byte[] expected = Shake256.HashData(kdfInput, 32);
+        byte[] actual = kem.Decapsulate(privateKey, ciphertext);
+        CollectionAssert.AreNotEqual(sharedSecret, actual);
+        CollectionAssert.AreEqual(expected, actual);
+    }
+
     /// <summary>Matches expanded keys byte for byte and checks encapsulation in both directions.</summary>
     [TestMethod]
     [DataRow(768)]
