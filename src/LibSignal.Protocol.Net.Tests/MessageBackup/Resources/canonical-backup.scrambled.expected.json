@@ -1,0 +1,402 @@
+{
+  "meta": {
+    "version": 1,
+    "media_root_backup_key": "7f6f2ccdb23f2abb7b69278e947c01c6160a31cf02c19d06d0f6e5ab1d768b95",
+    "first_app_version": "",
+    "purpose": "RemoteBackup"
+  },
+  "account_data": {
+    "profile_key": "117be1de549d1d4322c4711f11efa0c5137903124f85fc37c761ffc91ace30cb",
+    "username": {
+      "username": "user.01",
+      "link": {
+        "color": "OLIVE",
+        "entropy": "ac7f0d9eaea4d4bf5438b887e34d0cf87e7f98d97da70eff001850487b2cae23",
+        "server_id": "bb7b55ef-f062-4284-9a63-283cbaf0fdbc"
+      }
+    },
+    "given_name": "rJu1",
+    "family_name": "dNEg",
+    "account_settings": {
+      "phone_number_sharing": "WithNobody",
+      "read_receipts": true,
+      "sealed_sender_indicators": true,
+      "typing_indicators": true,
+      "link_previews": false,
+      "not_discoverable_by_phone_number": true,
+      "prefer_contact_avatars": true,
+      "display_badges_on_profile": true,
+      "keep_muted_chats_archived": true,
+      "has_set_my_stories_privacy": true,
+      "has_viewed_onboarding_story": true,
+      "stories_disabled": true,
+      "story_view_receipts_enabled": true,
+      "has_seen_group_story_education_sheet": true,
+      "has_completed_username_onboarding": true,
+      "universal_expire_timer": 3600000,
+      "preferred_reaction_emoji": [
+        "🏎️"
+      ],
+      "default_chat_style": null,
+      "custom_chat_colors": {},
+      "optimize_on_device_storage": false,
+      "backup_level": null,
+      "default_sent_media_quality": "Standard",
+      "auto_download_settings": null,
+      "screen_lock_timeout": null,
+      "pin_reminders": null,
+      "app_theme": "System",
+      "calls_use_less_data_setting": "MobileDataOnly",
+      "allow_sealed_sender_from_anyone": false,
+      "allow_automatic_key_verification": false,
+      "has_seen_admin_delete_education_dialog": false,
+      "unread_badge_type": "UnreadChats",
+      "include_muted_chats_in_badge": true,
+      "reaction_notifications": false,
+      "notify_for_calls_if_muted": true,
+      "notify_for_mentions_if_muted": false,
+      "notify_for_replies_if_muted": false,
+      "show_unread_reminders": false,
+      "notify_when_contact_joins": true
+    },
+    "avatar_url_path": "4oveW4y3/uE7KNbT6YrYA0",
+    "avatar_url": "https://E2nsnqyUq3F0F9/h3wQ3KFP/W5L4hnaQZ",
+    "donation_subscription": {
+      "subscriber_id": "10210a40ceadb07bb79926fcd95ad7fff5d37faa7dd2df1849940cacd208a79f",
+      "currency_code": "USD",
+      "manually_canceled": true
+    },
+    "backup_subscription": null,
+    "svr_pin": "",
+    "android_specific_settings": {
+      "use_system_emoji": true,
+      "screenshot_security": true,
+      "navigation_bar_size": "Normal"
+    },
+    "ios_specific_settings": null,
+    "bio_text": "",
+    "bio_emoji": ""
+  },
+  "recipients": [
+    {
+      "Self_": {
+        "avatar_color": null
+      }
+    },
+    "ReleaseNotes",
+    {
+      "Contact": {
+        "aci": "b93d12b1-6a66-4816-907c-dc8c89c7108f",
+        "pni": null,
+        "profile_key": "ff221f7120553828951c2b9ce1e9536e8d57300cdfd37631efe407cd89d4d28b",
+        "username": null,
+        "registration": "Registered",
+        "e164": null,
+        "blocked": false,
+        "blocked_at": null,
+        "visibility": "VISIBLE",
+        "hidden_at": null,
+        "profile_sharing": true,
+        "profile_given_name": "0W1",
+        "profile_family_name": "z69w",
+        "hide_story": false,
+        "identity_key": null,
+        "identity_state": "DEFAULT",
+        "nickname": null,
+        "note": "",
+        "system_given_name": "",
+        "system_family_name": "",
+        "system_nickname": "",
+        "shared_name": null,
+        "avatar_color": null,
+        "key_transparency_data": null
+      }
+    },
+    {
+      "Group": {
+        "master_key": "4d10d00fa6c835e1cce2f605531b235a7b5ebdf3aee90ce4d5f359266ebf888a",
+        "whitelisted": true,
+        "hide_story": false,
+        "story_send_mode": "DEFAULT",
+        "snapshot": {
+          "title": "8GjS2XvxC2dLVg",
+          "description": null,
+          "avatar_url": "",
+          "disappearing_messages_timer": null,
+          "access_control_attributes": "UNKNOWN",
+          "access_control_members": "UNKNOWN",
+          "access_control_add_from_invite_link": "UNKNOWN",
+          "access_control_member_label": "UNKNOWN",
+          "version": 1,
+          "members": [],
+          "members_pending_profile_key": [],
+          "members_pending_admin_approval": [],
+          "invite_link_password": "",
+          "announcements_only": false,
+          "members_banned": [],
+          "terminated": false,
+          "_limit_construction_to_module": null
+        },
+        "blocked": false,
+        "blocked_at": null,
+        "avatar_color": null,
+        "deleted_tombstone": false,
+        "_limit_construction_to_module": null
+      }
+    },
+    {
+      "DistributionList": {
+        "List": {
+          "distribution_id": "00000000-0000-0000-0000-000000000000",
+          "name": "My Story",
+          "allow_replies": true,
+          "privacy_mode": "All"
+        }
+      }
+    },
+    {
+      "CallLink": {
+        "restrictions": "ADMIN_APPROVAL",
+        "root_key": "b3a0b2ca87cb50b2635ce54aa15782cd",
+        "admin_key": "2b9c6ca22b2501eabdf3c808fa1ab8ea9317661527e0fb035ae58c31ffa84dbf",
+        "expiration": 1725926400000,
+        "name": "pvlDL3NuUTWn"
+      }
+    },
+    "DeletedContact"
+  ],
+  "chats": [
+    {
+      "recipient": {
+        "Contact": {
+          "aci": "b93d12b1-6a66-4816-907c-dc8c89c7108f",
+          "pni": null,
+          "profile_key": "ff221f7120553828951c2b9ce1e9536e8d57300cdfd37631efe407cd89d4d28b",
+          "username": null,
+          "registration": "Registered",
+          "e164": null,
+          "blocked": false,
+          "blocked_at": null,
+          "visibility": "VISIBLE",
+          "hidden_at": null,
+          "profile_sharing": true,
+          "profile_given_name": "0W1",
+          "profile_family_name": "z69w",
+          "hide_story": false,
+          "identity_key": null,
+          "identity_state": "DEFAULT",
+          "nickname": null,
+          "note": "",
+          "system_given_name": "",
+          "system_family_name": "",
+          "system_nickname": "",
+          "shared_name": null,
+          "avatar_color": null,
+          "key_transparency_data": null
+        }
+      },
+      "items": [
+        {
+          "author": {
+            "Contact": {
+              "aci": "b93d12b1-6a66-4816-907c-dc8c89c7108f",
+              "pni": null,
+              "profile_key": "ff221f7120553828951c2b9ce1e9536e8d57300cdfd37631efe407cd89d4d28b",
+              "username": null,
+              "registration": "Registered",
+              "e164": null,
+              "blocked": false,
+              "blocked_at": null,
+              "visibility": "VISIBLE",
+              "hidden_at": null,
+              "profile_sharing": true,
+              "profile_given_name": "0W1",
+              "profile_family_name": "z69w",
+              "hide_story": false,
+              "identity_key": null,
+              "identity_state": "DEFAULT",
+              "nickname": null,
+              "note": "",
+              "system_given_name": "",
+              "system_family_name": "",
+              "system_nickname": "",
+              "shared_name": null,
+              "avatar_color": null,
+              "key_transparency_data": null
+            }
+          },
+          "message": {
+            "Standard": {
+              "text": {
+                "text": "https://signal.org: Why",
+                "ranges": []
+              },
+              "quote": {
+                "author": {
+                  "Self_": {
+                    "avatar_color": null
+                  }
+                },
+                "quote_type": "Normal",
+                "target_sent_timestamp": 1715635000000,
+                "attachments": [],
+                "text": {
+                  "text": "https://sig",
+                  "ranges": []
+                },
+                "private_reply": {
+                  "Group": {
+                    "Group": {
+                      "master_key": "4d10d00fa6c835e1cce2f605531b235a7b5ebdf3aee90ce4d5f359266ebf888a",
+                      "whitelisted": true,
+                      "hide_story": false,
+                      "story_send_mode": "DEFAULT",
+                      "snapshot": {
+                        "title": "8GjS2XvxC2dLVg",
+                        "description": null,
+                        "avatar_url": "",
+                        "disappearing_messages_timer": null,
+                        "access_control_attributes": "UNKNOWN",
+                        "access_control_members": "UNKNOWN",
+                        "access_control_add_from_invite_link": "UNKNOWN",
+                        "access_control_member_label": "UNKNOWN",
+                        "version": 1,
+                        "members": [],
+                        "members_pending_profile_key": [],
+                        "members_pending_admin_approval": [],
+                        "invite_link_password": "",
+                        "announcements_only": false,
+                        "members_banned": [],
+                        "terminated": false,
+                        "_limit_construction_to_module": null
+                      },
+                      "blocked": false,
+                      "blocked_at": null,
+                      "avatar_color": null,
+                      "deleted_tombstone": false,
+                      "_limit_construction_to_module": null
+                    }
+                  }
+                }
+              },
+              "attachments": [],
+              "reactions": {
+                "reactions": []
+              },
+              "link_previews": [],
+              "long_text": null,
+              "_limit_construction_to_module": null
+            }
+          },
+          "revisions": [],
+          "direction": {
+            "Incoming": {
+              "sent": null,
+              "received": 1715636000001,
+              "read": true,
+              "sealed_sender": false
+            }
+          },
+          "expire_start": null,
+          "expires_in": null,
+          "sent_at": 1715636000000,
+          "sms": false,
+          "total_chat_item_order_index": 0,
+          "pin_details": null,
+          "_limit_construction_to_module": null
+        },
+        {
+          "author": {
+            "Contact": {
+              "aci": "b93d12b1-6a66-4816-907c-dc8c89c7108f",
+              "pni": null,
+              "profile_key": "ff221f7120553828951c2b9ce1e9536e8d57300cdfd37631efe407cd89d4d28b",
+              "username": null,
+              "registration": "Registered",
+              "e164": null,
+              "blocked": false,
+              "blocked_at": null,
+              "visibility": "VISIBLE",
+              "hidden_at": null,
+              "profile_sharing": true,
+              "profile_given_name": "0W1",
+              "profile_family_name": "z69w",
+              "hide_story": false,
+              "identity_key": null,
+              "identity_state": "DEFAULT",
+              "nickname": null,
+              "note": "",
+              "system_given_name": "",
+              "system_family_name": "",
+              "system_nickname": "",
+              "shared_name": null,
+              "avatar_color": null,
+              "key_transparency_data": null
+            }
+          },
+          "message": {
+            "Standard": {
+              "text": {
+                "text": "https://signal",
+                "ranges": []
+              },
+              "quote": {
+                "author": "DeletedContact",
+                "quote_type": "Normal",
+                "target_sent_timestamp": 1715634000000,
+                "attachments": [],
+                "text": {
+                  "text": "https://signal.org: Why use Sig",
+                  "ranges": []
+                },
+                "private_reply": null
+              },
+              "attachments": [],
+              "reactions": {
+                "reactions": []
+              },
+              "link_previews": [],
+              "long_text": null,
+              "_limit_construction_to_module": null
+            }
+          },
+          "revisions": [],
+          "direction": {
+            "Incoming": {
+              "sent": null,
+              "received": 1715637000001,
+              "read": true,
+              "sealed_sender": false
+            }
+          },
+          "expire_start": null,
+          "expires_in": null,
+          "sent_at": 1715637000000,
+          "sms": false,
+          "total_chat_item_order_index": 1,
+          "pin_details": null,
+          "_limit_construction_to_module": null
+        }
+      ],
+      "expiration_timer": null,
+      "expiration_timer_version": 0,
+      "mute_until": null,
+      "style": null,
+      "pinned_order": null,
+      "dont_notify_for_mentions_if_muted": false,
+      "notify_for_calls_if_muted": null,
+      "notify_for_mentions_if_muted": null,
+      "notify_for_replies_if_muted": null,
+      "show_unread_reminders": null,
+      "marked_unread": false,
+      "archived": false
+    }
+  ],
+  "ad_hoc_calls": [],
+  "pinned_chats": [],
+  "sticker_packs": [],
+  "hidden_sticker_packs": [],
+  "favorite_stickers": [],
+  "notification_profiles": [],
+  "chat_folders": []
+}

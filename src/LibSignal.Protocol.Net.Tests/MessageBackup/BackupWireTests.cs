@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/message-backup/src/key.rs, rust/message-backup/src/parse.rs,
+// rust/message-backup/src/padding.rs, rust/message-backup/src/frame.rs,
+// rust/message-backup/src/unknown.rs, and rust/message-backup/tests/test_cases.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Google.Protobuf;
+using LibSignal.AccountKeys;
+using LibSignal.Core;
+using LibSignal.MessageBackup.Proto;
+using LibSignal.MessageBackup.Proto.Test;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace LibSignal.MessageBackup.Tests;
+
+/// <summary>Exercises the upstream message backup key, wire, and protobuf fixtures.</summary>
+[TestClass]
+public sealed class BackupWireTests
+{
+    /// <summary>Checks the known legacy and forward secrecy key derivations.</summary>
+    [TestMethod]
+    [DataRow(false, "20e6ab57b87e051f3e695e953cf8a261dd307e4f92ae2921673f1d397e07887b", "602af6ecfc09d695a8d58da9f18225e967979c5e03543ca0224a03cca3d9735e")]
+    [DataRow(true, "f425e22a607c529717e1e1b29f9fe139f9d1c7e7d01e371c7753c544a3026649", "e143f4ad5668d8bfed2f88562f0693f53bda2c0e55c9d71730f30e24695fd6df")]
+    public void KeyVectors(bool legacy, string hmac, string aes)
+    {
+        var entropy = AccountEntropyPool.Parse("dtjs858asj6tv0jzsqrsmj0ubp335pisj98e9ssnss8myoc08drhtcktyawvx45l");
+        var aci = new Aci(Guid.Parse("659aa5f4-a28d-fcc1-1ea1-b997537a3d95"));
+        byte[] token = legacy ? [] : Convert.FromHexString("69207061737320746865206b6e69666520746f207468652061786f6c6f746c21");
+        var key = MessageBackupKey.Derive(entropy, aci, token);
+        Assert.AreEqual(hmac, Convert.ToHexStringLower(key.HmacKey));
+        Assert.AreEqual(aes, Convert.ToHexStringLower(key.AesKey));
+        var root = entropy.DeriveBackupKey();
+        var explicitKey = MessageBackupKey.Derive(root, root.DeriveBackupId(aci), token);
+        CollectionAssert.AreEqual(key.HmacKey, explicitKey.HmacKey);
+        CollectionAssert.AreEqual(key.AesKey, explicitKey.AesKey);
+    }
+
+    /// <summary>Checks the upstream DEFLATE block interval values.</summary>
+    [TestMethod]
+    [DataRow(0UL, 0UL, 8192UL)]
+    [DataRow(1UL, 0UL, 8192UL)]
+    [DataRow(65536UL, 0UL, 9459UL)]
+    [DataRow(1048576UL, 0UL, 37837UL)]
+    [DataRow(7700000UL, 0UL, 102533UL)]
+    [DataRow(16777216UL, 0UL, 151348UL)]
+    [DataRow(200000000UL, 0UL, 522557UL)]
+    [DataRow(0UL, 1048576UL, 26754UL)]
+    [DataRow(0UL, 16777216UL, 107019UL)]
+    [DataRow(0UL, 200000000UL, 369504UL)]
+    public void FlushInterval(ulong position, ulong estimate, ulong expected)
+    {
+        Assert.AreEqual(expected, BackupSizing.FlushInterval(position, estimate));
+    }
+
+    /// <summary>Checks that randomized padding is positive and respects the backup size floor.</summary>
+    [TestMethod]
+    public void PaddingSize()
+    {
+        Assert.IsGreaterThanOrEqualTo(65536UL - 12, BackupSizing.PaddingSize(8192, 12));
+        Assert.IsGreaterThan(0UL, BackupSizing.PaddingSize(8192, 65536));
+        Assert.AreEqual(541u, BackupSizing.BucketedLength(1));
+        Assert.IsGreaterThanOrEqualTo(10000u, BackupSizing.BucketedLength(10000));
+    }
+
+    /// <summary>Decodes the upstream encrypted fixtures and compares their protobuf JSON source.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void EncryptedMatchesSource(bool legacy)
+    {
+        string path = BackupFixtures.EncryptedFixture(legacy);
+        using var actual = BackupContainer.Open(File.ReadAllBytes(path), BackupFixtures.Key(legacy));
+        using var expected = BackupFixtures.ReadJsonProto(path + ".source.jsonproto");
+        CompareFrames(expected, actual);
+    }
+
+    /// <summary>Checks the authentication failure and metadata error paths.</summary>
+    [TestMethod]
+    public void RejectsTampering()
+    {
+        byte[] bytes = File.ReadAllBytes(BackupFixtures.EncryptedFixture(legacy: false));
+        bytes[^33] ^= 0x80;
+        var error = Assert.ThrowsExactly<BackupException>(() => BackupContainer.Open(bytes, BackupFixtures.Key(legacy: false)));
+        Assert.AreEqual(BackupError.InvalidHmac, error.Error);
+        StringAssert.StartsWith(error.Message, "HMAC doesn't match: expected ");
+
+        using var input = new MemoryStream();
+        var metadata = BackupFixtures.Metadata();
+        metadata.Pair[0].PwSalt = ByteString.Empty;
+        error = Assert.ThrowsExactly<BackupException>(() => BackupContainer.Encrypt(input, BackupFixtures.Key(legacy: false), metadata));
+        Assert.AreEqual(BackupError.MissingMetadataField, error.Error);
+        Assert.AreEqual("missing field 'pair.pw_salt' in unencrypted metadata", error.Message);
+    }
+
+    /// <summary>Finds all JSON protobuf input fixtures in the upstream suite.</summary>
+    public static IEnumerable<object[]> JsonProtoCases => new[] { "valid", "invalid" }
+        .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(BackupFixtures.TestCases, folder), "*.jsonproto"))
+        .OrderBy(Path.GetFileName, StringComparer.Ordinal).Select(path => new object[] { Path.GetFileName(path), path });
+
+    /// <summary>Round-trips the protobuf data in each upstream JSON fixture.</summary>
+    [TestMethod]
+    [DynamicData(nameof(JsonProtoCases))]
+    public void JsonProtoRoundTrip(string name, string path)
+    {
+        using var source = BackupFixtures.ReadJsonProto(path);
+        using var json = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(json))
+            BackupProtoJson.Write(source, writer);
+
+        json.Position = 0;
+        using var text = new StreamReader(json);
+        using var roundTrip = new MemoryStream();
+        BackupProtoJson.Read(text.ReadToEnd(), roundTrip);
+        source.Position = 0;
+        roundTrip.Position = 0;
+        CollectionAssert.AreEqual(source.ToArray(), roundTrip.ToArray(), name);
+    }
+
+    /// <summary>Checks empty, truncated, and multiple varint-length records.</summary>
+    [TestMethod]
+    public void DelimitedRecords()
+    {
+        using var stream = new MemoryStream([0, 3, 0x98, 3, 1, 0]);
+        CollectionAssert.AreEqual(Array.Empty<byte>(), BackupFrames.ReadRecord(stream));
+        CollectionAssert.AreEqual(new byte[] { 0x98, 3, 1 }, BackupFrames.ReadRecord(stream));
+        CollectionAssert.AreEqual(Array.Empty<byte>(), BackupFrames.ReadRecord(stream));
+        Assert.IsNull(BackupFrames.ReadRecord(stream));
+
+        using var truncated = new MemoryStream([10, 0, 0]);
+        var error = Assert.ThrowsExactly<BackupException>(() => BackupFrames.ReadRecord(truncated));
+        Assert.AreEqual(BackupError.Parse, error.Error);
+        Assert.AreEqual("unexpected end of file", error.Message);
+    }
+
+    /// <summary>Reports unknown tags, nested enum values, and repeated and map paths.</summary>
+    [TestMethod]
+    public void UnknownFields()
+    {
+        var expanded = new TestMessageWithExtraFields
+        {
+            Enum = TestEnumWithExtraVariants.ExtraThree,
+            OneofMessage = new TestMessageWithExtraFields { ExtraString = "nested" },
+            RepeatedMessage = { new TestMessageWithExtraFields { ExtraString = "repeated" } },
+            Map = { { "key", new TestMessageWithExtraFields { ExtraString = "map" } } },
+            ExtraString = "root",
+        };
+        byte[] bytes = expanded.ToByteArray();
+        var message = TestMessage.Parser.ParseFrom(bytes);
+        CollectionAssert.AreEquivalent(
+            new[]
+            {
+                "in frame 7, enum has unknown enum value 3",
+                "in frame 7, oneof_message has unknown field with tag 701",
+                "in frame 7, repeated_message[0] has unknown field with tag 701",
+                "in frame 7, map[\"key\"] has unknown field with tag 701",
+                "in frame 7,  has unknown field with tag 701",
+            },
+            UnknownBackupField.Collect(message, 7).Select(field => field.ToString()).ToArray());
+        Assert.AreEqual(expanded, TestMessageWithExtraFields.Parser.ParseFrom(message.ToByteArray()));
+    }
+
+    private static void CompareFrames(Stream expected, Stream actual)
+    {
+        Assert.AreEqual(BackupFrames.ReadHeader(expected), BackupFrames.ReadHeader(actual));
+        CollectionAssert.AreEqual(BackupFrames.ReadFrames(expected).ToArray(), BackupFrames.ReadFrames(actual).ToArray());
+    }
+}

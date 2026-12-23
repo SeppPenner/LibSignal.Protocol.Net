@@ -37,6 +37,7 @@
     <EmbeddedResource Include="Attest\Vectors\*.json" LogicalName="Attest.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Attest\Data\*" LogicalName="Attest.Data.%(Filename)%(Extension)" />
     <EmbeddedResource Include="KeyTrans\Vectors\*.dat" LogicalName="KeyTrans.%(Filename)%(Extension)" />
+    <None Update="MessageBackup\Resources\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

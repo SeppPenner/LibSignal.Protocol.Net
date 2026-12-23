@@ -69,6 +69,8 @@ Use the same compiler for the schemas under `Attest/Proto`, `Svrb/Proto` and `Ne
 
 Run the compiler separately in `KeyTrans/Proto` for `wire.proto`, `store.proto` and `chat.proto`. For `Net/Grpc/Proto`, pass that directory as a proto path along with the compiler's `include` directory for the Google protobuf imports. Pass the schemas under `org/signal/chat` and the two schemas in the root. Preserve the upstream packages, field numbers and service descriptors, and keep the C# namespace declarations in the schemas.
 
+Run the compiler separately in `MessageBackup/Proto` for `backup.proto`, `LocalBackup.proto` and `test.proto`. Keep the backup namespaces and source headers on the generated files.
+
 ## Git and releases
 
 - Use small, focused commits with imperative English subjects. Keep history append-only. Never amend.

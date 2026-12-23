@@ -6,7 +6,9 @@ import * as signal from '@signalapp/libsignal-client';
 import * as zkgroup from '@signalapp/libsignal-client/zkgroup.js';
 import * as native from '@signalapp/libsignal-client/dist/Native.js';
 import * as provisioning from '@signalapp/libsignal-client/dist/Provisioning.js';
-import { BackupKey } from '@signalapp/libsignal-client/dist/AccountKeys.js';
+import { BackupForwardSecrecyToken, BackupKey } from '@signalapp/libsignal-client/dist/AccountKeys.js';
+import { InputStream } from '@signalapp/libsignal-client/dist/io.js';
+import * as messageBackup from '@signalapp/libsignal-client/dist/MessageBackup.js';
 import { Environment, Net, Svr2BackupSession, Svr2MigrationSession } from '@signalapp/libsignal-client/dist/net.js';
 import SealedSenderMultiRecipientMessage from '@signalapp/libsignal-client/dist/SealedSenderMultiRecipientMessage.js';
 
@@ -204,7 +206,58 @@ function usmcFields(content) {
 let provisioningRecipient;
 let hsmClient;
 
+class BackupInput extends InputStream {
+  constructor(bytes) {
+    super();
+    this.bytes = bytes;
+    this.position = 0;
+  }
+
+  async read(amount) {
+    const bytes = this.bytes.subarray(this.position, this.position + amount);
+    this.position += bytes.length;
+    return bytes;
+  }
+
+  async skip(amount) {
+    if (amount > this.bytes.length - this.position) {
+      throw new RangeError('Unexpected end of backup input');
+    }
+    this.position += amount;
+  }
+}
+
+function messageBackupKey({ entropy, aci, backupKey, backupId, token }) {
+  const forwardSecrecyToken = token == null ? undefined : new BackupForwardSecrecyToken(decode(token));
+  return new messageBackup.MessageBackupKey(entropy === undefined
+    ? { backupKey: decode(backupKey), backupId: decode(backupId), forwardSecrecyToken }
+    : { accountEntropy: entropy, aci: signal.Aci.parseFromServiceIdString(aci), forwardSecrecyToken });
+}
+
 const operations = {
+  messageBackupKey(args) {
+    const key = messageBackupKey(args);
+    return { hmacKey: encode(key.hmacKey), aesKey: encode(key.aesKey) };
+  },
+
+  async validateMessageBackup({ key, backup, purpose }) {
+    const bytes = decode(backup);
+    const result = await messageBackup.validate(messageBackupKey(key), purpose,
+      () => new BackupInput(bytes), BigInt(bytes.length));
+    return { valid: result.ok, errorMessage: result.errorMessage, unknownFields: result.unknownFieldMessages };
+  },
+
+  async comparableMessageBackup({ backup, purpose }) {
+    const bytes = decode(backup);
+    const result = await messageBackup.ComparableBackup.fromUnencrypted(purpose,
+      new BackupInput(bytes), BigInt(bytes.length));
+    return { json: result.comparableString(), unknownFields: result.unknownFields };
+  },
+
+  messageBackupFlushInterval({ position, estimate }) {
+    return messageBackup.flushInterval(BigInt(position), BigInt(estimate)).toString();
+  },
+
   svr2SessionRoundTrip({ backup, migration }) {
     const restored = Svr2MigrationSession.deserialize(decode(migration));
     return {

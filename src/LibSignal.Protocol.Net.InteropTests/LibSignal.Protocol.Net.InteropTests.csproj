@@ -30,4 +30,11 @@
                       LogicalName="Attest.Interop.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\LibSignal.Protocol.Net.Tests\MessageBackup\BackupFixtures.cs" Link="BackupFixtures.cs" />
+    <None Include="..\LibSignal.Protocol.Net.Tests\MessageBackup\Resources\**\*"
+          Link="MessageBackup\Resources\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
