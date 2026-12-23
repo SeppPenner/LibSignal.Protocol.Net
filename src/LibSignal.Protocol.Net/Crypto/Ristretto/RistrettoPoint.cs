@@ -190,12 +190,12 @@ public sealed partial class RistrettoPoint : IEquatable<RistrettoPoint>
     public static RistrettoPoint operator *(RistrettoPoint value, Scalar scalar) => scalar * value;
 
     /// <inheritdoc/>
-    public bool Equals(RistrettoPoint? other)
+    public bool Equals(RistrettoPoint? other) => other is not null && EqualMask(other) != 0;
+
+    internal ulong EqualMask(RistrettoPoint other)
     {
-        if (other is null)
-            return false;
         var q = other.point;
-        return ((point.X * q.Y).EqualMask(point.Y * q.X) | (point.X * q.X).EqualMask(point.Y * q.Y)) != 0;
+        return (point.X * q.Y).EqualMask(point.Y * q.X) | (point.X * q.X).EqualMask(point.Y * q.Y);
     }
 
     /// <inheritdoc/>

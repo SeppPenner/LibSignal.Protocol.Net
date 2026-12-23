@@ -108,7 +108,7 @@ public sealed partial class RistrettoPoint
         encoded[31] &= 0x3f;
     }
 
-    private void FindPositivePreimages(Span<Preimage> candidates)
+    internal void FindPositivePreimages(Span<Preimage> candidates)
     {
         Span<JacobiPoint> quartic = stackalloc JacobiPoint[4];
         ToJacobiQuartic(quartic);

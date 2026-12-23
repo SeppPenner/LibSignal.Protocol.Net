@@ -3,6 +3,7 @@
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import * as signal from '@signalapp/libsignal-client';
+import * as zkgroup from '@signalapp/libsignal-client/zkgroup.js';
 import SealedSenderMultiRecipientMessage from '@signalapp/libsignal-client/dist/SealedSenderMultiRecipientMessage.js';
 
 const encode = (bytes) => Buffer.from(bytes).toString('base64');
@@ -197,6 +198,29 @@ function usmcFields(content) {
 }
 
 const operations = {
+  zkGroupDerive({ masterKey }) {
+    const secret = zkgroup.GroupSecretParams.deriveFromMasterKey(new zkgroup.GroupMasterKey(decode(masterKey)));
+    const publicParams = secret.getPublicParams();
+    return { secret: encode(secret.serialize()), publicParams: encode(publicParams.serialize()),
+      groupId: encode(publicParams.getGroupIdentifier().serialize()) };
+  },
+  zkGroupEncrypt({ secret, serviceId, aci, profileKey, blob, randomness }) {
+    const cipher = new zkgroup.ClientZkGroupCipher(new zkgroup.GroupSecretParams(decode(secret)));
+    const account = signal.Aci.parseFromServiceIdString(aci);
+    const key = new zkgroup.ProfileKey(decode(profileKey));
+    return { uid: encode(cipher.encryptServiceId(signal.ServiceId.parseFromServiceIdString(serviceId)).serialize()),
+      profile: encode(cipher.encryptProfileKey(key, account).serialize()),
+      commitment: encode(key.getCommitment(account).serialize()),
+      version: encode(key.getProfileKeyVersion(account).getContents()), accessKey: encode(key.deriveAccessKey()),
+      blob: encode(cipher.encryptBlobWithRandom(decode(randomness), decode(blob))) };
+  },
+  zkGroupDecrypt({ secret, uid, aci, profile, blob }) {
+    const cipher = new zkgroup.ClientZkGroupCipher(new zkgroup.GroupSecretParams(decode(secret)));
+    const account = signal.Aci.parseFromServiceIdString(aci);
+    return { serviceId: cipher.decryptServiceId(new zkgroup.UuidCiphertext(decode(uid))).getServiceIdString(),
+      profileKey: encode(cipher.decryptProfileKey(new zkgroup.ProfileKeyCiphertext(decode(profile)), account).serialize()),
+      blob: encode(cipher.decryptBlob(decode(blob))) };
+  },
   ping() {
     return {};
   },
