@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/infra/src/dns.rs and rust/net/infra/src/dns/{dns_transport_doh,dns_message}.rs (libsignal v0.110.0).
+// Port of rust/net/infra/src/dns.rs and rust/net/infra/src/dns/{custom_resolver,dns_transport_doh,dns_message}.rs (libsignal v0.110.0).
 
 #nullable enable
 
@@ -10,6 +10,9 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Authentication;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,35 +21,114 @@ using System.Threading.Tasks;
 
 namespace LibSignal.Net;
 
-internal sealed class SignalDns(bool useIpv6, bool useDoh)
+internal sealed class SignalDns
 {
+    private static readonly TimeSpan SystemTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DohTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan BackgroundTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan GracePeriod = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan MaxTtl = TimeSpan.FromMinutes(5);
     private static readonly IPAddress CloudflareV4 = IPAddress.Parse("1.1.1.1");
     private static readonly IPAddress CloudflareV6 = IPAddress.Parse("2606:4700:4700::1111");
-    private static readonly HttpClient Doh = new(new SocketsHttpHandler
+    private readonly bool useIpv6;
+    private readonly bool useDoh;
+    private readonly TimeProvider clock;
+    private readonly long timeOrigin;
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>> lookupSystem;
+    private readonly Func<string, ushort, CancellationToken, Task<DohAnswer>>? lookupDoh;
+    private readonly RouteHistory routes;
+    private readonly object sync = new();
+    private readonly Dictionary<string, Task<IPAddress[]>> inFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CacheEntry> cache = new(StringComparer.OrdinalIgnoreCase);
+    private long generation;
+
+    internal readonly record struct DohAnswer(IPAddress[] Addresses, uint TtlSeconds);
+
+    private readonly record struct CacheEntry(IPAddress[] Addresses, TimeSpan Expiration);
+
+    internal SignalDns(bool useIpv6, bool useDoh, TimeProvider clock,
+        Func<string, CancellationToken, Task<IPAddress[]>>? lookupSystem = null,
+        Func<string, ushort, CancellationToken, Task<DohAnswer>>? lookupDoh = null)
     {
-        UseProxy = false,
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        SslOptions = SignalTlsPolicy.SystemTrust.CreateOptions(),
-    }) { MaxResponseContentBufferSize = 10240 };
+        this.useIpv6 = useIpv6;
+        this.useDoh = useDoh;
+        this.clock = clock;
+        timeOrigin = clock.GetTimestamp();
+        this.lookupSystem = lookupSystem ?? Dns.GetHostAddressesAsync;
+        this.lookupDoh = lookupDoh;
+        routes = new RouteHistory(clock, dns: true);
+    }
 
     internal async Task<IPAddress[]> ResolveAsync(string host, IReadOnlyList<IPAddress> fallback,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (IPAddress.TryParse(host, out IPAddress? literal))
-            return [literal];
+            return RouteConnector.Interleave([literal], useIpv6).ToArray();
 
-        using (var system = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        TaskCompletionSource<IPAddress[]>? owner = null;
+        Task<IPAddress[]> lookup;
+        lock (sync)
         {
-            system.CancelAfter(TimeSpan.FromSeconds(5));
+            if (inFlight.TryGetValue(host, out Task<IPAddress[]>? existing))
+            {
+                lookup = existing;
+            }
+            else
+            {
+                owner = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                lookup = owner.Task;
+                inFlight.Add(host, lookup);
+            }
+        }
+        if (owner is not null)
+            _ = PublishLookupAsync(host, owner);
+        IPAddress[] results = await lookup.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return RouteConnector.Interleave(results.Length == 0 ? fallback : results, useIpv6).ToArray();
+    }
+
+    internal void OnNetworkChanged()
+    {
+        lock (sync)
+        {
+            cache.Clear();
+            generation++;
+        }
+        routes.Reset();
+    }
+
+    private async Task PublishLookupAsync(string host, TaskCompletionSource<IPAddress[]> owner)
+    {
+        try
+        {
+            IPAddress[] addresses = await ResolveCoreAsync(host).ConfigureAwait(false);
+            lock (sync)
+            {
+                inFlight.Remove(host);
+                owner.SetResult(addresses);
+            }
+        }
+        catch (Exception error)
+        {
+            lock (sync)
+            {
+                inFlight.Remove(host);
+                owner.SetException(error);
+            }
+        }
+    }
+
+    private async Task<IPAddress[]> ResolveCoreAsync(string host)
+    {
+        using (var system = new CancellationTokenSource(SystemTimeout, clock))
+        {
             try
             {
-                IPAddress[] results = await Dns.GetHostAddressesAsync(host, system.Token).ConfigureAwait(false);
-                var routes = RouteConnector.Interleave(results, useIpv6).ToArray();
-                if (routes.Length != 0)
-                    return routes;
+                IPAddress[] addresses = await lookupSystem(host, system.Token).WaitAsync(system.Token).ConfigureAwait(false);
+                if (addresses.Length != 0)
+                    return addresses;
             }
-            catch (Exception error) when (error is SocketException || error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            catch (Exception error) when (error is SocketException or OperationCanceledException)
             {
                 // Try the next resolver.
             }
@@ -54,73 +136,165 @@ internal sealed class SignalDns(bool useIpv6, bool useDoh)
 
         if (useDoh)
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            Task<IPAddress[]>[] lookups = useIpv6
-                ? [LookupDohAsync(host, 1, timeout.Token), LookupDohAsync(host, 28, timeout.Token)]
-                : [LookupDohAsync(host, 1, timeout.Token)];
-            var pending = lookups.ToList();
-            while (pending.Count != 0)
+            long lookupGeneration;
+            lock (sync)
             {
-                Task<IPAddress[]> done = await Task.WhenAny(pending).ConfigureAwait(false);
-                pending.Remove(done);
-                IPAddress[] addresses = await done.ConfigureAwait(false);
-                if (addresses.Length == 0)
-                    continue;
-                if (pending.Count != 0 &&
-                    await Task.WhenAny(pending[0], Task.Delay(100, cancellationToken)).ConfigureAwait(false) == pending[0])
-                    addresses = [.. addresses, .. await pending[0].ConfigureAwait(false)];
-                await timeout.CancelAsync().ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                return RouteConnector.Interleave(addresses, useIpv6).ToArray();
+                lookupGeneration = generation;
+                if (cache.TryGetValue(host, out CacheEntry cached) && cached.Expiration >= Now && cached.Addresses.Length != 0)
+                    return cached.Addresses;
+                cache.Remove(host);
             }
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        return RouteConnector.Interleave(fallback, useIpv6).ToArray();
-    }
-
-    private async Task<IPAddress[]> LookupDohAsync(string host, ushort type, CancellationToken token)
-    {
-        byte[] query = BuildQuery(host, type);
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        List<Task<IPAddress[]>> routes = [QueryAsync(CloudflareV4, query, type, stop.Token)];
-        if (useIpv6)
-            routes.Add(QueryAsync(CloudflareV6, query, type, stop.Token));
-        while (routes.Count != 0)
-        {
-            Task<IPAddress[]> done = await Task.WhenAny(routes).ConfigureAwait(false);
-            routes.Remove(done);
-            IPAddress[] addresses = await done.ConfigureAwait(false);
-            if (addresses.Length != 0)
+            var ready = new TaskCompletionSource<IPAddress[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<IPAddress[]> response = ready.Task.WaitAsync(DohTimeout, clock);
+            _ = QueryAndCacheAsync(host, lookupGeneration, ready);
+            try
             {
-                await stop.CancelAsync().ConfigureAwait(false);
-                return addresses;
+                IPAddress[] addresses = await response.ConfigureAwait(false);
+                if (addresses.Length != 0)
+                    return addresses;
+            }
+            catch (TimeoutException)
+            {
+                // The background lookup can still populate the cache.
             }
         }
         return [];
     }
 
-    private static async Task<IPAddress[]> QueryAsync(IPAddress server, byte[] query, ushort type, CancellationToken token)
+    private TimeSpan Now => clock.GetElapsedTime(timeOrigin);
+
+    private async Task QueryAndCacheAsync(string host, long lookupGeneration, TaskCompletionSource<IPAddress[]> ready)
     {
         try
         {
-            string encoded = Convert.ToBase64String(query).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-            using var request = new HttpRequestMessage(HttpMethod.Get,
-                new UriBuilder("https", server.ToString(), 443, "/dns-query", $"?dns={encoded}").Uri)
+            using DohTransport? transport = lookupDoh is null ? await ConnectDohAsync().ConfigureAwait(false) : null;
+            Func<string, ushort, CancellationToken, Task<DohAnswer>> query = lookupDoh ?? transport!.QueryAsync;
+            TimeSpan started = Now;
+            using var deadline = new CancellationTokenSource(BackgroundTimeout, clock);
+            var ipv6 = useIpv6 ? QueryFamilyAsync(query, host, 28, deadline.Token) : Task.FromResult<CacheEntry?>(null);
+            var ipv4 = QueryFamilyAsync(query, host, 1, deadline.Token);
+            var first = await Task.WhenAny(ipv6, ipv4).ConfigureAwait(false);
+            var second = first == ipv6 ? ipv4 : ipv6;
+            CacheEntry? firstAnswer = await first.ConfigureAwait(false);
+            if (firstAnswer is { Addresses.Length: > 0 } &&
+                await Task.WhenAny(second, Task.Delay(GracePeriod, clock, deadline.Token)).ConfigureAwait(false) != second)
+                ready.TrySetResult(firstAnswer.Value.Addresses);
+
+            CacheEntry? secondAnswer = await second.ConfigureAwait(false);
+            IPAddress[] addresses = RouteConnector.Interleave(
+                [.. firstAnswer?.Addresses ?? [], .. secondAnswer?.Addresses ?? []], useIpv6).ToArray();
+            TimeSpan expires = started + MaxTtl;
+            if (firstAnswer is { } firstEntry && firstEntry.Expiration < expires)
+                expires = firstEntry.Expiration;
+            if (secondAnswer is { } secondEntry && secondEntry.Expiration < expires)
+                expires = secondEntry.Expiration;
+            lock (sync)
             {
-                Version = HttpVersion.Version20,
-                VersionPolicy = HttpVersionPolicy.RequestVersionExact,
-            };
-            request.Headers.Accept.ParseAdd("application/dns-message");
-            using HttpResponseMessage response = await Doh.SendAsync(request, token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/dns-message")
-                return [];
-            return ReadResponse(query, await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false), type);
+                if (addresses.Length != 0 && lookupGeneration == generation)
+                    cache[host] = new CacheEntry(addresses, expires);
+            }
+            ready.TrySetResult(addresses);
+        }
+        catch (Exception error) when (error is IOException or SocketException or AuthenticationException or
+            HttpRequestException or OperationCanceledException or TimeoutException)
+        {
+            ready.TrySetResult([]);
+        }
+        catch (Exception error)
+        {
+            ready.TrySetException(error);
+        }
+    }
+
+    private async Task<CacheEntry?> QueryFamilyAsync(Func<string, ushort, CancellationToken, Task<DohAnswer>> query,
+        string host, ushort type, CancellationToken token)
+    {
+        try
+        {
+            DohAnswer answer = await query(host, type, token).WaitAsync(token).ConfigureAwait(false);
+            return new CacheEntry(answer.Addresses, Now + TimeSpan.FromSeconds(answer.TtlSeconds));
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or InvalidDataException)
         {
-            return [];
+            return null;
+        }
+    }
+
+    private async Task<DohTransport> ConnectDohAsync()
+    {
+        using var deadline = new CancellationTokenSource(DohTimeout, clock);
+        IPAddress[] endpoints = useIpv6 ? [CloudflareV6, CloudflareV4] : [CloudflareV4];
+        var candidates = endpoints.Select(ip => new RouteConnector.Candidate<DohTransport>(
+            new RouteHistory.RouteKey(ip.ToString(), 443, ip.ToString()), async token =>
+        {
+            Stream connected = await RouteConnector.ConnectTcpAsync(ip, 443, clock, token).ConfigureAwait(false);
+            using var tlsDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3), clock);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, tlsDeadline.Token);
+            try
+            {
+                var tls = await SignalSockets.AuthenticateTlsAsync(connected, SignalTlsPolicy.DnsTrust, ip.ToString(),
+                    SslApplicationProtocol.Http2, stop.Token, requireAlpn: true).ConfigureAwait(false);
+                return new DohTransport(ip, tls);
+            }
+            catch (OperationCanceledException error) when (!token.IsCancellationRequested)
+            {
+                throw new TimeoutException("The DNS-over-HTTPS TLS handshake timed out.", error);
+            }
+        })).ToArray();
+        return await RouteConnector.RaceAsync<DohTransport>([_ => Task.FromResult(candidates)], clock, routes, deadline.Token)
+            .ConfigureAwait(false);
+    }
+
+    private sealed class DohTransport : IDisposable, IAsyncDisposable
+    {
+        private readonly HttpClient client;
+        private readonly Uri address;
+        private Stream? connection;
+
+        internal DohTransport(IPAddress server, Stream connected)
+        {
+            address = new UriBuilder("https", server.ToString(), 443, "/dns-query").Uri;
+            connection = connected;
+            client = new HttpClient(new SocketsHttpHandler
+            {
+                UseProxy = false,
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                ConnectCallback = (_, _) => ValueTask.FromResult(Interlocked.Exchange(ref connection, null)
+                    ?? throw new IOException("The DNS-over-HTTPS connection closed.")),
+            }) { MaxResponseContentBufferSize = 10240 };
+        }
+
+        internal async Task<DohAnswer> QueryAsync(string host, ushort type, CancellationToken token)
+        {
+            byte[] query = BuildQuery(host, type);
+            using var request = new HttpRequestMessage(HttpMethod.Post, address)
+            {
+                Version = HttpVersion.Version20,
+                VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+                Content = new ByteArrayContent(query),
+            };
+            request.Headers.Accept.ParseAdd("application/dns-message");
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/dns-message");
+            using HttpResponseMessage response = await client.SendAsync(request, token).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK)
+                throw new InvalidDataException("The DNS-over-HTTPS server rejected the lookup.");
+            DohAnswer answer = ReadAnswer(query, await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false), type);
+            return answer.Addresses.Length != 0 ? answer : throw new InvalidDataException("The DNS response had no requested addresses.");
+        }
+
+        /// <inheritdoc/>
+        public void Dispose()
+        {
+            client.Dispose();
+            Interlocked.Exchange(ref connection, null)?.Dispose();
+        }
+
+        /// <inheritdoc/>
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
         }
     }
 
@@ -145,15 +319,19 @@ internal sealed class SignalDns(bool useIpv6, bool useDoh)
         return query.ToArray();
     }
 
-    internal static IPAddress[] ReadResponse(byte[] query, byte[] response, ushort type)
+    internal static IPAddress[] ReadResponse(byte[] query, byte[] response, ushort type) =>
+        ReadAnswer(query, response, type).Addresses;
+
+    internal static DohAnswer ReadAnswer(byte[] query, byte[] response, ushort type)
     {
         ReadOnlySpan<byte> packet = response;
         if (packet.Length < query.Length || !packet[..2].SequenceEqual(query.AsSpan(0, 2)) ||
             (packet[2] & 0xFA) != 0x80 || (packet[3] & 0x0F) != 0 ||
             packet[4] != 0 || packet[5] != 1 || !packet[12..query.Length].SequenceEqual(query.AsSpan(12)))
-            return [];
+            return new DohAnswer([], 0);
 
         var addresses = new List<IPAddress>();
+        uint ttl = uint.MaxValue;
         int offset = query.Length;
         int answers = BinaryPrimitives.ReadUInt16BigEndian(packet[6..]);
         for (int i = 0; i < answers; i++)
@@ -163,15 +341,19 @@ internal sealed class SignalDns(bool useIpv6, bool useDoh)
                 throw new InvalidDataException("Truncated DNS record.");
             ushort record = BinaryPrimitives.ReadUInt16BigEndian(packet[offset..]);
             ushort @class = BinaryPrimitives.ReadUInt16BigEndian(packet[(offset + 2)..]);
+            uint recordTtl = BinaryPrimitives.ReadUInt32BigEndian(packet[(offset + 4)..]);
             int length = BinaryPrimitives.ReadUInt16BigEndian(packet[(offset + 8)..]);
             offset += 10;
             if (packet.Length - offset < length)
                 throw new InvalidDataException("Truncated DNS record data.");
             if (record == type && @class == 1 && length == (type == 1 ? 4 : 16))
+            {
                 addresses.Add(new IPAddress(packet.Slice(offset, length)));
+                ttl = Math.Min(ttl, recordTtl);
+            }
             offset += length;
         }
-        return addresses.ToArray();
+        return new DohAnswer(addresses.ToArray(), ttl);
     }
 
     private static void SkipName(ReadOnlySpan<byte> packet, ref int offset)

@@ -40,6 +40,8 @@ public sealed class SignalTlsPolicy
     /// <summary>Uses the system's certificate trust anchors and TLS defaults.</summary>
     public static SignalTlsPolicy SystemTrust { get; } = new([], SslProtocols.None);
 
+    internal static SignalTlsPolicy DnsTrust { get; } = new([], SslProtocols.Tls12 | SslProtocols.Tls13);
+
     /// <summary>Restricts trust to the supplied DER certificates and requires TLS 1.3.</summary>
     public static SignalTlsPolicy FromRoots(IEnumerable<ReadOnlyMemory<byte>> certificates)
     {

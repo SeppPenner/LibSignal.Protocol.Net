@@ -11,6 +11,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -25,17 +26,56 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
     internal static async Task<SignalWebSocket> ConnectAsync(Uri uri, SignalSockets routes,
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken,
-        bool useHttp2 = false)
+        bool useHttp2 = false, IReadOnlyList<SignalCensorshipRoutes.Route>? configuredRoutes = null)
     {
         if (uri.Scheme != "wss")
             throw new ArgumentException("A secure WebSocket URI is required.", nameof(uri));
         if (network.MaxWebSocketMessageBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(network), "The message size limit must be positive.");
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(network.ConnectTimeout);
+        using var deadline = new CancellationTokenSource(network.ConnectTimeout, network.TimeProvider);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var providers = (configuredRoutes ?? SignalCensorshipRoutes.ForService(uri, network,
+            () => RandomNumberGenerator.GetInt32(int.MaxValue))).Select(route =>
+                (Func<CancellationToken, Task<RouteConnector.Candidate<SignalWebSocket>[]>>)(token => ResolveAsync(route, token)))
+            .ToArray();
+        try
+        {
+            return await RouteConnector.RaceAsync(providers, network.TimeProvider, network.Routes, timeout.Token,
+                error => error is SignalUpgradeException upgrade && upgrade.IsFatal).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException("The WebSocket connection timed out.", error);
+        }
+
+        async Task<RouteConnector.Candidate<SignalWebSocket>[]> ResolveAsync(SignalCensorshipRoutes.Route route,
+            CancellationToken token)
+        {
+            IPAddress[] addresses = await routes.ResolveRouteAsync(uri, route, token).ConfigureAwait(false);
+            Uri connectUri = uri;
+            IReadOnlyDictionary<string, string> connectHeaders = headers;
+            if (route.DomainFront is { } front)
+            {
+                connectUri = new UriBuilder(front.Address("wss", uri.AbsolutePath)) { Query = uri.Query }.Uri;
+                connectHeaders = new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase) { ["Host"] = front.HttpHost };
+            }
+
+            headers.TryGetValue("user-agent", out string? userAgent);
+            return addresses.Select(address => new RouteConnector.Candidate<SignalWebSocket>(
+                new RouteHistory.RouteKey(route.Host(uri), route.Port(uri), address.ToString(),
+                    route.Reflector?.TlsName ?? network.Proxy?.Scheme),
+                stop => ConnectSingleAsync(connectUri, routes.ForAddress(address).CreateHandler(route, uri, userAgent), network,
+                    connectHeaders, stop, useHttp2: useHttp2 && route.DomainFront is null, requireConfirmation: useHttp2))).ToArray();
+        }
+    }
+
+    internal static async Task<SignalWebSocket> ConnectSingleAsync(Uri uri, SocketsHttpHandler handler,
+        SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken token,
+        bool useHttp2 = false, bool requireConfirmation = false)
+    {
         var socket = new ClientWebSocket();
-        HttpMessageInvoker? invoker = null;
+        var invoker = new HttpMessageInvoker(handler);
         try
         {
             socket.Options.CollectHttpResponseDetails = true;
@@ -49,8 +89,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             foreach (var header in headers)
                 socket.Options.SetRequestHeader(header.Key, header.Value);
 
-            invoker = new HttpMessageInvoker(routes.CreateHandler());
-            await socket.ConnectAsync(uri, invoker, timeout.Token).ConfigureAwait(false);
+            await socket.ConnectAsync(uri, invoker, token).ConfigureAwait(false);
             return new SignalWebSocket(socket, invoker, network.MaxWebSocketMessageBytes);
         }
         catch (Exception error)
@@ -58,11 +97,9 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             HttpStatusCode status = socket.HttpStatusCode;
             var responseHeaders = socket.HttpResponseHeaders;
             socket.Dispose();
-            invoker?.Dispose();
+            invoker.Dispose();
             if (status is not (0 or HttpStatusCode.SwitchingProtocols or HttpStatusCode.OK))
-                throw new SignalUpgradeException(status, responseHeaders, error, requireConfirmation: useHttp2);
-            if (error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
-                throw new TimeoutException("The WebSocket connection timed out.", error);
+                throw new SignalUpgradeException(status, responseHeaders, error, requireConfirmation);
             throw;
         }
     }
@@ -119,6 +156,9 @@ public sealed class SignalUpgradeException : IOException
 
     /// <summary>Whether the upgrade error met the service's response confirmation rule.</summary>
     public bool IsServerRejection { get; }
+
+    internal bool IsFatal => IsServerRejection &&
+        ((int)StatusCode is (>= 400 and < 500) or 508 || RetryAfterSeconds is not null);
 
     /// <summary>The server's retry delay in seconds, when supplied with a confirmed rejection.</summary>
     public ulong? RetryAfterSeconds

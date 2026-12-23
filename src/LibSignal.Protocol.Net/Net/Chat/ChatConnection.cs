@@ -97,6 +97,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
     private readonly SignalWebSocket socket;
     internal SignalGrpcClient? Grpc { get; }
     private readonly Func<CancellationToken, Task<ChatConnection>> connect;
+    private readonly SignalNetworkOptions network;
     private readonly TimeSpan requestTimeout;
     private readonly CancellationTokenSource stop = new();
     private readonly CancellationToken stoppedToken;
@@ -112,11 +113,12 @@ public sealed partial class ChatConnection : IAsyncDisposable
     private int stopped;
 
     private ChatConnection(SignalWebSocket socket, Func<CancellationToken, Task<ChatConnection>> connect,
-        TimeSpan requestTimeout, SignalGrpcClient? grpc)
+        SignalNetworkOptions network, SignalGrpcClient? grpc)
     {
         this.socket = socket;
         this.connect = connect;
-        this.requestTimeout = requestTimeout;
+        this.network = network;
+        requestTimeout = network.RequestTimeout;
         Grpc = grpc;
         stoppedToken = stop.Token;
         if (socket.Headers.TryGetValue("x-signal-timestamp", out var timestamps) &&
@@ -158,7 +160,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
             ? new SignalGrpcClient(new UriBuilder(uri) { Scheme = "https" }.Uri, transport, headers, network, ownsTransport: false)
             : null;
         return new ChatConnection(socket, cancellation => ConnectCoreAsync(uri, chat, network, fallback, useHttp2, cancellation),
-            network.RequestTimeout, grpc);
+            network, grpc);
     }
 
     /// <summary>Whether the chat connection is still accepting requests.</summary>
@@ -182,6 +184,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
     /// <summary>Probes an idle connection after the caller detects a network change.</summary>
     public async Task NotifyNetworkChangedAsync(CancellationToken cancellationToken = default)
     {
+        network.NotifyNetworkChanged();
         if (pending.IsEmpty)
         {
             ChatResponse response = await SendAsync(HttpMethod.Get, "/v1/keepalive", cancellationToken: cancellationToken)

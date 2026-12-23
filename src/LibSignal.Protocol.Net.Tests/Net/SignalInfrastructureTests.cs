@@ -77,7 +77,8 @@ public sealed class SignalInfrastructureTests
             IPAddress[] candidates = [IPAddress.Loopback, IPAddress.IPv6Loopback, IPAddress.Loopback];
             IPAddress[] ordered = RouteConnector.Interleave(candidates, useIpv6: true).ToArray();
             CollectionAssert.AreEqual(new[] { IPAddress.IPv6Loopback, IPAddress.Loopback }, ordered);
-            using Stream client = await RouteConnector.RaceAsync(ordered, ((IPEndPoint)listener.LocalEndpoint).Port, timer.Token);
+            using Stream client = await RouteConnector.RaceTcpAsync(ordered, "localhost", ((IPEndPoint)listener.LocalEndpoint).Port,
+                TimeProvider.System, new RouteHistory(TimeProvider.System), timer.Token);
             using TcpClient server = await listener.AcceptTcpClientAsync(timer.Token);
             await client.WriteAsync(new byte[] { 42 }, timer.Token);
             byte[] data = new byte[1];

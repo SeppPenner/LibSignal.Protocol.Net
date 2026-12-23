@@ -13,17 +13,32 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace LibSignal.Net;
 
-internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<IPAddress> fallback, string? fallbackHost = null)
+internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<IPAddress> fallback, string? fallbackHost = null,
+    IPAddress? fixedAddress = null)
 {
-    private readonly SignalDns resolver = new(options.UseIpv6, options.UseDnsOverHttps);
+    private readonly SignalDns resolver = options.Resolver;
 
-    internal SocketsHttpHandler CreateHandler()
+    internal SignalSockets ForAddress(IPAddress address) => new(options, fallback, fallbackHost, address);
+
+    internal Task<IPAddress[]> ResolveRouteAsync(Uri service, SignalCensorshipRoutes.Route route, CancellationToken token)
+    {
+        Uri? proxy = options.Proxy;
+        if (proxy is not null)
+            ValidateProxyAddress(proxy);
+        string host = proxy?.IdnHost ?? route.Reflector?.TlsName ?? route.Host(service);
+        return resolver.ResolveAsync(host, proxy is null && route.Reflector is null && route.DomainFront is null
+            ? FallbackFor(host) : [], token);
+    }
+
+    internal SocketsHttpHandler CreateHandler(SignalCensorshipRoutes.Route? route = null, Uri? service = null,
+        string? userAgent = null)
     {
         var handler = new SocketsHttpHandler
         {
@@ -38,9 +53,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         {
             if (options.Proxy is { } proxy)
             {
-                if (!proxy.IsAbsoluteUri || proxy.Host.Length == 0 || proxy.AbsolutePath is not ("" or "/") ||
-                    proxy.Query.Length != 0 || proxy.Fragment.Length != 0 || proxy.Port == 0)
-                    throw new ArgumentException("Invalid Signal proxy authority.");
+                ValidateProxyAddress(proxy);
 
                 switch (proxy.Scheme)
                 {
@@ -70,6 +83,21 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                         throw new ArgumentException("Unsupported Signal proxy configuration.");
                 }
             }
+            else if (route?.Reflector is { } reflector && service is not null)
+            {
+                handler.ConnectCallback = (_, token) => SignalReflectorStream.ConnectAsync(reflector,
+                    route.Host(service), route.Port(service), userAgent, options, fixedAddress, token);
+            }
+            if (route?.DomainFront is { } front)
+            {
+                var connect = handler.ConnectCallback!;
+                handler.ConnectCallback = async (context, token) =>
+                {
+                    Stream transport = await connect(context, token).ConfigureAwait(false);
+                    return await AuthenticateTlsAsync(transport, front.Trust, front.TlsName,
+                        SslApplicationProtocol.Http11, token).ConfigureAwait(false);
+                };
+            }
             return handler;
         }
         catch
@@ -77,6 +105,13 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             handler.Dispose();
             throw;
         }
+    }
+
+    private static void ValidateProxyAddress(Uri proxy)
+    {
+        if (!proxy.IsAbsoluteUri || proxy.Host.Length == 0 || proxy.AbsolutePath is not ("" or "/") ||
+            proxy.Query.Length != 0 || proxy.Fragment.Length != 0 || proxy.Port == 0)
+            throw new ArgumentException("Invalid Signal proxy authority.");
     }
 
     private ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken token) =>
@@ -88,8 +123,11 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     private async ValueTask<Stream> ConnectTcpAsync(DnsEndPoint endpoint, IReadOnlyList<IPAddress> staticAddresses,
         CancellationToken token)
     {
+        if (fixedAddress is not null)
+            return await RouteConnector.ConnectTcpAsync(fixedAddress, endpoint.Port, options.TimeProvider, token).ConfigureAwait(false);
         IPAddress[] addresses = await resolver.ResolveAsync(endpoint.Host, staticAddresses, token).ConfigureAwait(false);
-        return await RouteConnector.RaceAsync(addresses, endpoint.Port, token).ConfigureAwait(false);
+        return await RouteConnector.RaceTcpAsync(addresses, endpoint.Host, endpoint.Port, options.TimeProvider, options.Routes,
+            token).ConfigureAwait(false);
     }
 
     private async ValueTask<Stream> ConnectTransparentAsync(Uri proxy, CancellationToken token)
@@ -102,16 +140,26 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     private async ValueTask<Stream> ConnectProxyTlsAsync(Stream transport, string host, CancellationToken token,
         bool http = false)
     {
+        var tls = await AuthenticateTlsAsync(transport, options.ProxyTls, host,
+            http ? SslApplicationProtocol.Http11 : null, token).ConfigureAwait(false);
+        // SocketsHttpHandler treats an SslStream from ConnectCallback as destination TLS.
+        return new ProxyTunnel(tls);
+    }
+
+    internal static async ValueTask<SslStream> AuthenticateTlsAsync(Stream transport, SignalTlsPolicy trust, string host,
+        SslApplicationProtocol? protocol, CancellationToken token, bool requireAlpn = false)
+    {
         var tls = new SslStream(transport);
         try
         {
-            SslClientAuthenticationOptions auth = options.ProxyTls.CreateOptions();
+            SslClientAuthenticationOptions auth = trust.CreateOptions();
             auth.TargetHost = host;
-            if (http)
-                auth.ApplicationProtocols = [SslApplicationProtocol.Http11];
+            if (protocol is { } alpn)
+                auth.ApplicationProtocols = [alpn];
             await tls.AuthenticateAsClientAsync(auth, token).ConfigureAwait(false);
-            // SocketsHttpHandler treats an SslStream from ConnectCallback as destination TLS.
-            return new ProxyTunnel(tls);
+            if (requireAlpn && tls.NegotiatedApplicationProtocol != protocol)
+                throw new AuthenticationException("The peer did not negotiate the required application protocol.");
+            return tls;
         }
         catch
         {

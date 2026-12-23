@@ -4,12 +4,27 @@
 #nullable enable
 
 using System;
+using System.Threading;
 
 namespace LibSignal.Net;
 
 /// <summary>Controls TLS, DNS, proxy routing and connection timeouts.</summary>
 public sealed class SignalNetworkOptions
 {
+    private SignalDns? resolver;
+    private RouteHistory? routes;
+
+    internal SignalDns Resolver => LazyInitializer.EnsureInitialized(ref resolver,
+        () => new SignalDns(UseIpv6, UseDnsOverHttps, TimeProvider));
+
+    internal RouteHistory Routes => LazyInitializer.EnsureInitialized(ref routes, () => new RouteHistory(TimeProvider));
+
+    internal void NotifyNetworkChanged()
+    {
+        Resolver.OnNetworkChanged();
+        Routes.Reset();
+    }
+
     /// <summary>The certificate trust policy for destination TLS.</summary>
     public SignalTlsPolicy Tls { get; init; } = SignalTlsPolicy.SignalRoots();
 
@@ -19,6 +34,12 @@ public sealed class SignalNetworkOptions
     /// <summary>Enables the upstream development-only UNENCRYPTED_FOR_TESTING Signal proxy URL.</summary>
     public bool AllowUnencryptedSignalProxyForTesting { get; init; }
 
+    /// <summary>The environment's HTTP/1.1 domain-fronted fallback routes to offer.</summary>
+    public SignalDomainFronting DomainFronting { get; init; }
+
+    /// <summary>Offers the environment's TLS-over-WebSocket CDN reflector routes when there is no explicit proxy.</summary>
+    public bool EnableCensorshipCircumvention { get; init; }
+
     /// <summary>The TLS trust policy for an HTTPS or transparent Signal proxy.</summary>
     public SignalTlsPolicy ProxyTls { get; init; } = SignalTlsPolicy.SystemTrust;
 
@@ -27,6 +48,9 @@ public sealed class SignalNetworkOptions
 
     /// <summary>Whether a failed system lookup may fall back to Cloudflare DNS over HTTPS.</summary>
     public bool UseDnsOverHttps { get; init; } = true;
+
+    /// <summary>The clock used for route delays, DNS deadlines and cache expiration.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
     /// <summary>The timeout for opening a connection, including the HTTP upgrade.</summary>
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(60);

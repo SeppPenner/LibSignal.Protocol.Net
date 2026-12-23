@@ -33,6 +33,9 @@ public sealed class SignalNetwork
         CancellationToken cancellationToken = default) =>
         ChatConnection.ConnectAsync(environment, chat, options, cancellationToken);
 
+    /// <summary>Invalidates cached DNS responses and connection outcomes after a network change.</summary>
+    public void NotifyNetworkChanged() => options.NotifyNetworkChanged();
+
     /// <summary>Creates a pinned HTTP/2 client for unary gRPC methods on the chat service.</summary>
     public SignalGrpcClient CreateGrpcClient(ChatConnectionOptions? chat = null)
     {
