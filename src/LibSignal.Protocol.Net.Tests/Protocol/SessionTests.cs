@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/protocol/tests/session.rs and rust/protocol/src/session_management/tests.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Google.Protobuf;
+using LibSignal.Core;
+using LibSignal.Protocol.Proto.Storage;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace LibSignal.Protocol.Net.Tests.Protocol;
+
+/// <summary>Verifies prekey establishment, ratchet progression and session failure paths.</summary>
+[TestClass]
+public sealed class SessionTests
+{
+    /// <summary>Establishes a session with or without a one-time prekey, including identifier zero.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task BasicPreKey(bool oneTime)
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob, oneTime);
+        var initial = (PreKeySignalMessage)await alice.SendAsync(bob, "initial");
+        Assert.AreEqual(oneTime ? 0u : (uint?)null, initial.PreKeyId);
+        Assert.AreEqual(0u, initial.KyberPreKeyId);
+        Assert.AreEqual("initial", await bob.ReceiveAsync(alice, initial));
+        Assert.IsEmpty(bob.Store.PreKeyStore.KeyIds);
+        var reply = await bob.SendAsync(alice, "response");
+        Assert.IsInstanceOfType<SignalMessage>(reply);
+        Assert.AreEqual("response", await alice.ReceiveAsync(bob, reply));
+        Assert.IsInstanceOfType<SignalMessage>(await alice.SendAsync(bob, "acknowledged"));
+        var record = await alice.RecordAsync(bob);
+        Assert.AreEqual(4u, record.SessionVersion);
+        Assert.IsGreaterThan(0, record.CurrentPqState!.Value.Length);
+        Assert.IsGreaterThan(0, initial.Message.PqRatchet.Length);
+        CollectionAssert.AreEqual(record.Serialize(), SessionRecord.Deserialize(record.Serialize()).Serialize());
+    }
+
+    /// <summary>Rejects invalid elliptic curve and KEM prekey signatures before writing a session.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task BadSignedPreKeySignature(bool kyber)
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        var bundle = await bob.BundleAsync();
+        byte[] signedSignature = bundle.SignedPreKeySignature.ToArray();
+        byte[] kyberSignature = bundle.KyberPreKeySignature.ToArray();
+        (kyber ? kyberSignature : signedSignature)[0] ^= 1;
+        var bad = new PreKeyBundle(bundle.RegistrationId, bundle.DeviceId, bundle.PreKey, bundle.SignedPreKeyId,
+            bundle.SignedPreKey, signedSignature, bundle.KyberPreKeyId, bundle.KyberPreKey, kyberSignature,
+            bundle.IdentityKey);
+        await AssertErrorAsync(SignalProtocolError.SignatureValidationFailed, () => SessionCipher.InitiateSessionAsync(
+            bob.Address, alice.Address, alice.Store, bad, ProtocolTestPeer.Now));
+        Assert.IsNull(await alice.Store.LoadSessionAsync(bob.Address));
+        Assert.IsNull(await alice.Store.GetIdentityAsync(bob.Address));
+    }
+
+    /// <summary>Checks repeated prekey messages, out-of-order delivery and duplicate detection.</summary>
+    [TestMethod]
+    public async Task RepeatBundleMessage()
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        var first = await alice.SendAsync(bob, "first");
+        var second = await alice.SendAsync(bob, "second");
+        Assert.AreEqual("second", await bob.ReceiveAsync(alice, second));
+        Assert.AreEqual("first", await bob.ReceiveAsync(alice, first));
+        await AssertErrorAsync(SignalProtocolError.DuplicatedMessage, () => bob.ReceiveAsync(alice, first));
+
+        var changed = ProtocolTestPeer.Rewrap((PreKeySignalMessage)await alice.SendAsync(bob, "third"),
+            identity: IdentityKeyPair.Generate().IdentityKey);
+        await AssertErrorAsync(SignalProtocolError.InvalidMessage, () => bob.ReceiveAsync(alice, changed));
+    }
+
+    /// <summary>Rejects an unauthenticated prekey message without consuming keys or saving identity or session state.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task FailedPreKeyDoesNotUpdateStores(bool archived)
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        var valid = (PreKeySignalMessage)await alice.SendAsync(bob, "valid");
+        if (archived)
+        {
+            await bob.ReceiveAsync(alice, valid);
+            await bob.ArchiveAsync(alice);
+            valid = (PreKeySignalMessage)await alice.SendAsync(bob, "next");
+        }
+
+        byte[] bytes = valid.Message.Serialize();
+        bytes[^1] ^= 1;
+        var invalid = ProtocolTestPeer.Rewrap(valid, inner: SignalMessage.Deserialize(bytes));
+        byte[]? before = (await bob.Store.LoadSessionAsync(alice.Address))?.Serialize();
+        var identity = await bob.Store.GetIdentityAsync(alice.Address);
+        var keys = bob.Store.PreKeyStore.KeyIds.ToArray();
+        await AssertErrorAsync(SignalProtocolError.InvalidMessage, () => bob.ReceiveAsync(alice, invalid));
+        CollectionAssert.AreEqual(before, (await bob.Store.LoadSessionAsync(alice.Address))?.Serialize());
+        Assert.AreEqual(identity, await bob.Store.GetIdentityAsync(alice.Address));
+        CollectionAssert.AreEquivalent(keys, bob.Store.PreKeyStore.KeyIds.ToArray());
+        Assert.AreEqual(archived ? "next" : "valid", await bob.ReceiveAsync(alice, valid));
+    }
+
+    /// <summary>Checks that changing either bound address prevents prekey message authentication.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task PreKeyBindsSenderAndRecipient(bool changeSender)
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        var message = await alice.SendAsync(bob, "hello");
+        var wrong = new ProtocolAddress(Guid.NewGuid().ToString(), new DeviceId(1));
+        await AssertErrorAsync(SignalProtocolError.InvalidMessage, () => SessionCipher.DecryptAsync(message,
+            changeSender ? wrong : alice.Address, changeSender ? bob.Address : wrong, bob.Store));
+        Assert.AreEqual("hello", await bob.ReceiveAsync(alice, message));
+    }
+
+    /// <summary>Checks expiration immediately after the unacknowledged session age limit.</summary>
+    [TestMethod]
+    public async Task UnacknowledgedSessionsExpire()
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        DateTimeOffset boundary = ProtocolTestPeer.Now.AddDays(30);
+        Assert.IsInstanceOfType<PreKeySignalMessage>(await alice.SendAsync(bob, "boundary", boundary));
+        await AssertErrorAsync(SignalProtocolError.SessionNotFound, () => alice.SendAsync(bob, "late", boundary.AddTicks(1_0000)));
+        Assert.IsFalse((await alice.RecordAsync(bob)).HasUsableSenderChain(boundary.AddSeconds(1), SessionUsabilityRequirements.NotStale));
+    }
+
+    /// <summary>Checks simultaneous initiations and repeats with optional message loss.</summary>
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task SimultaneousInitiations(bool reverse, bool loseFirst)
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        await bob.InitiateAsync(alice);
+        var a1 = await alice.SendAsync(bob, "a1");
+        var b1 = await bob.SendAsync(alice, "b1");
+        var a2 = await alice.SendAsync(bob, "a2");
+        var b2 = await bob.SendAsync(alice, "b2");
+        if (!loseFirst && !reverse)
+            Assert.AreEqual("a1", await bob.ReceiveAsync(alice, a1));
+        if (!loseFirst)
+            Assert.AreEqual("b1", await alice.ReceiveAsync(bob, b1));
+        if (!loseFirst && reverse)
+            Assert.AreEqual("a1", await bob.ReceiveAsync(alice, a1));
+        Assert.AreEqual("b2", await alice.ReceiveAsync(bob, b2));
+        Assert.AreEqual("a2", await bob.ReceiveAsync(alice, a2));
+        CollectionAssert.AreEqual((await alice.RecordAsync(bob)).AliceBaseKey.ToArray(),
+            (await bob.RecordAsync(alice)).AliceBaseKey.ToArray());
+        Assert.AreEqual("a3", await bob.ReceiveAsync(alice, await alice.SendAsync(bob, "a3")));
+        Assert.AreEqual("b3", await alice.ReceiveAsync(bob, await bob.SendAsync(alice, "b3")));
+    }
+
+    /// <summary>Checks the receiver jump limit and retention of skipped keys for a self session.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ChainJumpLimit(bool selfSession)
+    {
+        var ratchet = KeyPair.Generate();
+        var state = new SessionStructure { RootKey = ByteString.CopyFrom(new byte[32]) };
+        state.ReceiverChains.Add(Ratchet.CreateChain(ratchet.PublicKey, null, new ChainKey(new byte[32], 0)));
+        uint counter = ProtocolLimits.MaxForwardJumps + 1;
+        if (selfSession)
+        {
+            Assert.AreEqual(counter, DoubleRatchet.Consume(state, ratchet.PublicKey, counter, true, null).Index);
+            Assert.HasCount(ProtocolLimits.MaxMessageKeys, state.ReceiverChains[0].MessageKeys);
+            Assert.AreEqual(counter - 1, DoubleRatchet.Consume(state, ratchet.PublicKey, counter - 1, true, null).Index);
+            Assert.AreEqual(SignalProtocolError.DuplicatedMessage, Assert.ThrowsExactly<SignalProtocolException>(() =>
+                DoubleRatchet.Consume(state, ratchet.PublicKey, 0, true, null)).Error);
+        }
+        else
+        {
+            Assert.AreEqual(SignalProtocolError.InvalidMessage, Assert.ThrowsExactly<SignalProtocolException>(() =>
+                DoubleRatchet.Consume(state, ratchet.PublicKey, counter, false, null)).Error);
+        }
+    }
+
+    /// <summary>Checks that a v3 prekey can be parsed and is rejected with a retryable message error.</summary>
+    [TestMethod]
+    public async Task X3dhPreKeyIsInvalidMessage()
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        var valid = (PreKeySignalMessage)await alice.SendAsync(bob, "initial");
+        var legacy = PreKeySignalMessage.Create(3, valid.RegistrationId, valid.PreKeyId, valid.SignedPreKeyId,
+            null, valid.BaseKey, valid.IdentityKey, valid.Message);
+        await AssertErrorAsync(SignalProtocolError.InvalidMessage, () => bob.ReceiveAsync(alice, legacy));
+        Assert.IsNull(await bob.Sessions.LoadSessionAsync(alice.Address));
+        Assert.AreEqual("initial", await bob.ReceiveAsync(alice, valid));
+    }
+
+    /// <summary>Checks the PQXDH and SPQR session usability flags independently.</summary>
+    [TestMethod]
+    public void LegacySessionUsability()
+    {
+        var record = new SessionRecord { Active = new SessionStructure { SenderChain = new(), SessionVersion = 3 } };
+        var now = ProtocolTestPeer.Now;
+        Assert.IsTrue(record.HasUsableSenderChain(now, SessionUsabilityRequirements.NotStale));
+        Assert.IsFalse(record.HasUsableSenderChain(now, SessionUsabilityRequirements.EstablishedWithPqxdh));
+        Assert.IsFalse(record.HasUsableSenderChain(now, SessionUsabilityRequirements.Spqr));
+        record.Active.SessionVersion = 4;
+        Assert.IsTrue(record.HasUsableSenderChain(now, SessionUsabilityRequirements.EstablishedWithPqxdh));
+        Assert.IsFalse(record.HasUsableSenderChain(now, SessionUsabilityRequirements.Spqr));
+    }
+
+    internal static async Task AssertErrorAsync(SignalProtocolError error, Func<Task> operation) =>
+        Assert.AreEqual(error, (await Assert.ThrowsExactlyAsync<SignalProtocolException>(operation)).Error);
+}
