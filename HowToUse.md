@@ -24,26 +24,56 @@ var received = secondary.Decrypt(encrypted.Envelope);
 
 The sender and receiver derive the same `ProvisionTimeSecret` and `SecondaryUid`. The receive state is consumed after one decryption attempt. Use `ProvisioningType.Rereg` for re-registration or `ProvisioningCipherV1` for the legacy envelope. For device transfer, call `DeviceTransferCertificates.CreateRsaPrivateKey(4096)` and pass the result to `DeviceTransferCertificates.CreateSelfSignedCertificate` with the device name and validity in days.
 
-## Look up contacts over an enclave connection
+## Connect to a Signal service
 
-Implement `IEnclaveTransport` using an authenticated WebSocket that sends and receives complete messages and reports close events. The transport opens the path returned by `EnclaveEndpoint.CdsiPath` and uses the HTTP authorization header from `EnclaveAuth`. The connection validates the first server message against the expected enclave measurement and then completes the hybrid Noise handshake.
+Select the environment before opening a connection. Pass your device's ACI, device ID and password for authenticated chat. Omit the credentials to use anonymous endpoints.
 
 ```csharp
-using System;
-using LibSignal.Attest;
 using LibSignal.Core;
 using LibSignal.Net;
 
-await using var cdsi = new CdsiClient(await EnclaveConnection.ConnectAsync(
-    transport, message => Cds2Attestation.Start(expectedMeasurement, message.Span, DateTimeOffset.UtcNow)));
+var network = new SignalNetwork(SignalEnvironment.Production);
+await using var chat = await network.ConnectChatAsync(new ChatConnectionOptions
+{
+    Credentials = SignalCredentials.ForDevice(aci, new DeviceId(1), devicePassword),
+    ReceiveStories = true,
+});
 
+await foreach (ChatEvent item in chat.ReadEventsAsync(cancellationToken))
+{
+    if (item is ChatIncomingMessage delivery)
+    {
+        await StoreEnvelopeAsync(delivery.Envelope, cancellationToken);
+        await delivery.AcknowledgeAsync(200, cancellationToken);
+    }
+}
+```
+
+`SendMessageAsync` accepts per-device ciphertexts. Use an unauthenticated connection with `SendSealedMessageAsync` or `SendMultiRecipientMessageAsync` for sealed sender. A `ChatDeviceMismatchException` reports missing, extra and stale devices whose sessions need attention. Observe `Completion` for disconnects and call `ReconnectAsync` to open a new connection.
+
+Use `RegistrationService` to create or resume a phone verification session, respond to challenges, request or submit a code, and install identity keys through `RegisterAccountAsync`. If a request returns `RegistrationException`, its `Session` property carries the recovered state when the service includes it.
+
+Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check.
+
+Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.
+
+## Look up contacts over an enclave connection
+
+The selected environment supplies the SGX measurements and Raft policies. The live transport verifies the first server message and completes the hybrid Noise handshake. Pass the credentials issued for the enclave service.
+
+```csharp
+using LibSignal.Core;
+using LibSignal.Net;
+
+var network = new SignalNetwork(SignalEnvironment.Production);
+await using var cdsi = await network.ConnectCdsiAsync(new EnclaveAuth(username, password));
 byte[] updatedToken = await cdsi.SendRequestAsync(
     new CdsiLookupRequest([E164.Parse("+12025550123")], [], []));
 SaveLookupToken(updatedToken);
 CdsiLookupResponse contacts = await cdsi.CollectAsync();
 ```
 
-For SVR2, use `Svr2Attestation.Start` to validate the expected Raft configuration and wrap the resulting enclave connection in `Svr2Client`. Persist `Svr2BackupSession.Serialize()` after the upload, then call `FinishAsync` to resume a pending expose operation. For SVRB, configure a `SvrbClient` with ordered server IDs and attested connection factories. Store the recovery metadata with the backup file and persist the returned private chain state locally after the backup upload succeeds.
+Use `ConnectSvr2Async` for SVR2. Persist `Svr2BackupSession.Serialize()` after the upload, then call `FinishAsync` to resume a pending expose operation. Use `CreateSvrbClient` for the configured SVRB server groups. Store recovery metadata with the backup file and persist the returned private chain state locally after the upload succeeds. `IEnclaveTransport` remains available for custom connections.
 
 ## Publish a prekey bundle and start a session
 

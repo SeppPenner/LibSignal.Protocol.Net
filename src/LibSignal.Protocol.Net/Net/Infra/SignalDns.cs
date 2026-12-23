@@ -27,6 +27,7 @@ internal sealed class SignalDns(bool useIpv6, bool useDoh)
         UseProxy = false,
         AllowAutoRedirect = false,
         UseCookies = false,
+        SslOptions = SignalTlsPolicy.SystemTrust.CreateOptions(),
     }) { MaxResponseContentBufferSize = 10240 };
 
     internal async Task<IPAddress[]> ResolveAsync(string host, IReadOnlyList<IPAddress> fallback,

@@ -38,7 +38,7 @@ public sealed class SignalNetwork
     {
         SignalServiceEndpoint service = environment.Chat;
         return new SignalGrpcClient(service.Address,
-            new HttpMessageInvoker(new SignalSockets(options, service.StaticAddresses).CreateHandler()),
+            new HttpMessageInvoker(new SignalSockets(options, service.StaticAddresses, service.Address.IdnHost).CreateHandler()),
             (chat ?? new()).Headers(), options, ownsTransport: true);
     }
 
@@ -46,7 +46,7 @@ public sealed class SignalNetwork
     public HttpClient CreateHttpClient(SignalServiceEndpoint endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        return new HttpClient(new SignalSockets(options, endpoint.StaticAddresses).CreateHandler())
+        return new HttpClient(new SignalSockets(options, endpoint.StaticAddresses, endpoint.Address.IdnHost).CreateHandler())
         {
             BaseAddress = endpoint.Address,
             Timeout = options.RequestTimeout,

@@ -6,7 +6,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using Google.Protobuf;
 using LibSignal.KeyTrans;
 using LibSignal.KeyTrans.Proto;

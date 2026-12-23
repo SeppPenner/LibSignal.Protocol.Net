@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.IO;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading;
@@ -62,6 +61,7 @@ public sealed class ChatKeyTransparencyTests
                 {
                     Id = incoming.Id,
                     Status = 200,
+                    Headers = { "content-type: application/json" },
                     Body = ByteString.CopyFrom(JsonSerializer.SerializeToUtf8Bytes(new
                     {
                         serializedResponse = Convert.ToBase64String(response.ToByteArray()).TrimEnd('='),
@@ -91,6 +91,7 @@ public sealed class ChatKeyTransparencyTests
 
     private sealed class RecordedTime : TimeProvider
     {
+        /// <inheritdoc/>
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.FromUnixTimeSeconds(1775843959);
     }
 }

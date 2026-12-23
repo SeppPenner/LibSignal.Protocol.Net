@@ -30,8 +30,8 @@ interop tests against the official library green, then commit and push to master
 | 4 | Sealed sender v1 and v2, certificates, and multi-recipient SentMessage parsing | rust/protocol/src/sealed_sender.rs, rust/protocol/src/crypto.rs, rust/bridge/shared/src/crypto.rs | Rust fixtures and tests, bidirectional certificates and envelopes, native multi-device fan-out | done |
 | 5 | Ristretto255, Lizard, Poksho, zkcredential, account keys, zkgroup and usernames | curve25519-dalek, rust/poksho, rust/zkcredential, rust/account-keys, rust/zkgroup, rust/usernames | Rust vectors, libsodium comparisons, bidirectional credential and username interop | done |
 | 6 | Device provisioning, device transfer, attestation, and enclave clients | rust/provisioning, rust/device-transfer, rust/attest, rust/svrb, rust/net (CDSI, SVR2, SVRB) | Rust fixtures, fake transports, and offline Node interop | ported |
+| 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | ported with gaps below |
 | 8 | Media, crypto helpers, and attachment crypto | rust/media, rust/crypto | interop where exposed | open |
-| 10 | net: chat websocket, REST services, registration, keytrans | rust/net, keytrans | mock servers, test vectors | open |
 | 11 | message-backup | rust/message-backup | libsignal test cases | open |
 
 ## Stage 3c verification
@@ -146,5 +146,65 @@ Nitro requires matching trusted values for PCRs 0, 1, and 2. Libsignal v0.110.0 
 deployed Nitro PCR map, so callers supply the trusted values.
 
 The test port uses deterministic scenarios for the Rust property-test ranges and retains fixture
-coverage for the cryptographic wire formats. Exact coverage of every Rust error permutation and the Rust socket, HTTP
-upgrade, and randomized backup scheduling harnesses remains open.
+coverage for the cryptographic wire formats. Stage 7 adds local TLS socket and HTTP upgrade
+coverage for the enclave clients. Exact error permutations and randomized backup scheduling
+remain upstream.
+
+## Stage 7 verification
+
+Debug and Release build with zero warnings. The solution passes 590 unit cases and 48 interop
+cases with zero skips. The unit and interop assemblies report 47 seconds and 12 seconds
+respectively. All tests use local servers, fakes, recordings, or the offline Node oracle.
+
+`LibSignal.Net` wires the production and staging chat, CDSI, SVR2, SVRB, and backup transfer
+authorities and their static fallback addresses. It uses the upstream CDSI measurements and
+the current and previous SVR2 and current SVRB Raft policies. Custom Nitro endpoints still
+require explicit policy because v0.110.0 defines neither a deployed Nitro endpoint nor trusted
+Nitro PCR values.
+
+The local test port covers the certificate retirement matrix and distrust hashes from `certs.rs`,
+DNS wire parsing and connection fallback order, and TCP, CONNECT, SOCKS and nested TLS
+transports. It uses loopback certificates for the HTTP upgrade acceptance and rejection cases.
+Chat tests cover authentication headers, concurrent responses, invalid response isolation,
+server alerts and delivery timestamps, envelope acknowledgements, queue empty, single and
+multi-recipient sealed sends, group tokens, keep alive timeout and reconnect. The CDSI and
+SVR2 tests complete hybrid Noise over real WebSockets and exchange service protobufs. They
+use a fixture verifier for the local enclave key. The Stage 6 tests cover recorded attestation
+evidence. Registration tests cover URL-safe session IDs, session creation, recovered state on
+rate limiting, code submission, and account registration.
+
+`LibSignal.KeyTrans` verifies ECVRF proofs, commitments, prefix and log proofs, service and
+auditor signatures, timestamps, and consistency against stored heads. The test port includes
+the RFC VRF and Rust commitment and log vectors, monitoring path and storage bounds,
+the staged ACI, phone and username capture at its recorded time, tampered proofs and monitoring
+roots, and optional search response fields. The chat tests replay the capture over WebSocket.
+gRPC tests cover unary framing and status trailers, plus server streaming through a fake HTTP handler.
+
+The Rust live DNS, service and fixture collection tests remain upstream. The C# port also does
+not reproduce the Tokio virtual-clock scheduling and network-interface harnesses, the BoringSSL
+error queue assertions, the full chat status matrix, or the Rust randomized key transparency and
+backup harnesses.
+
+The port has these service and platform differences.
+
+- TLS uses the bundled Signal roots and .NET certificate chains and hostname checks. Platform
+  support determines which Ed25519 and ML-DSA certificate chains can complete TLS. Native
+  trust checks the .NET chain against the eMudhra denylist and checks certificate signatures
+  against the distrusted public keys. BoringSSL sees the raw presented chain, while .NET exposes
+  its verified chain. The library bundles the Google reflector roots.
+- DNS tries the system resolver, wire-format Cloudflare DoH and the upstream static map.
+  The system resolver and HTTP pool manage caching. The Rust lookup deduplication, TTL cache,
+  DNS64 telemetry, and connection history with per-interface backoff remain upstream.
+- The port races IPv4 and IPv6 TCP connections. TLS and HTTP upgrade run on the chosen stream.
+  HTTP CONNECT, HTTPS CONNECT, local and remote resolution for SOCKS5, and transparent Signal
+  TLS proxies are supported. Domain fronting, reflector routes and SOCKS4 remain upstream.
+- WebSocket ping and pong deadlines use .NET's implementation. The app supplies network change
+  notifications and reconnect timing. Rust checks the network interface while requests are
+  outstanding and tracks HTTP/2 shutdown independently.
+- Upstream prefers gRPC for eligible methods when its chat connection shares HTTP/2. The C#
+  typed APIs select gRPC when the WebSocket negotiated HTTP/2 and otherwise use their WebSocket
+  implementations. The bundled descriptors also expose account, profile, keys, device,
+  provisioning, backup and attachment RPCs through the generic unary and server-streaming
+  client. The port omits bidirectional message streaming, per-method remote gRPC overrides,
+  the exhaustive service-specific error mappings, and unrelated purchase, donation and payment
+  service wrappers.

@@ -95,11 +95,20 @@ public sealed partial class ChatConnection
         ArgumentNullException.ThrowIfNull(authorization);
         if (authorization.Header is not (null or "group-send-token"))
             throw new ArgumentException("Multi-recipient messages require a group token or story authorization.", nameof(authorization));
+        if (Grpc is { } grpc)
+        {
+            if (authorization.Header is null && onlineOnly)
+                throw new ArgumentException("Stories cannot be sent online-only over gRPC.", nameof(onlineOnly));
+            return await SendMultiGrpcAsync(grpc, payload, timestamp, authorization, onlineOnly, urgent, cancellationToken)
+                .ConfigureAwait(false);
+        }
         string suffix = authorization.Header is null ? "&story=true" : "";
         string path = string.Create(CultureInfo.InvariantCulture,
             $"/v1/messages/multi_recipient?ts={timestamp}&online={(onlineOnly ? "true" : "false")}&urgent={(urgent ? "true" : "false")}{suffix}");
         var response = await SendAsync(HttpMethod.Put, path, payload,
             MakeHeaders("application/vnd.signal-messenger.mrm", authorization), cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is 409 or 410)
+            throw ReadMismatch(response, null);
         using JsonDocument document = ParseJson(response);
         if (!document.RootElement.TryGetProperty("uuids404", out var ids))
             return [];
@@ -108,7 +117,7 @@ public sealed partial class ChatConnection
     }
 
     private async Task SendSingleAsync(ServiceId destination, ulong timestamp, IReadOnlyList<ChatDeviceMessage> messages,
-        SealedSendAuthorization? authorization, bool onlineOnly, bool urgent, CancellationToken token)
+        SealedSendAuthorization? authorization, bool onlineOnly, bool urgent, CancellationToken token, bool sync = false)
     {
         ArgumentNullException.ThrowIfNull(messages);
         if (messages.Count == 0 || messages.Any(message => message.DeviceId.Value == 0 ||
@@ -116,6 +125,15 @@ public sealed partial class ChatConnection
                 ? message.Type is not (ChatEnvelopeType.DoubleRatchet or ChatEnvelopeType.PreKey or ChatEnvelopeType.PlaintextContent)
                 : message.Type != ChatEnvelopeType.UnidentifiedSender)))
             throw new ArgumentException("Supply at least one device message of an allowed type.", nameof(messages));
+
+        if (Grpc is { } grpc)
+        {
+            if (authorization is { Header: null } && onlineOnly)
+                throw new ArgumentException("Stories cannot be sent online-only over gRPC.", nameof(onlineOnly));
+            await SendSingleGrpcAsync(grpc, destination, timestamp, messages, authorization, onlineOnly, urgent, sync, token)
+                .ConfigureAwait(false);
+            return;
+        }
 
         string path = $"/v1/messages/{destination}" + (authorization is { Header: null } ? "?story=true" : "");
         byte[] body = JsonSerializer.SerializeToUtf8Bytes(new
@@ -133,6 +151,8 @@ public sealed partial class ChatConnection
         });
         var response = await SendAsync(HttpMethod.Put, path, body, MakeHeaders("application/json", authorization), token)
             .ConfigureAwait(false);
+        if (response.StatusCode is 409 or 410)
+            throw ReadMismatch(response, destination);
         using JsonDocument document = ParseJson(response);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Expected a JSON object in the response.");
@@ -149,6 +169,15 @@ public sealed partial class ChatConnection
     internal static JsonDocument ParseJson(ChatResponse response)
     {
         response.EnsureSuccess();
+        return ParseJsonBody(response);
+    }
+
+    internal static JsonDocument ParseJsonBody(ChatResponse response)
+    {
+        string? contentType = response.Headers
+            .FirstOrDefault(header => header.StartsWith("content-type:", StringComparison.OrdinalIgnoreCase));
+        if (contentType is null || !contentType.AsSpan("content-type:".Length).Trim().SequenceEqual("application/json"))
+            throw new InvalidDataException("Expected an application/json response.");
         if (response.Body is not { } body)
             throw new InvalidDataException("Missing JSON response body.");
         try

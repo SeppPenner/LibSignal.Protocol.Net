@@ -13,6 +13,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
@@ -31,7 +32,7 @@ public sealed class SignalGrpcException : IOException
 }
 
 /// <summary>Executes unary Signal gRPC calls over a pinned HTTP/2 connection.</summary>
-public sealed class SignalGrpcClient : IDisposable
+public sealed partial class SignalGrpcClient : IDisposable
 {
     private readonly Uri address;
     private readonly HttpMessageInvoker transport;
@@ -54,32 +55,81 @@ public sealed class SignalGrpcClient : IDisposable
     public Task<T> CallAsync<T>(MethodDescriptor method, IMessage message, MessageParser<T> parser,
         bool acceptGzip = false, CancellationToken cancellationToken = default) where T : IMessage<T>
     {
+        string path = GetPath(method, message, parser, streaming: false);
+        return CallCoreAsync(path, message, parser, acceptGzip, cancellationToken);
+    }
+
+    /// <summary>Invokes a server-streaming gRPC method such as provisioning or backup media copy.</summary>
+    public IAsyncEnumerable<T> CallServerStreamingAsync<T>(MethodDescriptor method, IMessage message, MessageParser<T> parser,
+        bool acceptGzip = false, CancellationToken cancellationToken = default) where T : IMessage<T>
+    {
+        string path = GetPath(method, message, parser, streaming: true);
+        return ReadMessagesAsync(path, message, parser, acceptGzip, cancellationToken);
+    }
+
+    private static string GetPath<T>(MethodDescriptor method, IMessage message, MessageParser<T> parser, bool streaming)
+        where T : IMessage<T>
+    {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(parser);
-        if (method.IsClientStreaming || method.IsServerStreaming)
-            throw new ArgumentException("Expected a unary RPC method.", nameof(method));
+        if (method.IsClientStreaming || method.IsServerStreaming != streaming)
+            throw new ArgumentException("The call does not support this RPC streaming mode.", nameof(method));
         if (method.InputType.FullName != message.Descriptor.FullName ||
             method.OutputType.FullName != parser.ParseFrom(Array.Empty<byte>()).Descriptor.FullName)
             throw new ArgumentException("The protobuf types must match the gRPC method descriptor.", nameof(method));
-
-        return CallCoreAsync($"/{method.Service.FullName}/{method.Name}", message, parser, acceptGzip, cancellationToken);
+        return $"/{method.Service.FullName}/{method.Name}";
     }
 
     internal async Task<T> CallCoreAsync<T>(string path, IMessage message, MessageParser<T> parser, bool acceptGzip,
         CancellationToken cancellationToken) where T : IMessage<T>
     {
+        await using var messages = ReadMessagesAsync(path, message, parser, acceptGzip, cancellationToken).GetAsyncEnumerator();
+        if (!await messages.MoveNextAsync().ConfigureAwait(false))
+            throw new InvalidDataException("Missing gRPC response message.");
+        T response = messages.Current;
+        if (await messages.MoveNextAsync().ConfigureAwait(false))
+            throw new InvalidDataException("Unexpected extra message in a unary gRPC response.");
+        return response;
+    }
+
+    private async IAsyncEnumerable<T> ReadMessagesAsync<T>(string path, IMessage message, MessageParser<T> parser, bool acceptGzip,
+        [EnumeratorCancellation] CancellationToken cancellationToken) where T : IMessage<T>
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.RequestTimeout);
+        using HttpRequestMessage request = CreateRequest(path, message, acceptGzip);
+        using HttpResponseMessage response = await WithTimeoutAsync(
+            () => transport.SendAsync(request, timeout.Token), cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentType?.MediaType is not ("application/grpc" or "application/grpc+proto"))
+            throw new InvalidDataException("Invalid gRPC response content type.");
+
+        await using Stream stream = await WithTimeoutAsync(() => response.Content.ReadAsStreamAsync(timeout.Token),
+            cancellationToken).ConfigureAwait(false);
+        byte[] frame = new byte[5];
+        while (true)
+        {
+            byte[]? payload = await WithTimeoutAsync(() => ReadFrameAsync(stream, frame, timeout.Token), cancellationToken)
+                .ConfigureAwait(false);
+            if (payload is null)
+                break;
+            yield return parser.ParseFrom(Decode(frame[0], payload, acceptGzip, response.Headers, options.MaxWebSocketMessageBytes));
+        }
+        CheckStatus(response);
+    }
+
+    private HttpRequestMessage CreateRequest(string path, IMessage message, bool acceptGzip)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, new Uri(address, path))
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            Content = new ByteArrayContent(Encode(message)),
+        };
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(address, path))
-            {
-                Version = HttpVersion.Version20,
-                VersionPolicy = HttpVersionPolicy.RequestVersionExact,
-                Content = new ByteArrayContent(Encode(message)),
-            };
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
             request.Headers.TE.ParseAdd("trailers");
             foreach ((string name, string value) in headers)
@@ -87,32 +137,35 @@ public sealed class SignalGrpcClient : IDisposable
                     request.Headers.Add(name, value);
             if (acceptGzip)
                 request.Headers.Add("grpc-accept-encoding", "gzip");
+            return request;
+        }
+        catch
+        {
+            request.Dispose();
+            throw;
+        }
+    }
 
-            using HttpResponseMessage response = await transport.SendAsync(request, timeout.Token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentType?.MediaType is not ("application/grpc" or "application/grpc+proto"))
-                throw new InvalidDataException("Invalid gRPC response content type.");
+    private async Task<byte[]?> ReadFrameAsync(Stream stream, byte[] header, CancellationToken token)
+    {
+        int prefix = await stream.ReadAtLeastAsync(header, header.Length, false, token).ConfigureAwait(false);
+        if (prefix == 0)
+            return null;
+        if (prefix != 5)
+            throw new InvalidDataException("Truncated gRPC frame header.");
+        uint length = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(1));
+        if (length > options.MaxWebSocketMessageBytes)
+            throw new InvalidDataException("The gRPC frame exceeds the configured message limit.");
+        byte[] payload = new byte[length];
+        await stream.ReadExactlyAsync(payload, token).ConfigureAwait(false);
+        return payload;
+    }
 
-            await using Stream stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-            byte[] frame = new byte[5];
-            int prefix = await stream.ReadAtLeastAsync(frame, frame.Length, false, timeout.Token).ConfigureAwait(false);
-            if (prefix == 0)
-            {
-                CheckStatus(response);
-                throw new InvalidDataException("Missing gRPC response message.");
-            }
-            if (prefix != 5)
-                throw new InvalidDataException("Truncated gRPC frame header.");
-            byte compressed = frame[0];
-            uint length = BinaryPrimitives.ReadUInt32BigEndian(frame.AsSpan(1));
-            if (length > options.MaxWebSocketMessageBytes)
-                throw new InvalidDataException("The gRPC frame exceeds the configured message limit.");
-            byte[] payload = new byte[length];
-            await stream.ReadExactlyAsync(payload, timeout.Token).ConfigureAwait(false);
-            if (await stream.ReadAsync(frame.AsMemory(0, 1), timeout.Token).ConfigureAwait(false) != 0)
-                throw new InvalidDataException("Unexpected extra message in a unary gRPC response.");
-            CheckStatus(response);
-            return parser.ParseFrom(Decode(compressed, payload, acceptGzip, response.Headers, options.MaxWebSocketMessageBytes));
+    private static async Task<T> WithTimeoutAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await read().ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested)
         {

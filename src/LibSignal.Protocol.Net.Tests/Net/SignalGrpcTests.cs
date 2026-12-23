@@ -5,6 +5,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -14,6 +15,7 @@ using Google.Protobuf;
 using LibSignal.Net;
 using LibSignal.Net.Grpc.KeyTransparencyService;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ProvisioningRpc = LibSignal.Net.Grpc.Provisioning;
 
 namespace LibSignal.Protocol.Net.Tests.Net;
 
@@ -41,8 +43,48 @@ public sealed class SignalGrpcTests
             Assert.AreEqual(status, (await Assert.ThrowsExactlyAsync<SignalGrpcException>(async () => await Send())).StatusCode);
     }
 
+    /// <summary>Reads both provisioning events and validates the gRPC status at end of stream.</summary>
+    [TestMethod]
+    public async Task ServerStreaming()
+    {
+        using var invoker = new HttpMessageInvoker(new ProvisioningHandler());
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), invoker,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        var method = ProvisioningRpc.ProvisioningReflection.Descriptor.Services[0].FindMethodByName("OpenProvisioningSession");
+        var events = new List<ProvisioningRpc.ProvisioningSessionEvent>();
+        await foreach (var item in client.CallServerStreamingAsync(method,
+            new ProvisioningRpc.OpenProvisioningSessionRequest { PublicKey = ByteString.CopyFrom(new byte[1665]) },
+            ProvisioningRpc.ProvisioningSessionEvent.Parser))
+            events.Add(item);
+        Assert.HasCount(2, events);
+        Assert.AreEqual("address", events[0].Address.ToStringUtf8());
+        Assert.AreEqual("message", events[1].Message.ToStringUtf8());
+    }
+
+    private sealed class ProvisioningHandler : HttpMessageHandler
+    {
+        /// <inheritdoc/>
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.AreEqual("/org.signal.chat.provisioning.ProvisioningAnonymous/OpenProvisioningSession",
+                request.RequestUri!.AbsolutePath);
+            byte[] first = new ProvisioningRpc.ProvisioningSessionEvent { Address = ByteString.CopyFromUtf8("address") }.ToByteArray();
+            byte[] second = new ProvisioningRpc.ProvisioningSessionEvent { Message = ByteString.CopyFromUtf8("message") }.ToByteArray();
+            byte[] body = new byte[10 + first.Length + second.Length];
+            BinaryPrimitives.WriteInt32BigEndian(body.AsSpan(1), first.Length);
+            first.CopyTo(body, 5);
+            BinaryPrimitives.WriteInt32BigEndian(body.AsSpan(6 + first.Length), second.Length);
+            second.CopyTo(body, 10 + first.Length);
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
+            response.TrailingHeaders.Add("grpc-status", "0");
+            return Task.FromResult(response);
+        }
+    }
+
     private sealed class FakeGrpcHandler(int status) : HttpMessageHandler
     {
+        /// <inheritdoc/>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.AreEqual(HttpMethod.Post, request.Method);

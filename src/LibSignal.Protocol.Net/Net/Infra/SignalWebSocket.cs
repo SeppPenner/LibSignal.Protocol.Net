@@ -5,7 +5,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.WebSockets;
@@ -58,16 +60,18 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             socket.Dispose();
             invoker?.Dispose();
             if (status is not (0 or HttpStatusCode.SwitchingProtocols or HttpStatusCode.OK))
-                throw new SignalUpgradeException(status, responseHeaders, error);
+                throw new SignalUpgradeException(status, responseHeaders, error, requireConfirmation: useHttp2);
             if (error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
                 throw new TimeoutException("The WebSocket connection timed out.", error);
             throw;
         }
     }
 
+    /// <inheritdoc/>
     public ValueTask SendAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken = default) =>
         socket.SendAsync(message, WebSocketMessageType.Binary, true, cancellationToken);
 
+    /// <inheritdoc/>
     public async ValueTask<EnclaveFrame> ReceiveAsync(CancellationToken cancellationToken = default)
     {
         byte[] buffer = new byte[8192];
@@ -86,6 +90,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         }
     }
 
+    /// <inheritdoc/>
     public ValueTask DisposeAsync()
     {
         socket.Dispose();
@@ -98,10 +103,12 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 public sealed class SignalUpgradeException : IOException
 {
     internal SignalUpgradeException(HttpStatusCode statusCode, IReadOnlyDictionary<string, IEnumerable<string>>? headers,
-        Exception inner) : base($"The WebSocket upgrade failed with HTTP {(int)statusCode}.", inner)
+        Exception inner, bool requireConfirmation) : base($"The WebSocket upgrade failed with HTTP {(int)statusCode}.", inner)
     {
         StatusCode = statusCode;
         Headers = headers ?? new Dictionary<string, IEnumerable<string>>();
+        IsServerRejection = !requireConfirmation ||
+            Headers.Keys.Any(name => name.Equals("x-signal-timestamp", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The HTTP status code returned by the peer.</summary>
@@ -109,4 +116,20 @@ public sealed class SignalUpgradeException : IOException
 
     /// <summary>The peer's HTTP response headers.</summary>
     public IReadOnlyDictionary<string, IEnumerable<string>> Headers { get; }
+
+    /// <summary>Whether the upgrade error met the service's response confirmation rule.</summary>
+    public bool IsServerRejection { get; }
+
+    /// <summary>The server's retry delay in seconds, when supplied with a confirmed rejection.</summary>
+    public ulong? RetryAfterSeconds
+    {
+        get
+        {
+            if (!IsServerRejection)
+                return null;
+            var value = Headers.FirstOrDefault(header => header.Key.Equals("retry-after", StringComparison.OrdinalIgnoreCase))
+                .Value?.FirstOrDefault();
+            return ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out ulong seconds) ? seconds : null;
+        }
+    }
 }

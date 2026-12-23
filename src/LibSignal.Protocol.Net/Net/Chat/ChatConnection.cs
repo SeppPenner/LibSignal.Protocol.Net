@@ -40,7 +40,7 @@ public sealed class ChatConnectionOptions
 
     internal IReadOnlyDictionary<string, string> Headers()
     {
-        var headers = new Dictionary<string, string> { ["user-agent"] = UserAgent };
+        var headers = new Dictionary<string, string> { ["user-agent"] = $"{UserAgent} libsignal/0.110.0" };
         if (Credentials is not null)
         {
             headers.Add("authorization", Credentials.Authorization);
@@ -179,6 +179,17 @@ public sealed partial class ChatConnection : IAsyncDisposable
         return await connect(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Probes an idle connection after the caller detects a network change.</summary>
+    public async Task NotifyNetworkChangedAsync(CancellationToken cancellationToken = default)
+    {
+        if (pending.IsEmpty)
+        {
+            ChatResponse response = await SendAsync(HttpMethod.Get, "/v1/keepalive", cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            response.EnsureSuccess();
+        }
+    }
+
     /// <summary>Sends a chat request and waits for the response with the matching request ID.</summary>
     public async Task<ChatResponse> SendAsync(HttpMethod method, string path, ReadOnlyMemory<byte>? body = null,
         IReadOnlyDictionary<string, string>? headers = null, CancellationToken cancellationToken = default)
@@ -201,9 +212,9 @@ public sealed partial class ChatConnection : IAsyncDisposable
             foreach ((string name, string value) in headers)
             {
                 if (name.Length == 0 || name.Any(ch => !IsHeaderNameCharacter(ch)) ||
-                    value.Any(ch => ch < 32 && ch != '\t' || ch == 127))
+                    !IsHeaderValue(value.AsSpan()))
                     throw new ArgumentException("Invalid chat request header.", nameof(headers));
-                request.Headers.Add($"{name}:{value}");
+                request.Headers.Add($"{name}: {value}");
             }
 
         using var timeout = new CancellationTokenSource(requestTimeout);
@@ -223,7 +234,13 @@ public sealed partial class ChatConnection : IAsyncDisposable
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             if (stoppedToken.IsCancellationRequested)
-                throw await completion.ConfigureAwait(false) ?? new IOException("The chat connection is closed.");
+            {
+                Exception? failure = await completion.ConfigureAwait(false);
+                // The receive loop may have delivered the response immediately before disconnecting.
+                if (response.Task.IsCompleted)
+                    return await response.Task.ConfigureAwait(false);
+                throw failure ?? new IOException("The chat connection is closed.");
+            }
             throw new TimeoutException("The chat request timed out.");
         }
         finally
@@ -258,23 +275,34 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 if (frame.Type == WebSocketMessageType.Close)
                     throw new ChatDisconnectedException(frame.CloseCode);
                 if (frame.Type != WebSocketMessageType.Binary)
-                    throw new InvalidDataException("A chat message must be binary.");
-                var packet = WebSocketMessage.Parser.ParseFrom(frame.Payload.Span);
+                    continue;
+                WebSocketMessage packet;
+                try
+                {
+                    packet = WebSocketMessage.Parser.ParseFrom(frame.Payload.Span);
+                }
+                catch (InvalidProtocolBufferException)
+                {
+                    continue;
+                }
                 if (packet.Type == WebSocketMessage.Types.Type.Response && packet.Request is null && packet.Response is { } response)
                 {
-                    if (!response.HasId || response.Status is < 100 or > 599)
-                        throw new InvalidDataException("Invalid chat response envelope.");
-                    if (pending.TryGetValue(response.Id, out var waiter))
+                    if (!response.HasId || !pending.TryGetValue(response.Id, out var waiter))
+                        continue;
+                    if (response.Status is < 100 or > 999 || response.Headers.Any(header => !IsValidHeader(header)))
+                    {
+                        waiter.TrySetException(new InvalidDataException("Invalid chat response envelope."));
+                    }
+                    else
+                    {
                         waiter.TrySetResult(new ChatResponse((int)response.Status, response.HasMessage ? response.Message : null,
                             Array.AsReadOnly(response.Headers.ToArray()), response.HasBody ? response.Body.Memory : null));
+                    }
                 }
-                else if (packet.Type == WebSocketMessage.Types.Type.Request && packet.Response is null && packet.Request is { } request)
+                else if (packet.Type == WebSocketMessage.Types.Type.Request && packet.Response is null &&
+                    packet.Request is { HasId: true } request)
                 {
                     PublishServerRequest(request);
-                }
-                else
-                {
-                    throw new InvalidDataException("Invalid chat message envelope.");
                 }
             }
         }
@@ -314,8 +342,10 @@ public sealed partial class ChatConnection : IAsyncDisposable
         int sent = 0;
         return (status, cancellation) =>
         {
-            if (status is < 100 or > 599)
+            if (status is < 100 or > 999)
                 throw new ArgumentOutOfRangeException(nameof(status));
+            using var httpResponse = new HttpResponseMessage((HttpStatusCode)status);
+            string reason = httpResponse.ReasonPhrase ?? throw new ArgumentOutOfRangeException(nameof(status));
             cancellation.ThrowIfCancellationRequested();
             if (Interlocked.Exchange(ref sent, 1) != 0)
                 throw new InvalidOperationException("The delivery was already acknowledged.");
@@ -323,7 +353,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
             return WriteAsync(new WebSocketMessage
             {
                 Type = WebSocketMessage.Types.Type.Response,
-                Response = new WebSocketResponseMessage { Id = id, Status = (uint)status },
+                Response = new WebSocketResponseMessage { Id = id, Status = (uint)status, Message = reason },
             }, stoppedToken);
         };
     }
@@ -350,6 +380,25 @@ public sealed partial class ChatConnection : IAsyncDisposable
 
     private static bool IsHeaderNameCharacter(char ch) =>
         char.IsAsciiLetterOrDigit(ch) || "!#$%&'*+-.^_`|~".Contains(ch, StringComparison.Ordinal);
+
+    private static bool IsHeaderValue(ReadOnlySpan<char> value)
+    {
+        foreach (char character in value)
+            if (character < ' ' && character != '\t' || character > '~')
+                return false;
+        return true;
+    }
+
+    private static bool IsValidHeader(string header)
+    {
+        int colon = header.IndexOf(':');
+        if (colon <= 0 || !IsHeaderValue(header.AsSpan(colon + 1).Trim()))
+            return false;
+        foreach (char character in header.AsSpan(0, colon))
+            if (!IsHeaderNameCharacter(character))
+                return false;
+        return true;
+    }
 
     /// <summary>Stops receiving events and releases the socket.</summary>
     public async ValueTask DisposeAsync()

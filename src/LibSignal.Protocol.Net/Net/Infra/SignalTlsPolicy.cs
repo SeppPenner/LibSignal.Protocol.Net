@@ -53,7 +53,8 @@ public sealed class SignalTlsPolicy
         return new SignalTlsPolicy(roots, SslProtocols.Tls13);
     }
 
-    internal static SignalTlsPolicy ReflectorGoogle { get; } = new(
+    /// <summary>Uses the upstream Google reflector trust anchors and allows TLS 1.2 and TLS 1.3.</summary>
+    public static SignalTlsPolicy GoogleReflectorRoots { get; } = new(
         new[] { "GIAG2", "GSR2", "GSR4", "GTSR1", "GTSR2", "GTSR3", "GTSR4" }.Select(ReadRoot).ToArray(),
         SslProtocols.Tls12 | SslProtocols.Tls13);
 
@@ -69,7 +70,11 @@ public sealed class SignalTlsPolicy
     internal SslClientAuthenticationOptions CreateOptions()
     {
         var options = new SslClientAuthenticationOptions { EnabledSslProtocols = protocols };
-        if (roots.Length != 0)
+        if (roots.Length == 0)
+        {
+            options.RemoteCertificateValidationCallback = SignalNativeTrust.Validate;
+        }
+        else
         {
             var policy = new X509ChainPolicy
             {

@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/keytrans/src/{log,implicit,guide}.rs tests (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Google.Protobuf;
+using LibSignal.KeyTrans;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace LibSignal.Protocol.Net.Tests.KeyTrans;
+
+/// <summary>Checks the upstream log vectors and bounded search tree cases.</summary>
+[TestClass]
+public sealed class TreeProofTests
+{
+    /// <summary>Evaluates the upstream sparse batch inclusion proof.</summary>
+    [TestMethod]
+    public void BatchInclusion()
+    {
+        ulong[] positions = [0, 1, 2, 4, 8, 16];
+        var leaves = new SortedDictionary<ulong, byte[]>();
+        for (byte i = 0; i < positions.Length; i++)
+        {
+            byte[] leaf = new byte[32];
+            leaf[0] = i;
+            leaves.Add(positions[i], leaf);
+        }
+
+        var proof = new ByteString[7];
+        for (byte i = 0; i < proof.Length; i++)
+        {
+            byte[] leaf = new byte[32];
+            leaf[0] = (byte)(6 + i);
+            proof[i] = ByteString.CopyFrom(leaf);
+        }
+        byte[] root = MerkleProof.Inclusion(18, leaves, proof);
+        Assert.AreEqual("435b929d1b8da2cb7f35119903c1f72d3f048e30b0dd0081a97b41f8da37f58f",
+            Convert.ToHexStringLower(root));
+    }
+
+    /// <summary>Checks the upstream log consistency proof and both mismatched-root cases.</summary>
+    [TestMethod]
+    public void VerifyConsistency()
+    {
+        byte[] from = Convert.FromHexString("47cffc2f3d88213d58d25ec12a2284cc94dd7736a5a2f99b5e49543f6d324409");
+        byte[] to = Convert.FromHexString("7b830576af52cb15e47f51bf0859c7918858881a2ae1945889e15e89f0b6b654");
+        string[] hashes =
+        [
+            "817b7723f0c429cc053f1690cdd9ef6357cf544c90b2b898f2b17647379a55f0",
+            "a3d4fac233766d3f546ce7d21683bcfd442db3da1fd8f672b04223cd7e26e1d4",
+            "02632c875f214195b9c116a13a105b7a5a891d3bf19d77e1c807380d918623d5",
+            "cb0c07deb12feceeca301453fdc65fb15a1bada91dc69f5b045a3fb647a216ba",
+            "f23e0ed32b4481c6619e6175105f6a555f55a7b6d98d4f297f4a292bfeedebb1",
+            "7343774893f3b7b4dac9d1a5cb4e88d5c57b71dba95aa377f88da043af030df2",
+            "bc593d72ffdfda9b8cbbc758e10a8bd07e8aed332f8c9168cbf834e8d1d80012",
+            "32ef158c2def8c641f5c5392b6d248508b7d0fc1ea5ccda1deaf866d38e93ca4",
+            "74e16d5b930d68f3228396f35717df5a2f6b58382c8d82a14d1c1f5190900f14",
+            "db84e6de2d857cf6753b7321f5c3e6c7e66aaf8ec2c7b94b7959c462a4fc8162",
+            "6263b4af228c862edcc8b63ca33d4e67d1d278000e1f7c3eb8cd56039b9613b3",
+        ];
+        ByteString[] proof = hashes.Select(hex => ByteString.CopyFrom(Convert.FromHexString(hex))).ToArray();
+        MerkleProof.VerifyConsistency(1078, 2000, proof, from, to);
+        Assert.ThrowsExactly<KeyTransparencyException>(() => MerkleProof.VerifyConsistency(1078, 2000, proof, from, from));
+        Assert.ThrowsExactly<KeyTransparencyException>(() => MerkleProof.VerifyConsistency(1078, 2000, proof, to, to));
+    }
+
+    /// <summary>Checks bounded monitoring paths at small and maximum tree sizes.</summary>
+    [TestMethod]
+    public void MonitoringPaths()
+    {
+        CollectionAssert.AreEqual(new ulong[] { 11, 15 }, new ImplicitTree(0, 20).MonitoringPath(10).ToArray());
+        CollectionAssert.AreEqual(new ulong[] { 3 }, new ImplicitTree(2, 4).MonitoringPath(2).ToArray());
+        Assert.IsEmpty(new ImplicitTree(0, 1).FullMonitoringPath(0));
+        Assert.IsEmpty(new ImplicitTree(0, LeftBalancedTree.MaxSize).FullMonitoringPath(LeftBalancedTree.MaxSize - 1));
+        Assert.ThrowsExactly<KeyTransparencyException>(() => new ImplicitTree(0, 1).FullMonitoringPath(1));
+        Assert.ThrowsExactly<KeyTransparencyException>(() => new ImplicitTree(1, 1));
+        Assert.ThrowsExactly<KeyTransparencyException>(() => new ImplicitTree(0, LeftBalancedTree.MaxSize + 1));
+        Assert.IsNull(ImplicitTree.NextMonitor([ulong.MaxValue]));
+    }
+}

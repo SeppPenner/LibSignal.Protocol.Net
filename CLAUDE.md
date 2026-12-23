@@ -11,7 +11,8 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `LibSignal.ZkGroup` contains the group, profile, receipt, backup, call link, avatar and donation credential APIs. `LibSignal.AccountKeys` contains account and backup key derivations, PIN hashing and MFA metadata. `LibSignal.Usernames` implements username hashes, proofs and links.
 - `LibSignal.Protocol` contains PQXDH, session management, the triple ratchet, wire messages, sender keys, safety numbers, incremental MACs and sealed sender v1 and v2. Stores are Task-returning interfaces with in-memory implementations.
 - `LibSignal.Provisioning` contains the v1 and hybrid HPKE v2 provisioning ciphers and envelope protobuf. `LibSignal.DeviceTransfer` generates RSA keys and self-signed DER certificates.
-- `LibSignal.Attest` validates SGX DCAP and AWS Nitro evidence, and implements the Noise channels used by CDSI, SVR and HSM enclaves. `LibSignal.Svrb` implements secure backup recovery and its protobufs. `LibSignal.Net` provides CDSI and SVR operations over an injected WebSocket transport.
+- `LibSignal.Attest` validates SGX DCAP and AWS Nitro evidence, and implements the Noise channels used by CDSI, SVR and HSM enclaves. `LibSignal.Svrb` implements secure backup recovery and its protobufs.
+- `LibSignal.Net` contains TLS trust policies, DNS and proxy routes, chat WebSocket and gRPC clients, the registration service, and live and injectable enclave transports. `LibSignal.KeyTrans` verifies key transparency proofs and serializes verified monitoring state.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 
 The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, `BouncyCastle.Cryptography` for AES-256-GCM-SIV, Argon2, BLAKE2b and offline CRL verification, and `System.Formats.Cbor` for Nitro evidence. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
@@ -31,6 +32,7 @@ dotnet test src/LibSignal.Protocol.Net.sln
 - Package versions come from GitVersion and git tags. Keep version changes in the normal release workflow.
 - If a registered private feed causes `NU1301`, restore with `dotnet restore src/LibSignal.Protocol.Net.sln --source https://api.nuget.org/v3/index.json`.
 - Report actual test results. Keep the official acceptance tests enabled.
+- Keep network tests local. Use loopback servers with a test root supplied through `SignalTlsPolicy`, or replay recorded data at its recorded verification time.
 
 ### Interop oracle
 
@@ -64,6 +66,8 @@ The SPQR schema is `src/LibSignal.Protocol.Net/Spqr/Proto/pq_ratchet.proto`. Use
 Use the same compiler for `src/LibSignal.Protocol.Net/Provisioning/Proto/provisioning.proto`. Preserve the source header on `Provisioning.cs`.
 
 Use the same compiler for the schemas under `Attest/Proto`, `Svrb/Proto` and `Net/Proto` within the library project. Run it separately for each directory because attestation and CDSI each have a `cds2.proto` with its own package and namespace.
+
+Run the compiler separately in `KeyTrans/Proto` for `wire.proto`, `store.proto` and `chat.proto`. For `Net/Grpc/Proto`, pass that directory as a proto path along with the compiler's `include` directory for the Google protobuf imports. Pass the schemas under `org/signal/chat` and the two schemas in the root. Preserve the upstream packages, field numbers and service descriptors, and keep the C# namespace declarations in the schemas.
 
 ## Git and releases
 

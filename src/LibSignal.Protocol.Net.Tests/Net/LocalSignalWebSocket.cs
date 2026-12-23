@@ -46,7 +46,10 @@ internal sealed class LocalSignalWebSocket : IDisposable
     internal CancellationToken Token => timeout.Token;
     internal SignalTlsPolicy Trust => SignalTlsPolicy.FromRoots([certificate.RawData]);
 
-    internal async Task RunAsync(Func<SslStream, string, CancellationToken, Task> handle)
+    internal Task RunAsync(Func<SslStream, string, CancellationToken, Task> handle) =>
+        RunTlsAsync(async (ssl, token) => await handle(ssl, await ReadHeaderAsync(ssl, token), token));
+
+    internal async Task RunTlsAsync(Func<SslStream, CancellationToken, Task> handle)
     {
         using TcpClient incoming = await listener.AcceptTcpClientAsync(Token);
         await using var ssl = new SslStream(incoming.GetStream());
@@ -55,8 +58,7 @@ internal sealed class LocalSignalWebSocket : IDisposable
             EnabledSslProtocols = SslProtocols.Tls13,
             ServerCertificate = certificate,
         }, Token);
-        string request = await ReadHeaderAsync(ssl, Token);
-        await handle(ssl, request, Token);
+        await handle(ssl, Token);
     }
 
     internal static async Task<WebSocket> UpgradeAsync(SslStream ssl, string request, string headers, CancellationToken token)
@@ -89,7 +91,7 @@ internal sealed class LocalSignalWebSocket : IDisposable
         }
     }
 
-    private static async Task<string> ReadHeaderAsync(Stream stream, CancellationToken token)
+    internal static async Task<string> ReadHeaderAsync(Stream stream, CancellationToken token)
     {
         byte[] buffer = new byte[8192];
         for (int i = 0; i < buffer.Length; i++)
@@ -101,6 +103,7 @@ internal sealed class LocalSignalWebSocket : IDisposable
         throw new InvalidDataException("HTTP upgrade headers are too large.");
     }
 
+    /// <inheritdoc/>
     public void Dispose()
     {
         timeout.Cancel();

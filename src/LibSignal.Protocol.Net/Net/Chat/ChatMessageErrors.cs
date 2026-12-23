@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/net/chat/src/api/messages.rs, rust/net/chat/src/ws/messages.rs and rust/net/chat/src/grpc/messages.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using LibSignal.Core;
+using Messages = LibSignal.Net.Grpc.Messages;
+
+namespace LibSignal.Net;
+
+/// <summary>The missing, extra and stale devices reported for one destination.</summary>
+/// <param name="Account">The destination account or phone number identifier.</param>
+/// <param name="Missing">Devices for which the request did not include a message.</param>
+/// <param name="Extra">Devices that are no longer associated with the account.</param>
+/// <param name="Stale">Devices whose registration IDs changed.</param>
+public sealed record ChatDeviceMismatch(ServiceId Account, IReadOnlyList<DeviceId> Missing, IReadOnlyList<DeviceId> Extra,
+    IReadOnlyList<DeviceId> Stale);
+
+/// <summary>One or more message destinations had a different device list or registration state.</summary>
+public sealed class ChatDeviceMismatchException : IOException
+{
+    internal ChatDeviceMismatchException(IReadOnlyList<ChatDeviceMismatch> accounts)
+        : base("The destination device list or registration state changed.") => Accounts = accounts;
+
+    /// <summary>The mismatch details reported by the service.</summary>
+    public IReadOnlyList<ChatDeviceMismatch> Accounts { get; }
+}
+
+/// <summary>The server requested a challenge before accepting additional messages.</summary>
+public sealed class ChatChallengeException : IOException
+{
+    internal ChatChallengeException(Messages.ChallengeRequired challenge)
+        : base("The chat service requires a challenge before accepting more messages.") => Challenge = challenge;
+
+    /// <summary>The gRPC challenge details returned by the service.</summary>
+    public Messages.ChallengeRequired Challenge { get; }
+}
+
+public sealed partial class ChatConnection
+{
+    private static ChatDeviceMismatchException ReadMismatch(ChatResponse response, ServiceId? destination)
+    {
+        using var document = ParseJsonBody(response);
+        JsonElement element = document.RootElement;
+        if (destination is { } account)
+            return new ChatDeviceMismatchException([DeviceMismatch(account, element)]);
+        return new ChatDeviceMismatchException(element.EnumerateArray().Select(entry =>
+            DeviceMismatch(ServiceId.Parse(entry.GetProperty("uuid").GetString() ?? "") ??
+                throw new InvalidDataException("A mismatch entry contains an invalid service identifier."),
+                entry.GetProperty("devices"))).ToArray());
+    }
+
+    private static ChatDeviceMismatch DeviceMismatch(ServiceId account, JsonElement devices) =>
+        DeviceMismatch(account, ReadDevices(devices, "missingDevices"), ReadDevices(devices, "extraDevices"), ReadDevices(devices, "staleDevices"));
+
+    private static IEnumerable<uint> ReadDevices(JsonElement devices, string name) =>
+        devices.TryGetProperty(name, out JsonElement list)
+            ? list.EnumerateArray().Select(value => value.GetUInt32())
+            : [];
+
+    private static ChatDeviceMismatch DeviceMismatch(Messages.MismatchedDevices devices) =>
+        DeviceMismatch(ParseGrpcServiceId(devices.ServiceIdentifier), devices.MissingDevices, devices.ExtraDevices, devices.StaleDevices);
+
+    private static ChatDeviceMismatch DeviceMismatch(ServiceId account, IEnumerable<uint> missing, IEnumerable<uint> extra,
+        IEnumerable<uint> stale)
+    {
+        var mismatch = new ChatDeviceMismatch(account, ReadDeviceIds(missing), ReadDeviceIds(extra), ReadDeviceIds(stale));
+        if (mismatch.Missing.Count + mismatch.Extra.Count + mismatch.Stale.Count == 0)
+            throw new InvalidDataException("The mismatch response did not contain any devices.");
+        return mismatch;
+    }
+
+    private static IReadOnlyList<DeviceId> ReadDeviceIds(IEnumerable<uint> ids) => Array.AsReadOnly(ids.Select(id =>
+        id is >= 1 and <= 127 ? new DeviceId((int)id) : throw new InvalidDataException("Invalid device ID in the mismatch response."))
+        .ToArray());
+}

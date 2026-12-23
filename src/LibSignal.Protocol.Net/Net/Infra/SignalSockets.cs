@@ -6,6 +6,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -16,7 +17,7 @@ using System.Threading.Tasks;
 
 namespace LibSignal.Net;
 
-internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<IPAddress> fallback)
+internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<IPAddress> fallback, string? fallbackHost = null)
 {
     private readonly SignalDns resolver = new(options.UseIpv6, options.UseDnsOverHttps);
 
@@ -35,7 +36,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         {
             if (options.Proxy is { } proxy)
             {
-                if (!proxy.IsAbsoluteUri || proxy.Host.Length == 0 || proxy.AbsolutePath != "/" ||
+                if (!proxy.IsAbsoluteUri || proxy.Host.Length == 0 || proxy.AbsolutePath is not ("" or "/") ||
                     proxy.Query.Length != 0 || proxy.Fragment.Length != 0 || proxy.Port == 0)
                     throw new ArgumentException("Invalid Signal proxy authority.");
 
@@ -43,13 +44,13 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                 {
                     case "http":
                     case "https":
+                        handler.ConnectCallback = (context, token) => ConnectHttpProxyAsync(context.DnsEndPoint, proxy, token);
+                        break;
                     case "socks5h":
-                        var address = new UriBuilder(proxy) { UserName = "", Password = "" };
-                        if (proxy.Scheme == "socks5h")
+                        var address = new UriBuilder(proxy)
                         {
-                            address.Scheme = "socks5";
-                            address.Port = proxy.Port == -1 ? 1080 : proxy.Port;
-                        }
+                            Scheme = "socks5", Port = proxy.Port == -1 ? 1080 : proxy.Port, UserName = "", Password = "",
+                        };
                         handler.Proxy = new WebProxy(address.Uri) { Credentials = ProxyCredentials(proxy) };
                         handler.UseProxy = true;
                         break;
@@ -74,7 +75,10 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     }
 
     private ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken token) =>
-        ConnectTcpAsync(context.DnsEndPoint, options.Proxy is null ? fallback : [], token);
+        ConnectTcpAsync(context.DnsEndPoint, options.Proxy is null ? FallbackFor(context.DnsEndPoint.Host) : [], token);
+
+    private IReadOnlyList<IPAddress> FallbackFor(string host) =>
+        fallbackHost is null || host.Equals(fallbackHost, StringComparison.OrdinalIgnoreCase) ? fallback : [];
 
     private async ValueTask<Stream> ConnectTcpAsync(DnsEndPoint endpoint, IReadOnlyList<IPAddress> staticAddresses,
         CancellationToken token)
@@ -87,13 +91,19 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     {
         Stream transport = await ConnectTcpAsync(new DnsEndPoint(proxy.IdnHost, proxy.Port == -1 ? 443 : proxy.Port),
             [], token).ConfigureAwait(false);
+        return await ConnectProxyTlsAsync(transport, proxy.IdnHost, token).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Stream> ConnectProxyTlsAsync(Stream transport, string host, CancellationToken token)
+    {
         var tls = new SslStream(transport);
         try
         {
             SslClientAuthenticationOptions auth = options.ProxyTls.CreateOptions();
-            auth.TargetHost = proxy.IdnHost;
+            auth.TargetHost = host;
             await tls.AuthenticateAsClientAsync(auth, token).ConfigureAwait(false);
-            return tls;
+            // SocketsHttpHandler treats an SslStream from ConnectCallback as destination TLS.
+            return new ProxyTunnel(tls);
         }
         catch
         {
@@ -102,9 +112,50 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         }
     }
 
+    private async ValueTask<Stream> ConnectHttpProxyAsync(DnsEndPoint destination, Uri proxy, CancellationToken token)
+    {
+        Stream proxyStream = await ConnectTcpAsync(new DnsEndPoint(proxy.IdnHost, proxy.Port), [], token).ConfigureAwait(false);
+        if (proxy.Scheme == "https")
+            proxyStream = await ConnectProxyTlsAsync(proxyStream, proxy.IdnHost, token).ConfigureAwait(false);
+        try
+        {
+            string host = destination.Host;
+            if (host.Contains(':', StringComparison.Ordinal) && !host.StartsWith('['))
+                host = $"[{host}]";
+            string authority = string.Create(CultureInfo.InvariantCulture, $"{host}:{destination.Port}");
+            NetworkCredential? credentials = ProxyCredentials(proxy);
+            string authorization = credentials is null ? "" : "Proxy-Authorization: " +
+                SignalCredentials.BasicAuthorization(credentials.UserName, credentials.Password) + "\r\n";
+            await proxyStream.WriteAsync(Encoding.ASCII.GetBytes(
+                $"CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n{authorization}\r\n"), token).ConfigureAwait(false);
+            byte[] header = new byte[8192];
+            for (int i = 0; i < header.Length; i++)
+            {
+                await proxyStream.ReadExactlyAsync(header.AsMemory(i, 1), token).ConfigureAwait(false);
+                if (i < 3 || !header.AsSpan(i - 3, 4).SequenceEqual("\r\n\r\n"u8))
+                    continue;
+                string status = Encoding.ASCII.GetString(header, 0, Array.IndexOf(header, (byte)'\r', 0, i + 1));
+                string[] fields = status.Split(' ', 3);
+                if (fields.Length < 2 || fields[0] is not ("HTTP/1.1" or "HTTP/1.0") ||
+                    !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out int code))
+                    throw new IOException("Invalid HTTP proxy response.");
+                if (code is < 200 or >= 300)
+                    throw new HttpRequestException($"The HTTP proxy rejected CONNECT with status {code}.",
+                        inner: null, (HttpStatusCode)code);
+                return proxyStream;
+            }
+            throw new IOException("The HTTP proxy response headers exceed the size limit.");
+        }
+        catch
+        {
+            await proxyStream.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
     private async ValueTask<Stream> ConnectSocksAsync(DnsEndPoint destination, Uri proxy, CancellationToken token)
     {
-        IPAddress[] addresses = await resolver.ResolveAsync(destination.Host, fallback, token).ConfigureAwait(false);
+        IPAddress[] addresses = await resolver.ResolveAsync(destination.Host, FallbackFor(destination.Host), token).ConfigureAwait(false);
         Exception? failure = null;
         foreach (IPAddress address in addresses)
         {
@@ -183,5 +234,50 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         byte[] length = new byte[1];
         await stream.ReadExactlyAsync(length, token).ConfigureAwait(false);
         return length[0];
+    }
+
+    private sealed class ProxyTunnel(Stream stream) : Stream
+    {
+        /// <inheritdoc/>
+        public override bool CanRead => stream.CanRead;
+        /// <inheritdoc/>
+        public override bool CanWrite => stream.CanWrite;
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush() => stream.Flush();
+        /// <inheritdoc/>
+        public override Task FlushAsync(CancellationToken cancellationToken) => stream.FlushAsync(cancellationToken);
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => stream.Read(buffer, offset, count);
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => stream.Write(buffer, offset, count);
+        /// <inheritdoc/>
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            stream.ReadAsync(buffer, cancellationToken);
+        /// <inheritdoc/>
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            stream.WriteAsync(buffer, cancellationToken);
+
+        /// <inheritdoc/>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                stream.Dispose();
+            base.Dispose(disposing);
+        }
     }
 }
