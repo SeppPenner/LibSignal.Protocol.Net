@@ -17,9 +17,21 @@
 
 namespace libsignal.state
 {
+    /// <summary>
+    /// The direction of travel an identity key is used for, passed to
+    /// <see cref="IdentityKeyStore.IsTrustedIdentity(SignalProtocolAddress, IdentityKey, Direction)"/> so that a store
+    /// can apply different trust decisions to sending and receiving.
+    /// </summary>
     public enum Direction
     {
-        SENDING, RECEIVING
+        /// <summary>
+        /// The identity key is used to send a message to the remote client.
+        /// </summary>
+        SENDING,
+        /// <summary>
+        /// The identity key belongs to a message received from the remote client.
+        /// </summary>
+        RECEIVING
     }
 
     /// <summary>

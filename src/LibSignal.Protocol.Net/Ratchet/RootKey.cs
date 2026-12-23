@@ -22,23 +22,46 @@ using System.Text;
 
 namespace libsignal.ratchet
 {
+    /// <summary>
+    /// The root key of the Diffie-Hellman ratchet. Every ratchet step mixes a new Diffie-Hellman shared secret
+    /// into it and derives the next root key and a new chain key.
+    /// </summary>
     public class RootKey
     {
 
         private readonly HKDF kdf;
         private readonly byte[] key;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="RootKey"/> class.
+        /// </summary>
+        /// <param name="kdf">The HKDF variant of the session version.</param>
+        /// <param name="key">The 32 byte root key.</param>
         public RootKey(HKDF kdf, byte[] key)
         {
             this.kdf = kdf;
             this.key = key;
         }
 
+        /// <summary>
+        /// Gets the raw root key.
+        /// </summary>
+        /// <returns>The 32 byte root key.</returns>
         public byte[] getKeyBytes()
         {
             return key;
         }
 
+        /// <summary>
+        /// Performs a Diffie-Hellman ratchet step: calculates the shared secret of the two ratchet keys and
+        /// derives the next root key and a new chain key from it with HKDF, the current root key as salt and the
+        /// info string "WhisperRatchet".
+        /// </summary>
+        /// <param name="theirRatchetKey">The current ratchet public key of the remote party.</param>
+        /// <param name="ourRatchetKey">Our ratchet key pair.</param>
+        /// <returns>The next root key and the new chain key, which starts at index 0.</returns>
+        /// <exception cref="InvalidKeyException">Thrown when the key agreement fails because of an invalid
+        /// key.</exception>
         public Pair<RootKey, ChainKey> createChain(ECPublicKey theirRatchetKey, ECKeyPair ourRatchetKey)
         {
             byte[] sharedSecret = Curve.calculateAgreement(theirRatchetKey, ourRatchetKey.getPrivateKey());

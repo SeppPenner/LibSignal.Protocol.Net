@@ -19,14 +19,28 @@ using System;
 
 namespace TextSecure.libsignal
 {
+    /// <summary>
+    /// The exception that signals a message authentication code (MAC) that does not match the message it
+    /// protects. It is kept from the upstream port, the library itself reports a bad MAC with an
+    /// <see cref="global::libsignal.InvalidMessageException"/>.
+    /// </summary>
     public class InvalidMacException : Exception
     {
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidMacException"/> class with a specified error message.
+        /// </summary>
+        /// <param name="detailMessage">The message that describes the error.</param>
         public InvalidMacException(String detailMessage)
             :base(detailMessage)
         {
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidMacException"/> class with the message of the
+        /// exception that caused it. The causing exception itself is not kept as inner exception.
+        /// </summary>
+        /// <param name="exception">The exception whose message is used.</param>
         public InvalidMacException(Exception exception)
             :base(exception.Message)
         {

@@ -19,12 +19,24 @@ using System;
 
 namespace libsignal
 {
+    /// <summary>
+    /// The exception that is thrown when a message carries a protocol version that this implementation does not
+    /// know.
+    /// </summary>
     public class InvalidVersionException : Exception
     {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidVersionException"/> class.
+        /// </summary>
         public InvalidVersionException()
         {
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidVersionException"/> class with a specified error
+        /// message.
+        /// </summary>
+        /// <param name="detailMessage">The message that describes the error.</param>
         public InvalidVersionException(String detailMessage)
             : base (detailMessage)
         {

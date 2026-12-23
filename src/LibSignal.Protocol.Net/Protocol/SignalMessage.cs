@@ -24,6 +24,11 @@ using libsignal.util;
 
 namespace libsignal.protocol
 {
+    /// <summary>
+    /// A Double Ratchet message of an established session (<see cref="CiphertextMessage.WHISPER_TYPE"/>). On the
+    /// wire it is a version byte, the protobuf encoded message with the sender ratchet key, the counters and the
+    /// ciphertext, and an 8 byte MAC. The protobuf members of this partial class are generated.
+    /// </summary>
     public partial class SignalMessage : CiphertextMessage
     {
         private static readonly int MAC_LENGTH = 8;
@@ -35,6 +40,13 @@ namespace libsignal.protocol
         private readonly byte[] ciphertext;
         private readonly byte[] serialized;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SignalMessage"/> class by parsing a received message. The
+        /// MAC is not checked here, see <see cref="verifyMac"/>.
+        /// </summary>
+        /// <param name="serialized">The serialized message as received from the wire.</param>
+        /// <exception cref="InvalidMessageException">Thrown when the message cannot be parsed, is incomplete, has a
+        /// legacy or unknown version, or carries an invalid sender ratchet key.</exception>
         public SignalMessage(byte[] serialized)
         {
             try
@@ -76,6 +88,18 @@ namespace libsignal.protocol
             }
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SignalMessage"/> class for sending, serializes it and
+        /// computes its MAC.
+        /// </summary>
+        /// <param name="messageVersion">The message version, the session version.</param>
+        /// <param name="macKey">The MAC key of the message keys this message is encrypted with.</param>
+        /// <param name="senderRatchetKey">The current ratchet public key of the sender.</param>
+        /// <param name="counter">The index of the message in the current sending chain.</param>
+        /// <param name="previousCounter">The length of the previous sending chain.</param>
+        /// <param name="ciphertext">The encrypted message body.</param>
+        /// <param name="senderIdentityKey">The identity key of the sender, part of the MAC input.</param>
+        /// <param name="receiverIdentityKey">The identity key of the receiver, part of the MAC input.</param>
         public SignalMessage(uint messageVersion, byte[] macKey, ECPublicKey senderRatchetKey,
                               uint counter, uint previousCounter, byte[] ciphertext,
                               IdentityKey senderIdentityKey,
@@ -104,26 +128,51 @@ namespace libsignal.protocol
             this.messageVersion = messageVersion;
         }
 
+        /// <summary>
+        /// Gets the ratchet public key of the sender, which drives the Diffie-Hellman ratchet step on the receiver
+        /// side.
+        /// </summary>
+        /// <returns>The sender ratchet key.</returns>
         public ECPublicKey getSenderRatchetKey()
         {
             return senderRatchetKey;
         }
 
+        /// <summary>
+        /// Gets the message version, taken from the high four bits of the version byte.
+        /// </summary>
+        /// <returns>The message version.</returns>
         public uint getMessageVersion()
         {
             return messageVersion;
         }
 
+        /// <summary>
+        /// Gets the index of the message in the sending chain, used to derive or look up its message keys.
+        /// </summary>
+        /// <returns>The message counter.</returns>
         public uint getCounter()
         {
             return counter;
         }
 
+        /// <summary>
+        /// Gets the encrypted message body.
+        /// </summary>
+        /// <returns>The ciphertext.</returns>
         public byte[] getBody()
         {
             return ciphertext;
         }
 
+        /// <summary>
+        /// Verifies the MAC of the message. The MAC is HMAC-SHA256 over the sender identity key, the receiver
+        /// identity key and the serialized message without the MAC, truncated to 8 bytes.
+        /// </summary>
+        /// <param name="senderIdentityKey">The identity key of the sender.</param>
+        /// <param name="receiverIdentityKey">The identity key of the receiver.</param>
+        /// <param name="macKey">The MAC key of the message keys for this message.</param>
+        /// <exception cref="InvalidMessageException">Thrown when the MAC does not match.</exception>
         public void verifyMac(IdentityKey senderIdentityKey,
                         IdentityKey receiverIdentityKey, byte[] macKey)
         {
@@ -159,16 +208,25 @@ namespace libsignal.protocol
             }
         }
 
+        /// <inheritdoc/>
         public override byte[] serialize()
         {
             return serialized;
         }
 
+        /// <inheritdoc/>
         public override uint getType()
         {
             return CiphertextMessage.WHISPER_TYPE;
         }
 
+        /// <summary>
+        /// Checks whether a serialized message was written with a message version other than
+        /// <see cref="CiphertextMessage.CURRENT_VERSION"/>.
+        /// </summary>
+        /// <param name="message">The serialized message.</param>
+        /// <returns><c>true</c> if the message holds at least one byte and its version differs from the current
+        /// version, otherwise <c>false</c>.</returns>
         public static bool isLegacy(byte[] message)
         {
             return message != null && message.Length >= 1 &&

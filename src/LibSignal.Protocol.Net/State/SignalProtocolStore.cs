@@ -17,6 +17,10 @@
 
 namespace libsignal.state
 {
+    /// <summary>
+    /// Combines the identity key, pre key, session and signed pre key stores into the single store a Signal
+    /// protocol client needs to build sessions and to encrypt and decrypt messages.
+    /// </summary>
     public interface SignalProtocolStore : IdentityKeyStore, PreKeyStore, SessionStore, SignedPreKeyStore
     {
     }

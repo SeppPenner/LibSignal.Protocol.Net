@@ -19,22 +19,39 @@ using System;
 
 namespace libsignal.exceptions
 {
+    /// <summary>
+    /// The exception that is thrown when the identity key of a remote party is not trusted by the local
+    /// <see cref="libsignal.state.IdentityKeyStore"/>, for example because it changed since it was first seen.
+    /// </summary>
     public class UntrustedIdentityException : Exception
     {
         private readonly String name;
         private readonly IdentityKey key;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="UntrustedIdentityException"/> class.
+        /// </summary>
+        /// <param name="name">The name of the remote party whose identity is not trusted.</param>
+        /// <param name="key">The untrusted identity key of the remote party.</param>
         public UntrustedIdentityException(String name, IdentityKey key)
         {
             this.name = name;
             this.key = key;
         }
 
+        /// <summary>
+        /// Gets the identity key that was not trusted.
+        /// </summary>
+        /// <returns>The untrusted identity key.</returns>
         public IdentityKey getUntrustedIdentity()
         {
             return key;
         }
 
+        /// <summary>
+        /// Gets the name of the remote party whose identity key was not trusted.
+        /// </summary>
+        /// <returns>The name of the remote party.</returns>
         public String getName()
         {
             return name;

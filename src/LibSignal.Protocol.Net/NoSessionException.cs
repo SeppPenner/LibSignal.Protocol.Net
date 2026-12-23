@@ -19,17 +19,33 @@ using System;
 
 namespace libsignal
 {
+    /// <summary>
+    /// The exception that is thrown when there is no session, or for groups no sender key state, to decrypt a
+    /// message with.
+    /// </summary>
     public class NoSessionException : Exception
     {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="NoSessionException"/> class.
+        /// </summary>
         public NoSessionException()
         {
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="NoSessionException"/> class with a specified error message.
+        /// </summary>
+        /// <param name="s">The message that describes the error.</param>
         public NoSessionException(String s)
             : base(s)
         {
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="NoSessionException"/> class with the message of the
+        /// exception that caused it. The causing exception itself is not kept as inner exception.
+        /// </summary>
+        /// <param name="exception">The exception whose message is used.</param>
         public NoSessionException(Exception exception)
            : base(exception.Message)
         {

@@ -19,8 +19,15 @@ using System;
 
 namespace org.whispersystems.libsignal.fingerprint
 {
+    /// <summary>
+    /// The exception that is thrown when scanned fingerprint data cannot be parsed.
+    /// </summary>
     public class FingerprintParsingException : Exception
     {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="FingerprintParsingException"/> class.
+        /// </summary>
+        /// <param name="nested">The exception that caused the parsing failure.</param>
         public FingerprintParsingException(Exception nested) : base("Fingerprint", nested)
         {
         }

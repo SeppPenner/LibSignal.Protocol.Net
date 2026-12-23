@@ -21,11 +21,23 @@ using System.IO;
 
 namespace libsignal.kdf
 {
+    /// <summary>
+    /// The HMAC-based key derivation function (HKDF, RFC 5869) with HMAC-SHA256 that derives the ratchet and
+    /// message keys. The versions differ only in the counter of the first expand iteration, see
+    /// <see cref="getIterationStartOffset"/>.
+    /// </summary>
     public abstract class HKDF
     {
 
         private static readonly int HASH_OUTPUT_SIZE = 32;
 
+        /// <summary>
+        /// Creates the HKDF variant for a message version: <see cref="HKDFv2"/> for version 2 and
+        /// <see cref="HKDFv3"/> for version 3.
+        /// </summary>
+        /// <param name="messageVersion">The session or message version.</param>
+        /// <returns>The HKDF variant for the version.</returns>
+        /// <exception cref="Exception">Thrown when the version is neither 2 nor 3.</exception>
         public static HKDF createFor(uint messageVersion)
         {
             switch (messageVersion)
@@ -39,12 +51,28 @@ namespace libsignal.kdf
             }
         }
 
+        /// <summary>
+        /// Derives key material with an all zero salt of the hash length (32 bytes).
+        /// </summary>
+        /// <param name="inputKeyMaterial">The input key material, for example a Diffie-Hellman shared secret.</param>
+        /// <param name="info">The context and application specific info string, may be <c>null</c>.</param>
+        /// <param name="outputLength">The number of bytes to derive.</param>
+        /// <returns>The derived output key material.</returns>
         public byte[] deriveSecrets(byte[] inputKeyMaterial, byte[] info, int outputLength)
         {
             byte[] salt = new byte[HASH_OUTPUT_SIZE];
             return deriveSecrets(inputKeyMaterial, salt, info, outputLength);
         }
 
+        /// <summary>
+        /// Derives key material: the HKDF extract step with the salt, followed by the expand step with the info
+        /// string.
+        /// </summary>
+        /// <param name="inputKeyMaterial">The input key material, for example a Diffie-Hellman shared secret.</param>
+        /// <param name="salt">The salt of the extract step, the ratchet uses the current root key.</param>
+        /// <param name="info">The context and application specific info string, may be <c>null</c>.</param>
+        /// <param name="outputLength">The number of bytes to derive.</param>
+        /// <returns>The derived output key material.</returns>
         public byte[] deriveSecrets(byte[] inputKeyMaterial, byte[] salt, byte[] info, int outputLength)
         {
             byte[] prk = extract(salt, inputKeyMaterial);
@@ -100,6 +128,11 @@ namespace libsignal.kdf
             }
         }
 
+        /// <summary>
+        /// Gets the counter value of the first expand iteration. RFC 5869 starts at 1 (version 3), the legacy
+        /// version 2 derivation starts at 0.
+        /// </summary>
+        /// <returns>The counter value of the first expand iteration.</returns>
         protected abstract int getIterationStartOffset();
 
     }

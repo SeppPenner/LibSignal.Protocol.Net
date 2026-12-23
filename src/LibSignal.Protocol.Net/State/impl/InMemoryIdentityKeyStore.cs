@@ -40,17 +40,20 @@ namespace libsignal.state.impl
             this.localRegistrationId = localRegistrationId;
         }
 
+        /// <inheritdoc/>
         public IdentityKeyPair GetIdentityKeyPair()
         {
             return identityKeyPair;
         }
 
 
+        /// <inheritdoc/>
         public uint GetLocalRegistrationId()
         {
             return localRegistrationId;
         }
 
+        /// <inheritdoc/>
         public bool SaveIdentity(SignalProtocolAddress address, IdentityKey identityKey)
         {
             IdentityKey existing;
@@ -67,6 +70,7 @@ namespace libsignal.state.impl
             }
         }
 
+        /// <inheritdoc/>
         public bool IsTrustedIdentity(SignalProtocolAddress address, IdentityKey identityKey, Direction direction)
         {
             IdentityKey trusted;
@@ -74,6 +78,7 @@ namespace libsignal.state.impl
             return (trusted == null || trusted.Equals(identityKey));
         }
 
+        /// <inheritdoc/>
         public IdentityKey GetIdentity(SignalProtocolAddress address)
         {
             trustedKeys.TryGetValue(address, out var identity);

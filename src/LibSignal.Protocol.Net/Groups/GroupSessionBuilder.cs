@@ -37,6 +37,10 @@ namespace libsignal.groups
     {
         private readonly SenderKeyStore senderKeyStore;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="GroupSessionBuilder"/> class.
+        /// </summary>
+        /// <param name="senderKeyStore">The store that holds the sender key records.</param>
         public GroupSessionBuilder(SenderKeyStore senderKeyStore)
         {
             this.senderKeyStore = senderKeyStore;

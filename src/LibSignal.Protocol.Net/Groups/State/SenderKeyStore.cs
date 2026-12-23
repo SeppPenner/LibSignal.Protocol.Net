@@ -17,6 +17,10 @@
 
 namespace libsignal.groups.state
 {
+    /// <summary>
+    /// The interface to the durable store of <see cref="SenderKeyRecord"/>s, the group messaging sessions keyed
+    /// by <see cref="SenderKeyName"/>.
+    /// </summary>
     public interface SenderKeyStore
     {
         /// <summary>

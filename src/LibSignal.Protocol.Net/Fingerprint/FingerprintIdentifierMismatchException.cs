@@ -19,6 +19,10 @@ using System;
 
 namespace org.whispersystems.libsignal.fingerprint
 {
+    /// <summary>
+    /// The exception that signals that a scanned fingerprint belongs to different stable identifiers than the
+    /// ones of the conversation it was compared against.
+    /// </summary>
     public class FingerprintIdentifierMismatchException : Exception
     {
         private readonly string localIdentifier;
@@ -26,6 +30,13 @@ namespace org.whispersystems.libsignal.fingerprint
         private readonly string scannedLocalIdentifier;
         private readonly string scannedRemoteIdentifier;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="FingerprintIdentifierMismatchException"/> class.
+        /// </summary>
+        /// <param name="localIdentifier">The expected local stable identifier.</param>
+        /// <param name="remoteIdentifier">The expected remote stable identifier.</param>
+        /// <param name="scannedLocalIdentifier">The local stable identifier found in the scanned fingerprint.</param>
+        /// <param name="scannedRemoteIdentifier">The remote stable identifier found in the scanned fingerprint.</param>
         public FingerprintIdentifierMismatchException(string localIdentifier, string remoteIdentifier,
             string scannedLocalIdentifier, string scannedRemoteIdentifier)
         {
@@ -35,21 +46,37 @@ namespace org.whispersystems.libsignal.fingerprint
             this.scannedRemoteIdentifier = scannedRemoteIdentifier;
         }
 
+        /// <summary>
+        /// Gets the remote stable identifier found in the scanned fingerprint.
+        /// </summary>
+        /// <returns>The scanned remote identifier.</returns>
         public string getScannedRemoteIdentifier()
         {
             return scannedRemoteIdentifier;
         }
 
+        /// <summary>
+        /// Gets the local stable identifier found in the scanned fingerprint.
+        /// </summary>
+        /// <returns>The scanned local identifier.</returns>
         public string getScannedLocalIdentifier()
         {
             return scannedLocalIdentifier;
         }
 
+        /// <summary>
+        /// Gets the expected remote stable identifier.
+        /// </summary>
+        /// <returns>The expected remote identifier.</returns>
         public string getRemoteIdentifier()
         {
             return remoteIdentifier;
         }
 
+        /// <summary>
+        /// Gets the expected local stable identifier.
+        /// </summary>
+        /// <returns>The expected local identifier.</returns>
         public string getLocalIdentifier()
         {
             return localIdentifier;

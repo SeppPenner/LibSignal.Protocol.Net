@@ -21,10 +21,23 @@ using libsignal.ecc;
 
 namespace libsignal.state
 {
+    /// <summary>
+    /// A locally stored signed pre key: its ID, creation timestamp, key pair and the signature made over its public
+    /// key with the identity key, as kept in a <see cref="SignedPreKeyStore"/>.
+    /// </summary>
     public class SignedPreKeyRecord
     {
         private SignedPreKeyRecordStructure structure;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SignedPreKeyRecord"/> class for a newly generated signed pre
+        /// key.
+        /// </summary>
+        /// <param name="id">The ID of the signed pre key.</param>
+        /// <param name="timestamp">The time the signed pre key was generated, in milliseconds. The value is only
+        /// stored, the library does not interpret it.</param>
+        /// <param name="keyPair">The key pair of the signed pre key.</param>
+        /// <param name="signature">The signature over the serialized public key, made with the identity key.</param>
         public SignedPreKeyRecord(uint id, ulong timestamp, ECKeyPair keyPair, byte[] signature)
         {
             this.structure = new SignedPreKeyRecordStructure
@@ -37,21 +50,39 @@ namespace libsignal.state
             };
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SignedPreKeyRecord"/> class from its serialized form.
+        /// </summary>
+        /// <param name="serialized">A record serialized with <see cref="serialize"/>.</param>
+        /// <exception cref="Google.Protobuf.InvalidProtocolBufferException">when the data is not a valid serialized
+        /// record.</exception>
         public SignedPreKeyRecord(byte[] serialized)
         {
             this.structure = SignedPreKeyRecordStructure.Parser.ParseFrom(serialized);
         }
 
+        /// <summary>
+        /// Gets the ID of the signed pre key.
+        /// </summary>
+        /// <returns>The signed pre key ID.</returns>
         public uint getId()
         {
             return this.structure.Id;
         }
 
+        /// <summary>
+        /// Gets the time the signed pre key was generated.
+        /// </summary>
+        /// <returns>The creation timestamp in milliseconds, as it was passed to the constructor.</returns>
         public ulong getTimestamp()
         {
             return this.structure.Timestamp;
         }
 
+        /// <summary>
+        /// Gets the key pair of the signed pre key, decoded from the stored public and private key bytes.
+        /// </summary>
+        /// <returns>The signed pre key pair.</returns>
         public ECKeyPair getKeyPair()
         {
             try
@@ -67,11 +98,19 @@ namespace libsignal.state
             }
         }
 
+        /// <summary>
+        /// Gets the signature over the serialized public signed pre key, made with the identity key.
+        /// </summary>
+        /// <returns>The signature bytes.</returns>
         public byte[] getSignature()
         {
             return this.structure.Signature.ToByteArray();
         }
 
+        /// <summary>
+        /// Serializes the record into its protobuf representation for durable storage.
+        /// </summary>
+        /// <returns>The serialized record.</returns>
         public byte[] serialize()
         {
             return this.structure.ToByteArray();

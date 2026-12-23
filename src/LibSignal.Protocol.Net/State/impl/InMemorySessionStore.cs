@@ -20,6 +20,11 @@ using System.Collections.Generic;
 
 namespace libsignal.state.impl
 {
+    /// <summary>
+    /// In-memory implementation of <see cref="SessionStore"/> that keeps the serialized session records in a
+    /// dictionary keyed by <see cref="SignalProtocolAddress"/>. Nothing is persisted, it is meant for tests and
+    /// examples.
+    /// </summary>
     public class InMemorySessionStore : SessionStore
 	{
 
@@ -27,9 +32,13 @@ namespace libsignal.state.impl
 
 		private IDictionary<SignalProtocolAddress, byte[]> sessions = new Dictionary<SignalProtocolAddress, byte[]>();
 
+		/// <summary>
+		/// Initializes a new, empty instance of the <see cref="InMemorySessionStore"/> class.
+		/// </summary>
 		public InMemorySessionStore() { }
 
 		//[MethodImpl(MethodImplOptions.Synchronized)]
+		/// <inheritdoc/>
 		public SessionRecord LoadSession(SignalProtocolAddress remoteAddress)
 		{
 			try
@@ -53,6 +62,7 @@ namespace libsignal.state.impl
 		}
 
 
+		/// <inheritdoc/>
 		public List<uint> GetSubDeviceSessions(String name)
 		{
 			List<uint> deviceIds = new List<uint>();
@@ -70,24 +80,28 @@ namespace libsignal.state.impl
 		}
 
 
+		/// <inheritdoc/>
 		public void StoreSession(SignalProtocolAddress address, SessionRecord record)
 		{
 			sessions[address] = record.serialize();
 		}
 
 
+		/// <inheritdoc/>
 		public bool ContainsSession(SignalProtocolAddress address)
 		{
 			return sessions.ContainsKey(address);
 		}
 
 
+		/// <inheritdoc/>
 		public void DeleteSession(SignalProtocolAddress address)
 		{
 			sessions.Remove(address);
 		}
 
 
+		/// <inheritdoc/>
 		public void DeleteAllSessions(String name)
 		{
 			foreach (SignalProtocolAddress key in sessions.Keys) // keySet()

@@ -54,6 +54,12 @@ namespace libsignal.util
             else return getRandomSequence(16380) + 1;
         }
 
+        /// <summary>
+        /// Gets a random number from a cryptographically secure random number generator, reduced modulo
+        /// <paramref name="max"/>.
+        /// </summary>
+        /// <param name="max">The exclusive upper bound, must be greater than zero.</param>
+        /// <returns>A random number from 0 to <paramref name="max"/> - 1.</returns>
         public static uint getRandomSequence(uint max)
         {
             byte[] randomBytes = new byte[sizeof(uint)];
@@ -68,8 +74,9 @@ namespace libsignal.util
         /// Generate a list of PreKeys.  Clients should do this at install time, and subsequently any time the list of
         /// PreKeys stored on the server runs low.
         /// 
-        /// PreKey IDs are shorts, so they will eventually be repeated. Clients should store PreKeys in a circular
-        /// buffer, so that they are repeated as infrequently as possible.
+        /// PreKey IDs are 24 bit values from 1 to <see cref="Medium.MAX_VALUE"/> - 1, so they will eventually be
+        /// repeated. Clients should store PreKeys in a circular buffer, so that they are repeated as infrequently as
+        /// possible.
         /// </summary>
         /// <param name="start">The starting PreKey ID, inclusive.</param>
         /// <param name="count">The number of PreKeys to generate.</param>
@@ -104,11 +111,20 @@ namespace libsignal.util
         }
 
 
+        /// <summary>
+        /// Generates the signing key pair of a new group sender key, used to sign the sender's group messages.
+        /// </summary>
+        /// <returns>A new Curve25519 key pair.</returns>
         public static ECKeyPair generateSenderSigningKey()
         {
             return Curve.generateKeyPair();
         }
 
+        /// <summary>
+        /// Generates the initial chain key of a new group sender key from a cryptographically secure random number
+        /// generator.
+        /// </summary>
+        /// <returns>32 random bytes.</returns>
         public static byte[] generateSenderKey()
         {
             byte[] key = new byte[32];
@@ -119,11 +135,21 @@ namespace libsignal.util
             return key;
         }
 
+        /// <summary>
+        /// Generates a random id for a new group sender key.
+        /// </summary>
+        /// <returns>A random id from 0 to <see cref="uint.MaxValue"/> - 1.</returns>
         public static uint generateSenderKeyId()
         {
             return getRandomSequence(uint.MaxValue);
         }
 
+        /// <summary>
+        /// Gets the current local time in milliseconds, used as the timestamp of generated signed pre keys. The value
+        /// counts from 0001-01-01 (<see cref="DateTime.Ticks"/> divided by ticks per millisecond), unlike Java's
+        /// <c>System.currentTimeMillis()</c>, it is not Unix epoch time.
+        /// </summary>
+        /// <returns>The current local time in milliseconds since 0001-01-01.</returns>
         public static ulong getTime()
         {
             return (ulong)DateTime.Now.Ticks / TimeSpan.TicksPerMillisecond;

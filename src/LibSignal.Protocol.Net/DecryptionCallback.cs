@@ -17,8 +17,17 @@
 
 namespace libsignal
 {
+    /// <summary>
+    /// A callback that <see cref="SessionCipher"/> invokes after a message has been decrypted, but before the
+    /// updated session state is stored in the session store.
+    /// </summary>
     public interface DecryptionCallback
     {
+        /// <summary>
+        /// Handles the decrypted plaintext. This allows an implementation to persist the plaintext first, in case
+        /// a crash happens between the session state being updated and the plaintext being stored.
+        /// </summary>
+        /// <param name="plaintext">The decrypted plaintext.</param>
         void handlePlaintext(byte[] plaintext);
     }
 }

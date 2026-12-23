@@ -23,10 +23,25 @@ using System.Security.Cryptography;
 
 namespace libsignal.devices
 {
+    /// <summary>
+    /// Generates the device consistency code, a short numeric code that all devices of an account display. The
+    /// devices agree on their list of identity keys if and only if they show the same code.
+    /// </summary>
     public class DeviceConsistencyCodeGenerator
     {
+        /// <summary>
+        /// The version of the code format, the first input of the hash the code is derived from.
+        /// </summary>
         public const int CODE_VERSION = 0;
         
+        /// <summary>
+        /// Generates the device consistency code for a commitment and the signatures the devices made over it. The
+        /// code is derived with SHA-512 from <see cref="CODE_VERSION"/>, the commitment and the VRF outputs of the
+        /// signatures, sorted by signature bytes, so the order of <paramref name="signatures"/> does not matter.
+        /// </summary>
+        /// <param name="commitment">The commitment to the identity keys of the devices.</param>
+        /// <param name="signatures">The VRF signatures of the devices over the commitment.</param>
+        /// <returns>A six digit numeric code.</returns>
         public static string generateFor(DeviceConsistencyCommitment commitment, List<DeviceConsistencySignature> signatures)
         {
             try

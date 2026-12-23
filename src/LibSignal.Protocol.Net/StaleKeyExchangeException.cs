@@ -19,6 +19,10 @@ using System;
 
 namespace libsignal
 {
+    /// <summary>
+    /// The exception that signals a key exchange message that is older than the current session state. It is
+    /// kept from the upstream port, the library itself does not throw it.
+    /// </summary>
     public class StaleKeyExchangeException : Exception
     {
     }

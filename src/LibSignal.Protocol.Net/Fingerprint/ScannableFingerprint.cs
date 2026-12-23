@@ -22,6 +22,10 @@ using libsignal.util;
 
 namespace org.whispersystems.libsignal.fingerprint
 {
+    /// <summary>
+    /// The scannable form of a safety number: a serialized <see cref="CombinedFingerprints"/> protobuf with the
+    /// version and the first 32 bytes of the local and the remote fingerprint, meant to be shown as a QR code.
+    /// </summary>
     public class ScannableFingerprint
     {
         private readonly int version;
@@ -49,7 +53,7 @@ namespace org.whispersystems.libsignal.fingerprint
         }
 
         /// <summary>
-        /// 
+        /// Gets the serialized fingerprint data.
         /// </summary>
         /// <returns>A byte string to be displayed in a QR code.</returns>
         public byte[] getSerialized()
@@ -63,7 +67,7 @@ namespace org.whispersystems.libsignal.fingerprint
         /// <param name="scannedFingerprintData">The scanned data</param>
         /// <returns>True if matching, otherwise false.</returns>
         /// <exception cref="FingerprintVersionMismatchException">if the scanned fingerprint is the wrong version.</exception>
-        /// <exception cref="FingerprintParsingException"></exception>
+        /// <exception cref="FingerprintParsingException">if the scanned data is not a valid serialized fingerprint.</exception>
         public bool compareTo(byte[] scannedFingerprintData)
         {
             try

@@ -19,8 +19,17 @@ using System;
 
 namespace libsignal
 {
+    /// <summary>
+    /// The exception that is thrown when a received message has already been decrypted, because its counter
+    /// belongs to a message key that was already used.
+    /// </summary>
     public class DuplicateMessageException : Exception
     {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DuplicateMessageException"/> class with a specified error
+        /// message.
+        /// </summary>
+        /// <param name="s">The message that describes the error.</param>
         public DuplicateMessageException(String s)
             : base(s)
         {

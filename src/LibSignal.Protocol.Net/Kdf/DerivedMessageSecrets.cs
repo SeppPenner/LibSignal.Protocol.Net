@@ -19,9 +19,17 @@ using libsignal.util;
 
 namespace libsignal.kdf
 {
+    /// <summary>
+    /// The per message secrets derived with HKDF from a message key seed of a chain key: the AES-256 cipher key,
+    /// the HMAC-SHA256 key and the AES-CBC IV.
+    /// </summary>
     public class DerivedMessageSecrets
     {
 
+        /// <summary>
+        /// The number of HKDF output bytes the secrets are split from: 32 bytes cipher key, 32 bytes MAC key and
+        /// 16 bytes IV.
+        /// </summary>
         public static readonly int SIZE = 80;
         private static readonly int CIPHER_KEY_LENGTH = 32;
         private static readonly int MAC_KEY_LENGTH = 32;
@@ -31,6 +39,11 @@ namespace libsignal.kdf
         private readonly byte[] macKey;
         private readonly byte[] iv;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DerivedMessageSecrets"/> class by splitting the HKDF
+        /// output.
+        /// </summary>
+        /// <param name="okm">The <see cref="SIZE"/> bytes of HKDF output key material.</param>
         public DerivedMessageSecrets(byte[] okm)
         {
             //try
@@ -47,16 +60,28 @@ namespace libsignal.kdf
             }*/
         }
 
+        /// <summary>
+        /// Gets the key that encrypts the message.
+        /// </summary>
+        /// <returns>The 32 byte AES-256 key.</returns>
         public byte[] getCipherKey()
         {
             return cipherKey;
         }
 
+        /// <summary>
+        /// Gets the key that authenticates the message.
+        /// </summary>
+        /// <returns>The 32 byte HMAC-SHA256 key.</returns>
         public byte[] getMacKey()
         {
             return macKey;
         }
 
+        /// <summary>
+        /// Gets the initialization vector for the message encryption.
+        /// </summary>
+        /// <returns>The 16 byte AES-CBC IV.</returns>
         public byte[] getIv()
         {
             return iv;

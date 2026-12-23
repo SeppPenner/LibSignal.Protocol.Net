@@ -19,13 +19,25 @@ using System;
 
 namespace libsignal.ecc
 {
+    /// <summary>
+    /// An elliptic curve public key. Public keys are comparable, the ordering decides the Alice and Bob roles
+    /// of a symmetric session setup.
+    /// </summary>
     public interface ECPublicKey : IComparable
     {
 
         //int KEY_SIZE = 33;
 
+        /// <summary>
+        /// Serializes the public key as a key type byte followed by the key.
+        /// </summary>
+        /// <returns>The serialized public key, 33 bytes for a Curve25519 key.</returns>
         byte[] serialize();
 
+        /// <summary>
+        /// Gets the key type, <see cref="Curve.DJB_TYPE"/> for a Curve25519 key.
+        /// </summary>
+        /// <returns>The key type.</returns>
         int getType();
     }
 }

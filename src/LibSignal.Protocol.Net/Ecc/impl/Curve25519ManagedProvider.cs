@@ -29,41 +29,49 @@ namespace libsignal.ecc.impl
             curve = org.whispersystems.curve25519.Curve25519.getInstance(type);
         }
 
+        /// <inheritdoc/>
         public byte[] calculateAgreement(byte[] ourPrivate, byte[] theirPublic)
         {
             return curve.calculateAgreement(theirPublic, ourPrivate);
         }
 
+        /// <inheritdoc/>
         public byte[] calculateSignature(byte[] random, byte[] privateKey, byte[] message)
         {
             return curve.calculateSignature(random, privateKey, message);
         }
 
+        /// <inheritdoc/>
         public byte[] calculateVrfSignature(byte[] privateKey, byte[] message)
         {
             return curve.calculateVrfSignature(privateKey, message);
         }
 
+        /// <inheritdoc/>
         public byte[] generatePrivateKey(byte[] random)
         {
             return curve.generatePrivateKey(random);
         }
 
+        /// <inheritdoc/>
         public byte[] generatePublicKey(byte[] privateKey)
         {
             return curve.generatePublicKey(privateKey);
         }
 
+        /// <inheritdoc/>
         public bool isNative()
         {
             return curve.isNative();
         }
 
+        /// <inheritdoc/>
         public bool verifySignature(byte[] publicKey, byte[] message, byte[] signature)
         {
             return curve.verifySignature(publicKey, message, signature);
         }
 
+        /// <inheritdoc/>
         public byte[] verifyVrfSignature(byte[] publicKey, byte[] message, byte[] signature)
         {
             return curve.verifyVrfSignature(publicKey, message, signature);

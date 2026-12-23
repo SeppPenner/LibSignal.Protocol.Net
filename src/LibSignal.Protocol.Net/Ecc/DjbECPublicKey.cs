@@ -21,16 +21,28 @@ using libsignal.util;
 
 namespace libsignal.ecc
 {
+    /// <summary>
+    /// A Curve25519 (DJB) public key.
+    /// </summary>
     public class DjbECPublicKey : ECPublicKey
     {
         private readonly byte[] publicKey;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DjbECPublicKey"/> class.
+        /// </summary>
+        /// <param name="publicKey">The 32 byte Curve25519 public key, without the key type byte.</param>
         public DjbECPublicKey(byte[] publicKey)
         {
             this.publicKey = publicKey;
         }
 
 
+        /// <summary>
+        /// Serializes the public key as the <see cref="Curve.DJB_TYPE"/> key type byte followed by the 32 byte
+        /// key.
+        /// </summary>
+        /// <returns>The 33 byte serialized public key.</returns>
         public byte[] serialize()
         {
             byte[] type = { (byte)Curve.DJB_TYPE };
@@ -38,12 +50,14 @@ namespace libsignal.ecc
         }
 
 
+        /// <inheritdoc/>
         public int getType()
         {
             return Curve.DJB_TYPE;
         }
 
 
+        /// <inheritdoc/>
         public override bool Equals(Object other)
         {
             if (other == null) return false;
@@ -54,12 +68,14 @@ namespace libsignal.ecc
         }
 
 
+        /// <inheritdoc/>
         public override int GetHashCode()
         {
             return string.Join(",", publicKey).GetHashCode();
         }
 
 
+        /// <inheritdoc/>
         public int CompareTo(Object another)
         {
             byte[] theirs = ((DjbECPublicKey)another).publicKey;
@@ -68,6 +84,10 @@ namespace libsignal.ecc
             return ourString.CompareTo(theirString);
         }
 
+        /// <summary>
+        /// Gets the raw public key.
+        /// </summary>
+        /// <returns>The 32 byte Curve25519 public key, without the key type byte.</returns>
         public byte[] getPublicKey()
         {
             return publicKey;

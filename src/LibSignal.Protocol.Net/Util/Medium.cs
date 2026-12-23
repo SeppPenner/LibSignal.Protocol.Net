@@ -17,8 +17,14 @@
 
 namespace libsignal.util
 {
+    /// <summary>
+    /// Constants for 24 bit ("medium") integers, the value range of pre key ids.
+    /// </summary>
     public class Medium
     {
+        /// <summary>
+        /// The largest value of an unsigned 24 bit integer, 0xFFFFFF (16777215).
+        /// </summary>
         public static uint MAX_VALUE = 0xFFFFFF;
 
     }

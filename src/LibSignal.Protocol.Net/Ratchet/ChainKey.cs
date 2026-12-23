@@ -22,6 +22,11 @@ using System.Text;
 
 namespace libsignal.ratchet
 {
+    /// <summary>
+    /// A chain key of the symmetric key ratchet of a sending or receiving chain. Each step derives the next
+    /// chain key with HMAC-SHA256 over the seed 0x02 and the message keys of the current step from the seed
+    /// 0x01.
+    /// </summary>
     public class ChainKey
     {
 
@@ -32,6 +37,13 @@ namespace libsignal.ratchet
         private readonly byte[] key;
         private readonly uint index;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ChainKey"/> class.
+        /// </summary>
+        /// <param name="kdf">The HKDF variant of the session version that derives the message keys.</param>
+        /// <param name="key">The 32 byte chain key.</param>
+        /// <param name="index">The position of this key in its chain, which is the counter of the message it
+        /// encrypts.</param>
         public ChainKey(HKDF kdf, byte[] key, uint index)
         {
             this.kdf = kdf;
@@ -39,22 +51,38 @@ namespace libsignal.ratchet
             this.index = index;
         }
 
+        /// <summary>
+        /// Gets the raw chain key.
+        /// </summary>
+        /// <returns>The 32 byte chain key.</returns>
         public byte[] getKey()
         {
             return key;
         }
 
+        /// <summary>
+        /// Gets the position of this key in its chain.
+        /// </summary>
+        /// <returns>The index, which is the counter of the message this key encrypts.</returns>
         public uint getIndex()
         {
             return index;
         }
 
+        /// <summary>
+        /// Advances the chain by one step.
+        /// </summary>
+        /// <returns>The next chain key, with the index incremented by one.</returns>
         public ChainKey getNextChainKey()
         {
             byte[] nextKey = getBaseMaterial(CHAIN_KEY_SEED);
             return new ChainKey(kdf, nextKey, index + 1);
         }
 
+        /// <summary>
+        /// Derives the message keys of this chain step with HKDF and the info string "WhisperMessageKeys".
+        /// </summary>
+        /// <returns>The cipher key, MAC key and IV for the message with this key's index.</returns>
         public MessageKeys getMessageKeys()
         {
             byte[] inputKeyMaterial = getBaseMaterial(MESSAGE_KEY_SEED);

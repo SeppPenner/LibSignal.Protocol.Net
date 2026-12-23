@@ -17,8 +17,19 @@
 
 namespace libsignal.util
 {
+    /// <summary>
+    /// The base class for comparers that order byte arrays lexicographically.
+    /// </summary>
     public abstract class ByteArrayComparator
     {
+        /// <summary>
+        /// Compares two byte arrays lexicographically, byte by byte as unsigned values. If one array is a prefix of
+        /// the other, the shorter one sorts first.
+        /// </summary>
+        /// <param name="left">The first byte array.</param>
+        /// <param name="right">The second byte array.</param>
+        /// <returns>A negative value if <paramref name="left"/> sorts before <paramref name="right"/>, zero if both
+        /// are equal, otherwise a positive value.</returns>
         protected int compare(byte[] left, byte[] right)
         {
             for (int i = 0, j = 0; i < left.Length && j < right.Length; i++, j++)

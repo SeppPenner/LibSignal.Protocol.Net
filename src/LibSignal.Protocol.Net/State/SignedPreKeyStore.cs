@@ -19,6 +19,9 @@ using System.Collections.Generic;
 
 namespace libsignal.state
 {
+    /// <summary>
+    /// An interface describing the local storage of <see cref="SignedPreKeyRecord"/>s.
+    /// </summary>
     public interface SignedPreKeyStore
     {
         /// <summary>
@@ -43,7 +46,7 @@ namespace libsignal.state
         void StoreSignedPreKey(uint signedPreKeyId, SignedPreKeyRecord record);
 
         /// <summary>
-        /// 
+        /// Determines whether the store holds a <see cref="SignedPreKeyRecord"/> with the given ID.
         /// </summary>
         /// <param name="signedPreKeyId">A SignedPreKeyRecord ID.</param>
         /// <returns>true if the store has a record for the signedPreKeyId, otherwise false.</returns>

@@ -17,9 +17,21 @@
 
 namespace libsignal.ecc
 {
+    /// <summary>
+    /// An elliptic curve private key.
+    /// </summary>
     public interface ECPrivateKey
     {
+        /// <summary>
+        /// Serializes the private key.
+        /// </summary>
+        /// <returns>The serialized private key, for a Curve25519 key the raw 32 bytes without a key type
+        /// byte.</returns>
         byte[] serialize();
+        /// <summary>
+        /// Gets the key type, <see cref="Curve.DJB_TYPE"/> for a Curve25519 key.
+        /// </summary>
+        /// <returns>The key type.</returns>
         int getType();
     }
 }

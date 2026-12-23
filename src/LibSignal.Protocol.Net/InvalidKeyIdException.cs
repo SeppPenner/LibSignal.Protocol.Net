@@ -19,13 +19,27 @@ using System;
 
 namespace libsignal
 {
+    /// <summary>
+    /// The exception that is thrown when no key exists for a key id, for example when a store holds no pre key,
+    /// signed pre key or sender key state with the id a message refers to.
+    /// </summary>
     public class InvalidKeyIdException : Exception
     {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidKeyIdException"/> class with a specified error
+        /// message.
+        /// </summary>
+        /// <param name="detailMessage">The message that describes the error.</param>
         public InvalidKeyIdException(String detailMessage)
             :base(detailMessage)
         {
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidKeyIdException"/> class with the message of the
+        /// exception that caused it. The causing exception itself is not kept as inner exception.
+        /// </summary>
+        /// <param name="exception">The exception whose message is used.</param>
         public InvalidKeyIdException(Exception exception)
             :base(exception.Message)
         {

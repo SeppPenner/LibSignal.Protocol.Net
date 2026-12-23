@@ -27,27 +27,45 @@ namespace libsignal.groups
         private readonly String groupId;
         private readonly SignalProtocolAddress sender;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SenderKeyName"/> class.
+        /// </summary>
+        /// <param name="groupId">The identifier of the group.</param>
+        /// <param name="sender">The address (name and device id) of the sender within the group.</param>
         public SenderKeyName(String groupId, SignalProtocolAddress sender)
         {
             this.groupId = groupId;
             this.sender = sender;
         }
 
+        /// <summary>
+        /// Gets the identifier of the group.
+        /// </summary>
+        /// <returns>The group id.</returns>
         public String getGroupId()
         {
             return groupId;
         }
 
+        /// <summary>
+        /// Gets the address of the sender within the group.
+        /// </summary>
+        /// <returns>The sender's name and device id.</returns>
         public SignalProtocolAddress getSender()
         {
             return sender;
         }
 
+        /// <summary>
+        /// Serializes this name into a string of the form <c>groupId::senderName::deviceId</c>.
+        /// </summary>
+        /// <returns>The serialized sender key name.</returns>
         public String serialize()
         {
             return groupId + "::" + sender.Name + "::" + sender.DeviceId;
         }
 
+        /// <inheritdoc/>
         public override bool Equals(Object other)
         {
             if (other == null) return false;
@@ -60,6 +78,7 @@ namespace libsignal.groups
                 this.sender.Equals(that.sender);
         }
 
+        /// <inheritdoc/>
         public override int GetHashCode()
         {
             return this.groupId.GetHashCode() ^ this.sender.GetHashCode();

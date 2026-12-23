@@ -27,31 +27,56 @@ namespace libsignal
     {
         private ECPublicKey publicKey;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="IdentityKey"/> class from a public key.
+        /// </summary>
+        /// <param name="publicKey">The public key of the identity key pair.</param>
         public IdentityKey(ECPublicKey publicKey)
         {
             this.publicKey = publicKey;
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="IdentityKey"/> class by decoding a serialized public key,
+        /// a key type byte followed by the key bytes.
+        /// </summary>
+        /// <param name="bytes">The buffer that contains the serialized public key.</param>
+        /// <param name="offset">The offset of the serialized key in <paramref name="bytes"/>.</param>
+        /// <exception cref="InvalidKeyException">Thrown when the serialized key cannot be decoded.</exception>
         public IdentityKey(byte[] bytes, int offset)
         {
             this.publicKey = Curve.decodePoint(bytes, offset);
         }
 
+        /// <summary>
+        /// Gets the public key this identity key wraps.
+        /// </summary>
+        /// <returns>The public key.</returns>
         public ECPublicKey getPublicKey()
         {
             return publicKey;
         }
 
+        /// <summary>
+        /// Serializes the identity key, the key type byte followed by the public key bytes.
+        /// </summary>
+        /// <returns>The serialized identity key.</returns>
         public byte[] serialize()
         {
             return publicKey.serialize();
         }
 
+        /// <summary>
+        /// Returns the result of <see cref="object.ToString"/> on the serialized public key. For a byte array that
+        /// is the type name, not a hex fingerprint. Use the <c>fingerprint</c> classes to compare identities.
+        /// </summary>
+        /// <returns>The string representation of the serialized key array.</returns>
         public String getFingerprint()
         {
             return publicKey.serialize().ToString(); //Hex
         }
 
+        /// <inheritdoc/>
         public override bool Equals(Object other)
         {
             if (other == null) return false;
@@ -60,6 +85,7 @@ namespace libsignal
             return publicKey.Equals(((IdentityKey)other).getPublicKey());
         }
 
+        /// <inheritdoc/>
         public override int GetHashCode()
         {
             return publicKey.GetHashCode();

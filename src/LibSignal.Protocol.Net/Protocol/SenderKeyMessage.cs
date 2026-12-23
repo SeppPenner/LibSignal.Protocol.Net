@@ -22,6 +22,12 @@ using libsignal.util;
 
 namespace libsignal.protocol
 {
+    /// <summary>
+    /// A group message encrypted with a sender key (<see cref="CiphertextMessage.SENDERKEY_TYPE"/>). On the wire it
+    /// is a version byte, the protobuf encoded message with the sender key id, the iteration and the ciphertext,
+    /// and a 64 byte signature made with the private signature key of the sender key. The protobuf members of
+    /// this partial class are generated.
+    /// </summary>
     public partial class SenderKeyMessage : CiphertextMessage
     {
         private static readonly int SIGNATURE_LENGTH = 64;
@@ -32,6 +38,13 @@ namespace libsignal.protocol
         private readonly byte[] ciphertext;
         private readonly byte[] serialized;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SenderKeyMessage"/> class by parsing a received message.
+        /// The signature is not checked here, see <see cref="verifySignature"/>.
+        /// </summary>
+        /// <param name="serialized">The serialized message as received from the wire.</param>
+        /// <exception cref="InvalidMessageException">Thrown when the message cannot be parsed, is incomplete or has
+        /// a legacy or unknown version.</exception>
         public SenderKeyMessage(byte[] serialized)
         {
             try
@@ -72,6 +85,14 @@ namespace libsignal.protocol
             }
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SenderKeyMessage"/> class for sending, serializes it with
+        /// the current version and signs it.
+        /// </summary>
+        /// <param name="keyId">The id of the sender key the message is encrypted with.</param>
+        /// <param name="iteration">The iteration of the sender chain key the message key was derived from.</param>
+        /// <param name="ciphertext">The encrypted message body.</param>
+        /// <param name="signatureKey">The private signature key of the sender key, used to sign the message.</param>
         public SenderKeyMessage(uint keyId, uint iteration, byte[] ciphertext, ECPrivateKey signatureKey)
         {
             byte[] version = { ByteUtil.intsToByteHighAndLow((int)CURRENT_VERSION, (int)CURRENT_VERSION) };
@@ -91,21 +112,39 @@ namespace libsignal.protocol
             this.ciphertext = ciphertext;
         }
 
+        /// <summary>
+        /// Gets the id of the sender key the message is encrypted with.
+        /// </summary>
+        /// <returns>The sender key id.</returns>
         public uint getKeyId()
         {
             return keyId;
         }
 
+        /// <summary>
+        /// Gets the iteration of the sender chain key the message key was derived from.
+        /// </summary>
+        /// <returns>The iteration.</returns>
         public uint getIteration()
         {
             return iteration;
         }
 
+        /// <summary>
+        /// Gets the encrypted message body.
+        /// </summary>
+        /// <returns>The ciphertext.</returns>
         public byte[] getCipherText()
         {
             return ciphertext;
         }
 
+        /// <summary>
+        /// Verifies the signature of the message against the public signature key of the sender key.
+        /// </summary>
+        /// <param name="signatureKey">The public signature key of the sender key.</param>
+        /// <exception cref="InvalidMessageException">Thrown when the signature does not verify or the key is
+        /// invalid.</exception>
         public void verifySignature(ECPublicKey signatureKey)
         {
             try
@@ -136,12 +175,14 @@ namespace libsignal.protocol
             }
         }
 
+        /// <inheritdoc/>
         public override byte[] serialize()
         {
             return serialized;
         }
 
 
+        /// <inheritdoc/>
         public override uint getType()
         {
             return CiphertextMessage.SENDERKEY_TYPE;

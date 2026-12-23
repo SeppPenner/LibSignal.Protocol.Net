@@ -17,28 +17,41 @@
 
 namespace libsignal.ecc
 {
+    /// <summary>
+    /// A Curve25519 (DJB) private key.
+    /// </summary>
     public class DjbECPrivateKey : ECPrivateKey
     {
 
         private readonly byte[] privateKey;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DjbECPrivateKey"/> class.
+        /// </summary>
+        /// <param name="privateKey">The 32 byte Curve25519 private key.</param>
         public DjbECPrivateKey(byte[] privateKey)
         {
             this.privateKey = privateKey;
         }
 
 
+        /// <inheritdoc/>
         public byte[] serialize()
         {
             return privateKey;
         }
 
 
+        /// <inheritdoc/>
         public int getType()
         {
             return Curve.DJB_TYPE;
         }
 
+        /// <summary>
+        /// Gets the raw private key.
+        /// </summary>
+        /// <returns>The 32 byte Curve25519 private key.</returns>
         public byte[] getPrivateKey()
         {
             return privateKey;

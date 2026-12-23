@@ -17,23 +17,39 @@
 
 namespace libsignal.ecc
 {
+    /// <summary>
+    /// An elliptic curve key pair, a public key together with its private key.
+    /// </summary>
     public class ECKeyPair
     {
 
         private readonly ECPublicKey publicKey;
         private readonly ECPrivateKey privateKey;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ECKeyPair"/> class.
+        /// </summary>
+        /// <param name="publicKey">The public key.</param>
+        /// <param name="privateKey">The private key that belongs to <paramref name="publicKey"/>.</param>
         public ECKeyPair(ECPublicKey publicKey, ECPrivateKey privateKey)
         {
             this.publicKey = publicKey;
             this.privateKey = privateKey;
         }
 
+        /// <summary>
+        /// Gets the public key of the pair.
+        /// </summary>
+        /// <returns>The public key.</returns>
         public ECPublicKey getPublicKey()
         {
             return publicKey;
         }
 
+        /// <summary>
+        /// Gets the private key of the pair.
+        /// </summary>
+        /// <returns>The private key.</returns>
         public ECPrivateKey getPrivateKey()
         {
             return privateKey;

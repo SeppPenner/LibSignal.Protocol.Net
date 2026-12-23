@@ -32,6 +32,13 @@ namespace libsignal.groups.ratchet
         private readonly byte[] cipherKey;
         private readonly byte[] seed;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SenderMessageKey"/> class. The seed is expanded with HKDF
+        /// (version 3, info "WhisperGroup") into 48 bytes, the first 16 bytes become the IV and the remaining 32
+        /// bytes the AES cipher key.
+        /// </summary>
+        /// <param name="iteration">The chain iteration this message key belongs to.</param>
+        /// <param name="seed">The message key seed derived from the sender chain key.</param>
         public SenderMessageKey(uint iteration, byte[] seed)
         {
             byte[] derivative = new HKDFv3().deriveSecrets(seed, Encoding.UTF8.GetBytes("WhisperGroup"), 48);
@@ -43,21 +50,37 @@ namespace libsignal.groups.ratchet
             this.cipherKey = parts[1];
         }
 
+        /// <summary>
+        /// Gets the chain iteration this message key belongs to.
+        /// </summary>
+        /// <returns>The iteration count.</returns>
         public uint getIteration()
         {
             return iteration;
         }
 
+        /// <summary>
+        /// Gets the 16 byte initialization vector for the AES-CBC encryption of the group message.
+        /// </summary>
+        /// <returns>The IV bytes.</returns>
         public byte[] getIv()
         {
             return iv;
         }
 
+        /// <summary>
+        /// Gets the 32 byte AES cipher key for the group message.
+        /// </summary>
+        /// <returns>The cipher key bytes.</returns>
         public byte[] getCipherKey()
         {
             return cipherKey;
         }
 
+        /// <summary>
+        /// Gets the seed this message key was derived from, which is what gets stored for skipped messages.
+        /// </summary>
+        /// <returns>The seed bytes.</returns>
         public byte[] getSeed()
         {
             return seed;

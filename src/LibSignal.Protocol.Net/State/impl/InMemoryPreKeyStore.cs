@@ -20,12 +20,24 @@ using System.Collections.Generic;
 
 namespace libsignal.state.impl
 {
+    /// <summary>
+    /// In-memory implementation of <see cref="PreKeyStore"/> that keeps the serialized pre key records in a
+    /// dictionary. Nothing is persisted, it is meant for tests and examples.
+    /// </summary>
     public class InMemoryPreKeyStore : PreKeyStore
 	{
 
 		private readonly IDictionary<uint, byte[]> store = new Dictionary<uint, byte[]>();
 
 
+		/// <summary>
+		/// Loads a local <see cref="PreKeyRecord"/>.
+		/// </summary>
+		/// <param name="preKeyId">The ID of the local pre key record.</param>
+		/// <returns>The corresponding pre key record.</returns>
+		/// <exception cref="Exception">when there is no corresponding pre key record or it cannot be read. Unlike
+		/// <see cref="PreKeyStore.LoadPreKey(uint)"/> documents, this implementation wraps the
+		/// <see cref="InvalidKeyIdException"/> into a plain <see cref="Exception"/> with the same message.</exception>
 		public PreKeyRecord LoadPreKey(uint preKeyId)
 		{
 			try
@@ -46,18 +58,21 @@ namespace libsignal.state.impl
 		}
 
 
+		/// <inheritdoc/>
 		public void StorePreKey(uint preKeyId, PreKeyRecord record)
 		{
 			store[preKeyId] = record.serialize();
 		}
 
 
+		/// <inheritdoc/>
 		public bool ContainsPreKey(uint preKeyId)
 		{
 			return store.ContainsKey(preKeyId);
 		}
 
 
+		/// <inheritdoc/>
 		public void RemovePreKey(uint preKeyId)
 		{
 			store.Remove(preKeyId);

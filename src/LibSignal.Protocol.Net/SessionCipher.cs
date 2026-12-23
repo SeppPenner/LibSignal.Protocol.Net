@@ -18,6 +18,11 @@ namespace libsignal
     /// </summary>
     public class SessionCipher
     {
+        /// <summary>
+        /// The lock that the <see cref="SessionCipher"/> methods, and <see cref="SessionBuilder"/> when it processes a
+        /// <see cref="PreKeyBundle"/>, hold while they load, update and store a session. It is static, so it is
+        /// shared by all instances.
+        /// </summary>
         public static readonly object SESSION_LOCK = new object();
 
         private readonly SessionStore sessionStore;
@@ -31,9 +36,10 @@ namespace libsignal
         /// In order to use SessionCipher, a session must have already been created and stored using <see cref="SessionBuilder"/>.
         /// </summary>
         /// <param name="sessionStore">The <see cref="SessionStore"/> that contains a session for this recipient.</param>
-        /// <param name="preKeyStore"></param>
-        /// <param name="signedPreKeyStore"></param>
-        /// <param name="identityKeyStore"></param>
+        /// <param name="preKeyStore">The <see cref="PreKeyStore"/> with the local one-time pre keys.</param>
+        /// <param name="signedPreKeyStore">The <see cref="SignedPreKeyStore"/> with the local signed pre keys.</param>
+        /// <param name="identityKeyStore">The <see cref="IdentityKeyStore"/> with the local identity key pair and the
+        /// trusted remote identities.</param>
         /// <param name="remoteAddress">The remote address that messages will be encrypted to or decrypted from.</param>
         public SessionCipher(SessionStore sessionStore, PreKeyStore preKeyStore,
                              SignedPreKeyStore signedPreKeyStore, IdentityKeyStore identityKeyStore,
@@ -47,6 +53,13 @@ namespace libsignal
                                                      identityKeyStore, remoteAddress);
         }
 
+        /// <summary>
+        /// Construct a SessionCipher for encrypt/decrypt operations on a session, using one
+        /// <see cref="SignalProtocolStore"/> as session, pre key, signed pre key and identity key store.
+        /// In order to use SessionCipher, a session must have already been created and stored using <see cref="SessionBuilder"/>.
+        /// </summary>
+        /// <param name="store">The <see cref="SignalProtocolStore"/> that holds all protocol state.</param>
+        /// <param name="remoteAddress">The remote address that messages will be encrypted to or decrypted from.</param>
         public SessionCipher(SignalProtocolStore store, SignalProtocolAddress remoteAddress)
             : this(store, store, store, store, remoteAddress)
         {
@@ -134,7 +147,7 @@ namespace libsignal
         /// <exception cref="LegacyMessageException">if the input is a message formatted by a protocol version that is
         /// no longer supported.</exception>
         /// <exception cref="InvalidKeyIdException">when there is no local <see cref="PreKeyRecord"/> that corresponds
-        /// 
+        /// to the PreKey ID in the message.</exception>
         /// <exception cref="InvalidKeyException">when the message is formatted incorrectly.</exception>
         /// <exception cref="UntrustedIdentityException">when the <see cref="IdentityKey"/> of the sender is untrusted.</exception>
         public byte[] decrypt(PreKeySignalMessage ciphertext, DecryptionCallback callback)
@@ -291,6 +304,10 @@ namespace libsignal
             return plaintext;
         }
 
+        /// <summary>
+        /// Gets the registration id of the remote device from the current session state.
+        /// </summary>
+        /// <returns>The remote registration id.</returns>
         public uint getRemoteRegistrationId()
         {
             lock (SESSION_LOCK)
@@ -300,6 +317,11 @@ namespace libsignal
             }
         }
 
+        /// <summary>
+        /// Gets the protocol version of the current session with the remote address.
+        /// </summary>
+        /// <returns>The session version.</returns>
+        /// <exception cref="Exception">Thrown when there is no session for the remote address.</exception>
         public uint getSessionVersion()
         {
             lock (SESSION_LOCK)

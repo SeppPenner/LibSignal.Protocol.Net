@@ -22,6 +22,13 @@ using libsignal.util;
 
 namespace libsignal.protocol
 {
+    /// <summary>
+    /// The message that distributes a sender key to the members of a group
+    /// (<see cref="CiphertextMessage.SENDERKEY_DISTRIBUTION_TYPE"/>). It carries the sender key id, the current
+    /// iteration and chain key of the sender chain and the public signature key, and is meant to be sent to each
+    /// member through the pairwise sessions. On the wire it is a version byte followed by the protobuf encoded
+    /// message. The protobuf members of this partial class are generated.
+    /// </summary>
     public partial class SenderKeyDistributionMessage : CiphertextMessage
     {
         private readonly uint id;
@@ -30,6 +37,14 @@ namespace libsignal.protocol
         private readonly ECPublicKey signatureKey;
         private readonly byte[] serialized;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SenderKeyDistributionMessage"/> class for sending and
+        /// serializes it with the current version.
+        /// </summary>
+        /// <param name="id">The id of the sender key.</param>
+        /// <param name="iteration">The current iteration of the sender chain key.</param>
+        /// <param name="chainKey">The current sender chain key.</param>
+        /// <param name="signatureKey">The public signature key of the sender key.</param>
         public SenderKeyDistributionMessage(uint id, uint iteration, byte[] chainKey, ECPublicKey signatureKey)
         {
             byte[] version = { ByteUtil.intsToByteHighAndLow((int)CURRENT_VERSION, (int)CURRENT_VERSION) };
@@ -49,6 +64,13 @@ namespace libsignal.protocol
             this.serialized = ByteUtil.combine(version, protobuf);
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SenderKeyDistributionMessage"/> class by parsing a
+        /// received message.
+        /// </summary>
+        /// <param name="serialized">The serialized message as received from the wire.</param>
+        /// <exception cref="InvalidMessageException">Thrown when the message cannot be parsed, is incomplete, has a
+        /// legacy or unknown version, or carries an invalid signature key.</exception>
         public SenderKeyDistributionMessage(byte[] serialized)
         {
             try
@@ -90,32 +112,52 @@ namespace libsignal.protocol
             }
         }
 
+        /// <inheritdoc/>
         public override byte[] serialize()
         {
             return serialized;
         }
 
 
+        /// <inheritdoc/>
         public override uint getType()
         {
             return SENDERKEY_DISTRIBUTION_TYPE;
         }
 
+        /// <summary>
+        /// Gets the iteration of the sender chain key carried in this message.
+        /// </summary>
+        /// <returns>The iteration.</returns>
         public uint getIteration()
         {
             return iteration;
         }
 
+        /// <summary>
+        /// Gets the sender chain key, from which the receivers derive the message keys of this and later
+        /// iterations.
+        /// </summary>
+        /// <returns>The chain key.</returns>
         public byte[] getChainKey()
         {
             return chainKey;
         }
 
+        /// <summary>
+        /// Gets the public signature key the receivers use to verify the signatures of the
+        /// <see cref="SenderKeyMessage"/>s of this sender key.
+        /// </summary>
+        /// <returns>The public signature key.</returns>
         public ECPublicKey getSignatureKey()
         {
             return signatureKey;
         }
 
+        /// <summary>
+        /// Gets the id of the sender key.
+        /// </summary>
+        /// <returns>The sender key id.</returns>
         public uint getId()
         {
             return id;

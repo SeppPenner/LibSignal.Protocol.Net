@@ -32,11 +32,20 @@ namespace libsignal.groups
     /// </summary>
     public class GroupCipher
     {
+        /// <summary>
+        /// The process wide lock that serializes all group encrypt, decrypt and group session setup operations, so
+        /// sender key records are never loaded, modified and stored concurrently.
+        /// </summary>
         public static readonly Object LOCK = new Object();
 
         private readonly SenderKeyStore senderKeyStore;
         private readonly SenderKeyName senderKeyId;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="GroupCipher"/> class.
+        /// </summary>
+        /// <param name="senderKeyStore">The store that holds the sender key records.</param>
+        /// <param name="senderKeyId">The (groupId, sender address) whose sender key is used to encrypt or decrypt.</param>
         public GroupCipher(SenderKeyStore senderKeyStore, SenderKeyName senderKeyId)
         {
             this.senderKeyStore = senderKeyStore;
@@ -48,7 +57,7 @@ namespace libsignal.groups
         /// </summary>
         /// <param name="paddedPlaintext">The plaintext message bytes, optionally padded.</param>
         /// <returns>Ciphertext.</returns>
-        /// <exception cref="NoSessionException"></exception>
+        /// <exception cref="NoSessionException">if there is no sender key state for this sender key name.</exception>
         public byte[] encrypt(byte[] paddedPlaintext)
         {
             lock (LOCK)
@@ -83,10 +92,12 @@ namespace libsignal.groups
         /// </summary>
         /// <param name="senderKeyMessageBytes">The received ciphertext.</param>
         /// <returns>Plaintext</returns>
-        /// <exception cref="LegacyMessageException"></exception>
-        /// <exception cref="InvalidMessageException"></exception>
-        /// <exception cref="DuplicateMessageException"></exception>
-        /// <exception cref="NoSessionException"></exception>
+        /// <exception cref="InvalidMessageException">if the message is malformed or from a legacy or unknown version,
+        /// its signature does not verify, no sender key state matches its key ID, it is more than 2000 iterations
+        /// ahead of the sender chain or it cannot be decrypted.</exception>
+        /// <exception cref="DuplicateMessageException">if the message key for its iteration has already been
+        /// used.</exception>
+        /// <exception cref="NoSessionException">if there is no sender key record for this sender key name.</exception>
         public byte[] decrypt(byte[] senderKeyMessageBytes)
         {
             return decrypt(senderKeyMessageBytes, new NullDecryptionCallback());
@@ -101,10 +112,12 @@ namespace libsignal.groups
         /// plaintext to a DB first, in case they are concerned with a crash happening between the time the session
         /// state is updated but before they're able to store the plaintext to disk.</param>
         /// <returns>Plaintext</returns>
-        /// <exception cref="LegacyMessageException"></exception>
-        /// <exception cref="InvalidMessageException"></exception>
-        /// <exception cref="DuplicateMessageException"></exception>
-        /// <exception cref="NoSessionException"></exception>
+        /// <exception cref="InvalidMessageException">if the message is malformed or from a legacy or unknown version,
+        /// its signature does not verify, no sender key state matches its key ID, it is more than 2000 iterations
+        /// ahead of the sender chain or it cannot be decrypted.</exception>
+        /// <exception cref="DuplicateMessageException">if the message key for its iteration has already been
+        /// used.</exception>
+        /// <exception cref="NoSessionException">if there is no sender key record for this sender key name.</exception>
         public byte[] decrypt(byte[] senderKeyMessageBytes, DecryptionCallback callback)
         {
             lock (LOCK)

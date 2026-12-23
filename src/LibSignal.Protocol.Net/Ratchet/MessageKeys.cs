@@ -17,6 +17,9 @@
 
 namespace libsignal.ratchet
 {
+    /// <summary>
+    /// The keys that encrypt and authenticate a single message, derived from a <see cref="ChainKey"/>.
+    /// </summary>
     public class MessageKeys
     {
 
@@ -25,6 +28,13 @@ namespace libsignal.ratchet
         private readonly byte[] iv;
         private readonly uint counter;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="MessageKeys"/> class.
+        /// </summary>
+        /// <param name="cipherKey">The 32 byte AES-256 key that encrypts the message.</param>
+        /// <param name="macKey">The 32 byte HMAC-SHA256 key that authenticates the message.</param>
+        /// <param name="iv">The 16 byte AES-CBC IV.</param>
+        /// <param name="counter">The counter of the message these keys belong to.</param>
         public MessageKeys(byte[] cipherKey, byte[] macKey, byte[] iv, uint counter)
         {
             this.cipherKey = cipherKey;
@@ -33,21 +43,37 @@ namespace libsignal.ratchet
             this.counter = counter;
         }
 
+        /// <summary>
+        /// Gets the key that encrypts the message.
+        /// </summary>
+        /// <returns>The 32 byte AES-256 key.</returns>
         public byte[] getCipherKey()
         {
             return cipherKey;
         }
 
+        /// <summary>
+        /// Gets the key that authenticates the message.
+        /// </summary>
+        /// <returns>The 32 byte HMAC-SHA256 key.</returns>
         public byte[] getMacKey()
         {
             return macKey;
         }
 
+        /// <summary>
+        /// Gets the initialization vector for the message encryption.
+        /// </summary>
+        /// <returns>The 16 byte AES-CBC IV.</returns>
         public byte[] getIv()
         {
             return iv;
         }
 
+        /// <summary>
+        /// Gets the counter of the message these keys belong to.
+        /// </summary>
+        /// <returns>The message counter, the index of the chain key the keys were derived from.</returns>
         public uint getCounter()
         {
             return counter;

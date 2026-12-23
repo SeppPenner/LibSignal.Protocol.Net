@@ -37,6 +37,18 @@ namespace libsignal.state
 
         private IdentityKey identityKey;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="PreKeyBundle"/> class with the keys a remote client has
+        /// published, which are used to build a session with that client.
+        /// </summary>
+        /// <param name="registrationId">The registration ID of the remote client.</param>
+        /// <param name="deviceId">The device ID the pre keys belong to.</param>
+        /// <param name="preKeyId">The ID of the one-time pre key.</param>
+        /// <param name="preKeyPublic">The public one-time pre key, or null if the bundle has none.</param>
+        /// <param name="signedPreKeyId">The ID of the signed pre key.</param>
+        /// <param name="signedPreKeyPublic">The public signed pre key.</param>
+        /// <param name="signedPreKeySignature">The signature over the signed pre key, made with the identity key.</param>
+        /// <param name="identityKey">The identity key of the remote client.</param>
         public PreKeyBundle(uint registrationId, uint deviceId, uint preKeyId, ECPublicKey preKeyPublic,
                             uint signedPreKeyId, ECPublicKey signedPreKeyPublic, byte[] signedPreKeySignature,
                             IdentityKey identityKey)
@@ -52,7 +64,7 @@ namespace libsignal.state
         }
 
         /// <summary>
-        /// 
+        /// Gets the device ID of the remote client this bundle belongs to.
         /// </summary>
         /// <returns>the device ID this PreKey belongs to.</returns>
         public uint getDeviceId()
@@ -61,7 +73,7 @@ namespace libsignal.state
         }
 
         /// <summary>
-        /// 
+        /// Gets the ID of the one-time pre key in this bundle.
         /// </summary>
         /// <returns>the unique key ID for this PreKey.</returns>
         public uint getPreKeyId()
@@ -70,7 +82,7 @@ namespace libsignal.state
         }
 
         /// <summary>
-        /// 
+        /// Gets the public one-time pre key, or null if the bundle carries none.
         /// </summary>
         /// <returns>the public key for this PreKey.</returns>
         public ECPublicKey getPreKey()
@@ -79,7 +91,7 @@ namespace libsignal.state
         }
 
         /// <summary>
-        /// 
+        /// Gets the ID of the signed pre key in this bundle.
         /// </summary>
         /// <returns>the unique key ID for this signed prekey.</returns>
         public uint getSignedPreKeyId()
@@ -88,7 +100,7 @@ namespace libsignal.state
         }
 
         /// <summary>
-        /// 
+        /// Gets the public signed pre key of the remote client.
         /// </summary>
         /// <returns>the signed prekey for this PreKeyBundle.</returns>
         public ECPublicKey getSignedPreKey()
@@ -97,7 +109,7 @@ namespace libsignal.state
         }
 
         /// <summary>
-        /// 
+        /// Gets the signature over the serialized signed pre key, made with the identity key of the remote client.
         /// </summary>
         /// <returns>the signature over the signed prekey.</returns>
         public byte[] getSignedPreKeySignature()
@@ -106,7 +118,7 @@ namespace libsignal.state
         }
 
         /// <summary>
-        /// 
+        /// Gets the identity key of the remote client.
         /// </summary>
         /// <returns>the <see cref="IdentityKey"/> of this PreKeys owner.</returns>
         public IdentityKey getIdentityKey()
@@ -115,7 +127,7 @@ namespace libsignal.state
         }
 
         /// <summary>
-        /// 
+        /// Gets the registration ID of the remote client.
         /// </summary>
         /// <returns>the registration ID associated with this PreKey.</returns>
         public uint getRegistrationId()

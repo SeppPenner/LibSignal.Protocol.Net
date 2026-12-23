@@ -38,7 +38,7 @@ namespace libsignal.state
         void StorePreKey(uint preKeyId, PreKeyRecord record);
 
         /// <summary>
-        /// 
+        /// Determines whether the store holds a <see cref="PreKeyRecord"/> with the given ID.
         /// </summary>
         /// <param name="preKeyId">A PreKeyRecord ID.</param>
         /// <returns>true if the store has a record for the preKeyId, otherwise false.</returns>

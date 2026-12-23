@@ -19,12 +19,24 @@ using System;
 
 namespace libsignal
 {
+    /// <summary>
+    /// The exception that is thrown when a message was formatted by a protocol version that is no longer
+    /// supported.
+    /// </summary>
     public class LegacyMessageException : Exception
     {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="LegacyMessageException"/> class.
+        /// </summary>
         public LegacyMessageException()
         {
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="LegacyMessageException"/> class with a specified error
+        /// message.
+        /// </summary>
+        /// <param name="s">The message that describes the error.</param>
         public LegacyMessageException(String s)
             : base(s)
         {

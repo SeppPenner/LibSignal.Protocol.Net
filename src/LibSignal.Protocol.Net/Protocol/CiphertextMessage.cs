@@ -17,14 +17,41 @@
 
 namespace libsignal.protocol
 {
+    /// <summary>
+    /// The base class of all messages the Signal protocol puts on the wire: <see cref="SignalMessage"/>,
+    /// <see cref="PreKeySignalMessage"/>, <see cref="SenderKeyMessage"/> and
+    /// <see cref="SenderKeyDistributionMessage"/>.
+    /// </summary>
     public abstract class CiphertextMessage
     {
 
+        /// <summary>
+        /// The current message version. The first byte of a serialized message carries the message version in
+        /// its high four bits and this version in its low four bits.
+        /// </summary>
         public const uint CURRENT_VERSION = 3;
 
+        /// <summary>
+        /// The message type of a <see cref="SignalMessage"/>, a regular Double Ratchet message in an established
+        /// session.
+        /// </summary>
         public const uint WHISPER_TYPE = 2;
+
+        /// <summary>
+        /// The message type of a <see cref="PreKeySignalMessage"/>, a message that also carries the information
+        /// the recipient needs to build the session from its pre keys.
+        /// </summary>
         public const uint PREKEY_TYPE = 3;
+
+        /// <summary>
+        /// The message type of a <see cref="SenderKeyMessage"/>, a group message encrypted with a sender key.
+        /// </summary>
         public const uint SENDERKEY_TYPE = 4;
+
+        /// <summary>
+        /// The message type of a <see cref="SenderKeyDistributionMessage"/>, which distributes a sender key to the
+        /// members of a group.
+        /// </summary>
         public const uint SENDERKEY_DISTRIBUTION_TYPE = 5;
 
         /// <summary>
@@ -32,7 +59,16 @@ namespace libsignal.protocol
         /// </summary>
         public const uint ENCRYPTED_MESSAGE_OVERHEAD = 53;
 
+        /// <summary>
+        /// Serializes the message into the bytes that are sent on the wire.
+        /// </summary>
+        /// <returns>The serialized message.</returns>
         public abstract byte[] serialize();
+        /// <summary>
+        /// Gets the message type, one of <see cref="WHISPER_TYPE"/>, <see cref="PREKEY_TYPE"/>,
+        /// <see cref="SENDERKEY_TYPE"/> or <see cref="SENDERKEY_DISTRIBUTION_TYPE"/>.
+        /// </summary>
+        /// <returns>The message type.</returns>
         public abstract uint getType();
 
     }

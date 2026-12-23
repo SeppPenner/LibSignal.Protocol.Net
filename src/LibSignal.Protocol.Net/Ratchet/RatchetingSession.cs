@@ -27,9 +27,20 @@ using System.Text;
 
 namespace libsignal.ratchet
 {
+    /// <summary>
+    /// Initializes the state of a new session from the agreed keys: the X3DH style key agreement derives the
+    /// first root key and chain key, which start the Double Ratchet.
+    /// </summary>
     public class RatchetingSession
     {
 
+        /// <summary>
+        /// Initializes a session from symmetric parameters, where both parties contributed a base key and a
+        /// ratchet key. The side whose base key sorts lower takes the role of Alice, the other side the role of
+        /// Bob, and the initialization continues with the matching parameters, without one-time pre keys.
+        /// </summary>
+        /// <param name="sessionState">The session state to initialize.</param>
+        /// <param name="parameters">The keys of both parties.</param>
         public static void initializeSession(SessionState sessionState,
                                              SymmetricSignalProtocolParameters parameters)
         {
@@ -61,6 +72,17 @@ namespace libsignal.ratchet
             }
         }
 
+        /// <summary>
+        /// Initializes a session as Alice, the party that starts the session from Bob's pre key bundle. The
+        /// master secret is calculated from the agreements DH(our identity key, their signed pre key),
+        /// DH(our base key, their identity key), DH(our base key, their signed pre key) and, if present,
+        /// DH(our base key, their one-time pre key). A new sending ratchet key is generated, Bob's ratchet key
+        /// becomes the first receiving chain and a first ratchet step creates the sending chain. The session
+        /// version is set to <see cref="CiphertextMessage.CURRENT_VERSION"/>.
+        /// </summary>
+        /// <param name="sessionState">The session state to initialize.</param>
+        /// <param name="parameters">Our identity and base keys and Bob's identity, signed pre key, optional
+        /// one-time pre key and ratchet key.</param>
         public static void initializeSession(SessionState sessionState, AliceSignalProtocolParameters parameters)
 
         {
@@ -108,6 +130,16 @@ namespace libsignal.ratchet
             }
         }
 
+        /// <summary>
+        /// Initializes a session as Bob, the party whose pre key bundle Alice used. The master secret is
+        /// calculated from the same agreements as on Alice's side, from Bob's perspective: DH(our signed pre key,
+        /// their identity key), DH(our identity key, their base key), DH(our signed pre key, their base key) and,
+        /// if used, DH(our one-time pre key, their base key). Our ratchet key starts the sending chain. The
+        /// session version is set to <see cref="CiphertextMessage.CURRENT_VERSION"/>.
+        /// </summary>
+        /// <param name="sessionState">The session state to initialize.</param>
+        /// <param name="parameters">Our identity, signed pre key, optional one-time pre key and ratchet key and
+        /// Alice's identity and base keys.</param>
         public static void initializeSession(SessionState sessionState,
                                              BobSignalProtocolParameters parameters)
         {
@@ -177,6 +209,10 @@ namespace libsignal.ratchet
             return ourKey.CompareTo(theirKey) < 0;
         }
 
+        /// <summary>
+        /// The first root key and chain key of a session, derived from the master secret with HKDF and the info
+        /// string "WhisperText".
+        /// </summary>
         public class DerivedKeys
         {
             private readonly RootKey rootKey;
@@ -188,11 +224,19 @@ namespace libsignal.ratchet
                 this.chainKey = chainKey;
             }
 
+            /// <summary>
+            /// Gets the first root key of the session.
+            /// </summary>
+            /// <returns>The root key.</returns>
             public RootKey getRootKey()
             {
                 return rootKey;
             }
 
+            /// <summary>
+            /// Gets the first chain key of the session.
+            /// </summary>
+            /// <returns>The chain key, which starts at index 0.</returns>
             public ChainKey getChainKey()
             {
                 return chainKey;

@@ -25,6 +25,10 @@ using libsignal.util;
 
 namespace org.whispersystems.libsignal.fingerprint
 {
+    /// <summary>
+    /// Generates 60 digit numeric safety numbers. Each party's fingerprint is an iterated SHA-512 hash over the
+    /// fingerprint format version, its sorted identity public keys and its stable identifier.
+    /// </summary>
     public class NumericFingerprintGenerator : FingerprintGenerator
     {
         private static readonly int FINGERPRINT_VERSION = 0;
@@ -46,6 +50,10 @@ namespace org.whispersystems.libsignal.fingerprint
             this.iterations = iterations;
         }
 
+        /// <summary>
+        /// Gets a leftover of the Java port. The property is never assigned and always <c>null</c>, the hashing
+        /// uses its own SHA-512 instance.
+        /// </summary>
         public object MessageDigest { get; private set; }
 
         /// <summary>

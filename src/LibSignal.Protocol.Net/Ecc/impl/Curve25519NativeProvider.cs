@@ -19,6 +19,10 @@ using System;
 
 namespace libsignal.ecc.impl
 {
+	/// <summary>
+	/// Placeholder for a native Curve25519 provider. No native implementation is bundled, every member throws
+	/// <see cref="NotImplementedException"/>.
+	/// </summary>
 	class Curve25519NativeProvider : ICurve25519Provider
 	{
 		//private curve25519.Curve25519Native native = new curve25519.Curve25519Native();

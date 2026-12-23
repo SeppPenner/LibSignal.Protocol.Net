@@ -17,15 +17,30 @@
 
 namespace libsignal.ecc
 {
+    /// <summary>
+    /// Entry point for the elliptic curve operations of the Signal protocol: Curve25519 key generation, key
+    /// decoding, X25519 key agreement, XEdDSA signatures and VRF signatures.
+    /// </summary>
     public class Curve
     {
+        /// <summary>
+        /// The key type byte of a Curve25519 (DJB) key. It prefixes every serialized public key.
+        /// </summary>
         public const int DJB_TYPE = 0x05;
 
+        /// <summary>
+        /// Gets a value indicating whether the Curve25519 implementation in use is a native one.
+        /// </summary>
+        /// <returns><c>true</c> if the underlying Curve25519 provider is native, otherwise <c>false</c>.</returns>
         public static bool isNative()
         {
             return Curve25519.getInstance(Curve25519ProviderType.BEST).isNative();
         }
 
+        /// <summary>
+        /// Generates a new random Curve25519 key pair.
+        /// </summary>
+        /// <returns>The new key pair.</returns>
         public static ECKeyPair generateKeyPair()
         {
             Curve25519KeyPair keyPair = Curve25519.getInstance(Curve25519ProviderType.BEST).generateKeyPair();
@@ -34,6 +49,15 @@ namespace libsignal.ecc
                                  new DjbECPrivateKey(keyPair.getPrivateKey()));
         }
 
+        /// <summary>
+        /// Decodes a serialized public key: a key type byte followed by the key. Only the
+        /// <see cref="DJB_TYPE"/> type with a 32 byte Curve25519 key is supported.
+        /// </summary>
+        /// <param name="bytes">The buffer that contains the serialized public key.</param>
+        /// <param name="offset">The offset of the key type byte in <paramref name="bytes"/>.</param>
+        /// <returns>The decoded public key.</returns>
+        /// <exception cref="InvalidKeyException">Thrown when the buffer is <c>null</c> or too short, or the key type
+        /// is unknown.</exception>
         public static ECPublicKey decodePoint(byte[] bytes, int offset)
         {
             if (bytes == null || bytes.Length - offset < 1)
@@ -58,11 +82,24 @@ namespace libsignal.ecc
             }
         }
 
+        /// <summary>
+        /// Wraps a serialized 32 byte Curve25519 private key. The bytes are not validated.
+        /// </summary>
+        /// <param name="bytes">The serialized private key, without a key type byte.</param>
+        /// <returns>The private key.</returns>
         public static ECPrivateKey decodePrivatePoint(byte[] bytes)
         {
             return new DjbECPrivateKey(bytes);
         }
 
+        /// <summary>
+        /// Calculates the X25519 (ECDH) shared secret between a public key and a private key.
+        /// </summary>
+        /// <param name="publicKey">The public key, usually the one of the remote party.</param>
+        /// <param name="privateKey">The private key, usually our own.</param>
+        /// <returns>The 32 byte shared secret.</returns>
+        /// <exception cref="InvalidKeyException">Thrown when a key is <c>null</c>, the key types differ or the key
+        /// type is unknown.</exception>
         public static byte[] calculateAgreement(ECPublicKey publicKey, ECPrivateKey privateKey)
         {
             if (publicKey == null)
@@ -92,6 +129,15 @@ namespace libsignal.ecc
             }
         }
 
+        /// <summary>
+        /// Verifies an XEdDSA signature that was calculated with <see cref="calculateSignature"/>.
+        /// </summary>
+        /// <param name="signingKey">The public key of the signer.</param>
+        /// <param name="message">The signed message.</param>
+        /// <param name="signature">The 64 byte signature to verify.</param>
+        /// <returns><c>true</c> if the signature is valid for the message and key, otherwise <c>false</c>.</returns>
+        /// <exception cref="InvalidKeyException">Thrown when an argument is <c>null</c> or the key type is
+        /// unknown.</exception>
         public static bool verifySignature(ECPublicKey signingKey, byte[] message, byte[] signature)
         {
             if (signingKey == null || message == null || signature == null)
@@ -110,6 +156,15 @@ namespace libsignal.ecc
             }
         }
 
+        /// <summary>
+        /// Calculates an XEdDSA signature over a message with a Curve25519 private key, for example the signature
+        /// of a signed pre key.
+        /// </summary>
+        /// <param name="signingKey">The private key to sign with.</param>
+        /// <param name="message">The message to sign.</param>
+        /// <returns>The 64 byte signature.</returns>
+        /// <exception cref="InvalidKeyException">Thrown when an argument is <c>null</c> or the key type is
+        /// unknown.</exception>
         public static byte[] calculateSignature(ECPrivateKey signingKey, byte[] message)
         {
             if (signingKey == null || message == null)
@@ -128,6 +183,15 @@ namespace libsignal.ecc
             }
         }
 
+        /// <summary>
+        /// Calculates a VRF (verifiable random function) signature over a message, as used for the device
+        /// consistency messages.
+        /// </summary>
+        /// <param name="signingKey">The private key to sign with.</param>
+        /// <param name="message">The message to sign.</param>
+        /// <returns>The VRF signature.</returns>
+        /// <exception cref="InvalidKeyException">Thrown when an argument is <c>null</c> or the key type is
+        /// unknown.</exception>
         public static byte[] calculateVrfSignature(ECPrivateKey signingKey, byte[] message)
         {
             if (signingKey == null || message == null)
@@ -146,6 +210,18 @@ namespace libsignal.ecc
             }
         }
 
+        /// <summary>
+        /// Verifies a VRF signature that was calculated with <see cref="calculateVrfSignature"/> and returns the
+        /// VRF output.
+        /// </summary>
+        /// <param name="signingKey">The public key of the signer.</param>
+        /// <param name="message">The signed message.</param>
+        /// <param name="signature">The VRF signature to verify.</param>
+        /// <returns>The VRF output of the valid signature.</returns>
+        /// <exception cref="InvalidKeyException">Thrown when an argument is <c>null</c> or the key type is
+        /// unknown.</exception>
+        /// <exception cref="org.whispersystems.curve25519.VrfSignatureVerificationFailedException">Thrown when the
+        /// signature is not valid for the message and key.</exception>
         public static byte[] verifyVrfSignature(ECPublicKey signingKey, byte[] message, byte[] signature)
         {
             if (signingKey == null || message == null || signature == null)

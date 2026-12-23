@@ -20,12 +20,24 @@ using System.Collections.Generic;
 
 namespace libsignal.state.impl
 {
+    /// <summary>
+    /// In-memory implementation of <see cref="SignedPreKeyStore"/> that keeps the serialized signed pre key records in
+    /// a dictionary. Nothing is persisted, it is meant for tests and examples.
+    /// </summary>
     public class InMemorySignedPreKeyStore : SignedPreKeyStore
 	{
 
 		private readonly IDictionary<uint, byte[]> store = new Dictionary<uint, byte[]>();
 
 
+		/// <summary>
+		/// Loads a local <see cref="SignedPreKeyRecord"/>.
+		/// </summary>
+		/// <param name="signedPreKeyId">The ID of the local signed pre key record.</param>
+		/// <returns>The corresponding signed pre key record.</returns>
+		/// <exception cref="Exception">when there is no corresponding signed pre key record or it cannot be read.
+		/// Unlike <see cref="SignedPreKeyStore.LoadSignedPreKey(uint)"/> documents, this implementation wraps the
+		/// <see cref="InvalidKeyIdException"/> into a plain <see cref="Exception"/> with the same message.</exception>
 		public SignedPreKeyRecord LoadSignedPreKey(uint signedPreKeyId)
 		{
 			try
@@ -47,6 +59,7 @@ namespace libsignal.state.impl
 		}
 
 
+		/// <inheritdoc/>
 		public List<SignedPreKeyRecord> LoadSignedPreKeys()
 		{
 			try
@@ -67,18 +80,21 @@ namespace libsignal.state.impl
 		}
 
 
+		/// <inheritdoc/>
 		public void StoreSignedPreKey(uint signedPreKeyId, SignedPreKeyRecord record)
 		{
 			store[signedPreKeyId] = record.serialize();
 		}
 
 
+		/// <inheritdoc/>
 		public bool ContainsSignedPreKey(uint signedPreKeyId)
 		{
 			return store.ContainsKey(signedPreKeyId);
 		}
 
 
+		/// <inheritdoc/>
 		public void RemoveSignedPreKey(uint signedPreKeyId)
 		{
 			store.Remove(signedPreKeyId);

@@ -24,6 +24,10 @@ using System.Security.Cryptography;
 
 namespace libsignal.devices
 {
+    /// <summary>
+    /// A commitment to the identity keys of all devices of an account for one generation of the device list. It
+    /// is the value the devices sign in a <see cref="libsignal.protocol.DeviceConsistencyMessage"/>.
+    /// </summary>
     public class DeviceConsistencyCommitment
     {
         private static readonly string VERSION = "DeviceConsistencyCommitment_V0"; 
@@ -31,6 +35,13 @@ namespace libsignal.devices
         private readonly int generation;
         private readonly byte[] serialized;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DeviceConsistencyCommitment"/> class. The commitment is a
+        /// SHA-512 hash chain over a version string, the generation and the identity keys, sorted by their
+        /// serialized form, so the order of <paramref name="identityKeys"/> does not matter.
+        /// </summary>
+        /// <param name="generation">The generation of the device list.</param>
+        /// <param name="identityKeys">The identity keys of all devices of the account.</param>
         public DeviceConsistencyCommitment(int generation, List<IdentityKey> identityKeys)
         {
             try
@@ -63,11 +74,19 @@ namespace libsignal.devices
             }
         }
 
+        /// <summary>
+        /// Gets the commitment bytes, the SHA-512 hash computed in the constructor.
+        /// </summary>
+        /// <returns>The serialized commitment.</returns>
         public byte[] toByteArray()
         {
             return serialized;
         }
 
+        /// <summary>
+        /// Gets the generation of the device list this commitment belongs to.
+        /// </summary>
+        /// <returns>The generation.</returns>
         public int getGeneration()
         {
             return generation;

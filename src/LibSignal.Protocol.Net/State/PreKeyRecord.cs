@@ -21,10 +21,18 @@ using libsignal.ecc;
 
 namespace libsignal.state
 {
+    /// <summary>
+    /// A locally stored one-time pre key: its ID and its key pair, as kept in a <see cref="PreKeyStore"/>.
+    /// </summary>
     public class PreKeyRecord
     {
         private PreKeyRecordStructure structure;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="PreKeyRecord"/> class for a newly generated one-time pre key.
+        /// </summary>
+        /// <param name="id">The ID of the pre key.</param>
+        /// <param name="keyPair">The key pair of the pre key.</param>
         public PreKeyRecord(uint id, ECKeyPair keyPair)
         {
             this.structure = new PreKeyRecordStructure
@@ -35,16 +43,30 @@ namespace libsignal.state
             };
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="PreKeyRecord"/> class from its serialized form.
+        /// </summary>
+        /// <param name="serialized">A record serialized with <see cref="serialize"/>.</param>
+        /// <exception cref="Google.Protobuf.InvalidProtocolBufferException">when the data is not a valid serialized
+        /// record.</exception>
         public PreKeyRecord(byte[] serialized)
         {
             this.structure = PreKeyRecordStructure.Parser.ParseFrom(serialized);
         }
 
+        /// <summary>
+        /// Gets the ID of the pre key.
+        /// </summary>
+        /// <returns>The pre key ID.</returns>
         public uint getId()
         {
             return this.structure.Id;
         }
 
+        /// <summary>
+        /// Gets the key pair of the pre key, decoded from the stored public and private key bytes.
+        /// </summary>
+        /// <returns>The pre key pair.</returns>
         public ECKeyPair getKeyPair()
         {
             try
@@ -60,6 +82,10 @@ namespace libsignal.state
             }
         }
 
+        /// <summary>
+        /// Serializes the record into its protobuf representation for durable storage.
+        /// </summary>
+        /// <returns>The serialized record.</returns>
         public byte[] serialize()
         {
             return this.structure.ToByteArray();

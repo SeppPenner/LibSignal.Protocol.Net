@@ -19,9 +19,14 @@ using System;
 
 namespace libsignal.kdf
 {
+    /// <summary>
+    /// The legacy HKDF of message version 2, whose expand counter starts at 0 instead of 1. Only needed to
+    /// derive the keys of version 2 sessions.
+    /// </summary>
     [Obsolete("Use HKDFv3 over v2 for new work.")]
     public class HKDFv2 : HKDF
     {
+        /// <inheritdoc/>
         protected override int getIterationStartOffset()
         {
             return 0;

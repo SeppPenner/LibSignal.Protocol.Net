@@ -134,11 +134,24 @@ namespace libsignal.ecc
 			return provider.verifySignature(publicKey, message, signature);
 		}
 
+        /// <summary>
+        /// Calculates a VRF (verifiable random function) signature.
+        /// </summary>
+        /// <param name="privateKey">The private Curve25519 key to create the signature with.</param>
+        /// <param name="message">The message to sign.</param>
+        /// <returns>The VRF signature.</returns>
         public byte[] calculateVrfSignature(byte[] privateKey, byte[] message)
         {
             return provider.calculateVrfSignature(privateKey, message);
         }
 
+        /// <summary>
+        /// Verifies a VRF signature and returns the VRF output.
+        /// </summary>
+        /// <param name="publicKey">The Curve25519 public key the signature belongs to.</param>
+        /// <param name="message">The message that was signed.</param>
+        /// <param name="signature">The VRF signature to verify.</param>
+        /// <returns>The VRF output of the valid signature.</returns>
         public byte[] verifyVrfSignature(byte[] publicKey, byte[] message, byte[] signature)
         {
             return provider.verifyVrfSignature(publicKey, message, signature);
@@ -168,7 +181,7 @@ namespace libsignal.ecc
 		/// <summary>
 		/// Curve25519 public key
 		/// </summary>
-		/// <returns></returns>
+		/// <returns>The public key bytes.</returns>
 		public byte[] getPublicKey()
 		{
 			return publicKey;
@@ -177,7 +190,7 @@ namespace libsignal.ecc
 		/// <summary>
 		/// Curve25519 private key
 		/// </summary>
-		/// <returns></returns>
+		/// <returns>The private key bytes.</returns>
 		public byte[] getPrivateKey()
 		{
 			return privateKey;

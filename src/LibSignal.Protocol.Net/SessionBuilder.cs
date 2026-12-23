@@ -53,7 +53,8 @@ namespace libsignal
         /// <param name="sessionStore">The <see cref="SessionStore"/> to store the constructed session in.</param>
         /// <param name="preKeyStore">The <see cref="PreKeyStore"/> where the client's local <see cref="PreKeyRecord"/>s
         /// are stored.</param>
-        /// <param name="signedPreKeyStore"></param>
+        /// <param name="signedPreKeyStore">The <see cref="SignedPreKeyStore"/> where the client's local
+        /// <see cref="SignedPreKeyRecord"/>s are stored.</param>
         /// <param name="identityKeyStore">The <see cref="IdentityKeyStore"/> containing the client's identity key
         /// information.</param>
         /// <param name="remoteAddress">The address of the remote user to build a session with.</param>
@@ -85,9 +86,12 @@ namespace libsignal
         /// 
         /// After a session is constructed in this way, the embedded <see cref="SignalMessage"/> can be decrypted.
         /// </summary>
-        /// <param name="sessionRecord"></param>
+        /// <param name="sessionRecord">The session record of the remote address. The new session state is
+        /// added to it, a previous state is archived.</param>
         /// <param name="message">The received <see cref="PreKeySignalMessage"/>.</param>
-        /// <returns></returns>
+        /// <returns>The ID of the one-time pre key the message used, which the caller removes from the
+        /// <see cref="PreKeyStore"/> after the message has been decrypted, or no value if the message used none or
+        /// the session for its base key already exists.</returns>
         /// <exception cref="InvalidKeyIdException">when there is no local <see cref="PreKeyRecord"/> that corresponds
         /// to the PreKey ID in the message.</exception>
         /// <exception cref="InvalidKeyException">when the message is formatted incorrectly.</exception>

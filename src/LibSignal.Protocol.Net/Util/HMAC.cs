@@ -20,8 +20,17 @@ using System.Collections.Generic;
 using System.Security.Cryptography;
 namespace libsignal.util
 {
+    /// <summary>
+    /// Message authentication helpers.
+    /// </summary>
     public class Sign
     {
+        /// <summary>
+        /// Computes the HMAC-SHA256 of the message, the MAC and key derivation primitive of the Signal protocol.
+        /// </summary>
+        /// <param name="key">The HMAC key.</param>
+        /// <param name="message">The data to authenticate.</param>
+        /// <returns>The 32 byte HMAC-SHA256 value.</returns>
         public static byte[] sha256sum(byte[] key, byte[] message)
         {
             using (var mac = new HMACSHA256(key))
@@ -37,10 +46,14 @@ namespace libsignal.util
     public class Encrypt
     {
         /// <summary>
-        /// Computes PKCS5 for the message
+        /// Encrypts the message with AES in CBC mode and PKCS#7 padding (PKCS5Padding in Java terms). The AES key
+        /// size follows the length of the key, the Signal protocol passes 32 byte keys, so this is AES-256.
         /// </summary>
-        /// <param name="message">plaintext</param>
-        /// <returns>PKCS5 of the message</returns>
+        /// <param name="message">The plaintext.</param>
+        /// <param name="key">The AES key, 16, 24 or 32 bytes.</param>
+        /// <param name="iv">The 16 byte initialization vector.</param>
+        /// <returns>The ciphertext.</returns>
+        /// <exception cref="CryptographicException">if the key or the IV has an invalid size.</exception>
         public static byte[] aesCbcPkcs5(byte[] message, byte[] key, byte[] iv)
         {
             using (var aes = Aes.Create())
@@ -62,6 +75,18 @@ namespace libsignal.util
     /// </summary>
     public class Decrypt
     {
+        /// <summary>
+        /// Decrypts a message that was encrypted with AES in CBC mode and PKCS#7 padding (PKCS5Padding in Java
+        /// terms). The AES key size follows the length of the key, the Signal protocol passes 32 byte keys, so this
+        /// is AES-256.
+        /// </summary>
+        /// <param name="message">The ciphertext.</param>
+        /// <param name="key">The AES key, 16, 24 or 32 bytes.</param>
+        /// <param name="iv">The 16 byte initialization vector.</param>
+        /// <returns>The plaintext with the padding removed.</returns>
+        /// <exception cref="Exception">if the ciphertext length is not a multiple of the 16 byte block size.</exception>
+        /// <exception cref="CryptographicException">if the key or the IV has an invalid size or the padding is
+        /// invalid.</exception>
         public static byte[] aesCbcPkcs5(byte[] message, byte[] key, byte[] iv)
         {
             using (var aes = Aes.Create())
@@ -79,11 +104,17 @@ namespace libsignal.util
         }
     }
 
+    /// <summary>
+    /// Miscellaneous helpers carried over from the upstream port.
+    /// </summary>
     public static class CryptoHelper
     {
         /// <summary>
-        /// TODO: dead code?
+        /// Shuffles the list in place with the Fisher-Yates algorithm. The randomness comes from
+        /// <see cref="Random"/>, which is not cryptographically secure. The library itself does not use this method.
         /// </summary>
+        /// <typeparam name="T">The type of the list elements.</typeparam>
+        /// <param name="list">The list to shuffle.</param>
         public static void Shuffle<T>(this IList<T> list)
         {
             Random rng = new Random();

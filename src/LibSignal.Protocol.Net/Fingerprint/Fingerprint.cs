@@ -17,11 +17,20 @@
  
 namespace org.whispersystems.libsignal.fingerprint
 {
+    /// <summary>
+    /// The safety number of a conversation between two parties, available both as a displayable numeric form and
+    /// as a scannable form for QR codes.
+    /// </summary>
     public class Fingerprint
     {
         private readonly DisplayableFingerprint displayableFingerprint;
         private readonly ScannableFingerprint scannableFingerprint;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="Fingerprint"/> class.
+        /// </summary>
+        /// <param name="displayableFingerprint">The numeric form of the safety number.</param>
+        /// <param name="scannableFingerprint">The scannable (QR code) form of the safety number.</param>
         public Fingerprint(DisplayableFingerprint displayableFingerprint,
             ScannableFingerprint scannableFingerprint)
         {
@@ -30,7 +39,7 @@ namespace org.whispersystems.libsignal.fingerprint
         }
 
         /// <summary>
-        /// 
+        /// Gets the numeric form of the safety number.
         /// </summary>
         /// <returns>A text fingerprint that can be displayed and compared remotely.</returns>
         public DisplayableFingerprint getDisplayableFingerprint()
@@ -39,7 +48,7 @@ namespace org.whispersystems.libsignal.fingerprint
         }
 
         /// <summary>
-        /// 
+        /// Gets the scannable (QR code) form of the safety number.
         /// </summary>
         /// <returns>A scannable fingerprint that can be scanned and compared locally.</returns>
         public ScannableFingerprint getScannableFingerprint()

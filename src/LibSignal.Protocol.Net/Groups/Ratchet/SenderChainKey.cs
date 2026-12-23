@@ -34,27 +34,49 @@ namespace libsignal.groups.ratchet
         private readonly uint iteration;
         private readonly byte[] chainKey;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SenderChainKey"/> class.
+        /// </summary>
+        /// <param name="iteration">The iteration (position in the chain) of this chain key.</param>
+        /// <param name="chainKey">The 32 byte chain key value.</param>
         public SenderChainKey(uint iteration, byte[] chainKey)
         {
             this.iteration = iteration;
             this.chainKey = chainKey;
         }
 
+        /// <summary>
+        /// Gets the iteration (position in the chain) of this chain key.
+        /// </summary>
+        /// <returns>The iteration count.</returns>
         public uint getIteration()
         {
             return iteration;
         }
 
+        /// <summary>
+        /// Derives the message key for this iteration, HMAC-SHA256 over the constant 0x01 keyed with the chain key.
+        /// </summary>
+        /// <returns>The sender message key for this iteration.</returns>
         public SenderMessageKey getSenderMessageKey()
         {
             return new SenderMessageKey(iteration, getDerivative(MESSAGE_KEY_SEED, chainKey));
         }
 
+        /// <summary>
+        /// Derives the next chain key, HMAC-SHA256 over the constant 0x02 keyed with the chain key, with the
+        /// iteration increased by one.
+        /// </summary>
+        /// <returns>The chain key of the next iteration.</returns>
         public SenderChainKey getNext()
         {
             return new SenderChainKey(iteration + 1, getDerivative(CHAIN_KEY_SEED, chainKey));
         }
 
+        /// <summary>
+        /// Gets the raw chain key value.
+        /// </summary>
+        /// <returns>The chain key bytes.</returns>
         public byte[] getSeed()
         {
             return chainKey;

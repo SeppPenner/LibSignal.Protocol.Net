@@ -19,22 +19,39 @@ using System;
 
 namespace org.whispersystems.libsignal.fingerprint
 {
+    /// <summary>
+    /// The exception that is thrown when a scanned fingerprint has a different version than the local one, or
+    /// lacks the version or one of the fingerprints.
+    /// </summary>
     public class FingerprintVersionMismatchException : Exception
     {
         private readonly int theirVersion;
         private readonly int ourVersion;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="FingerprintVersionMismatchException"/> class.
+        /// </summary>
+        /// <param name="theirVersion">The version of the scanned fingerprint.</param>
+        /// <param name="ourVersion">The version of the local fingerprint.</param>
         public FingerprintVersionMismatchException(int theirVersion, int ourVersion) : base()
         {
             this.theirVersion = theirVersion;
             this.ourVersion = ourVersion;
         }
 
+        /// <summary>
+        /// Gets the version of the scanned fingerprint.
+        /// </summary>
+        /// <returns>The scanned fingerprint version.</returns>
         public int getTheirVersion()
         {
             return theirVersion;
         }
 
+        /// <summary>
+        /// Gets the version of the local fingerprint.
+        /// </summary>
+        /// <returns>The local fingerprint version.</returns>
         public int getOurVersion()
         {
             return ourVersion;

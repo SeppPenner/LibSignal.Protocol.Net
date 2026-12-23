@@ -17,8 +17,12 @@
 
 namespace libsignal.kdf
 {
+    /// <summary>
+    /// The HKDF of message version 3, which follows RFC 5869 with an expand counter that starts at 1.
+    /// </summary>
     public class HKDFv3 : HKDF
     {
+        /// <inheritdoc/>
         protected override int getIterationStartOffset()
         {
             return 1;

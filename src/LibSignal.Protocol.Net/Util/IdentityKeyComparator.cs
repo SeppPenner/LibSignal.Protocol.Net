@@ -19,8 +19,13 @@ using System.Collections.Generic;
 
 namespace libsignal.util
 {
+    /// <summary>
+    /// Orders identity keys by their serialized public key bytes, used to sort the identity keys of a logical
+    /// identity before computing its fingerprint.
+    /// </summary>
     public class IdentityKeyComparator : ByteArrayComparator, IComparer<IdentityKey>
     {
+        /// <inheritdoc/>
         public int Compare(IdentityKey first, IdentityKey second)
         {
             return compare(first.getPublicKey().serialize(), second.getPublicKey().serialize());

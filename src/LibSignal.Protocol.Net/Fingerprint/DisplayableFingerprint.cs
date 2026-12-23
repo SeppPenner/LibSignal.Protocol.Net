@@ -24,6 +24,10 @@ using libsignal.util;
 
 namespace org.whispersystems.libsignal.fingerprint
 {
+    /// <summary>
+    /// The numeric form of a safety number, which two users read out and compare to verify each other's
+    /// identity keys. Each party contributes 30 digits derived from its fingerprint hash.
+    /// </summary>
     public class DisplayableFingerprint
     {
         private readonly string localFingerprintNumbers;
@@ -35,6 +39,11 @@ namespace org.whispersystems.libsignal.fingerprint
             this.remoteFingerprintNumbers = getDisplayStringFor(remoteFingerprint);
         }
 
+        /// <summary>
+        /// Gets the 60 digit safety number. The 30 digits of the local and of the remote party are concatenated with
+        /// the lexically smaller block first, so both parties display the same number.
+        /// </summary>
+        /// <returns>The 60 digit safety number as a string of decimal digits.</returns>
         public string getDisplayText()
         {
             if (localFingerprintNumbers.CompareTo(remoteFingerprintNumbers) <= 0)

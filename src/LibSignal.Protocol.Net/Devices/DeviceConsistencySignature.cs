@@ -17,22 +17,39 @@
 
 namespace libsignal.devices
 {
+    /// <summary>
+    /// The VRF signature of one device over a <see cref="DeviceConsistencyCommitment"/>, together with the VRF
+    /// output that verifying the signature yields.
+    /// </summary>
     public class DeviceConsistencySignature
     {
         private readonly byte[] signature;
         private readonly byte[] vrfOutput;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DeviceConsistencySignature"/> class.
+        /// </summary>
+        /// <param name="signature">The VRF signature over the commitment.</param>
+        /// <param name="vrfOutput">The VRF output of the verified signature.</param>
         public DeviceConsistencySignature(byte[] signature, byte[] vrfOutput)
         {
             this.signature = signature;
             this.vrfOutput = vrfOutput;
         }
 
+        /// <summary>
+        /// Gets the VRF output of the signature, the value that goes into the device consistency code.
+        /// </summary>
+        /// <returns>The VRF output.</returns>
         public byte[] getVrfOutput()
         {
             return vrfOutput;
         }
 
+        /// <summary>
+        /// Gets the VRF signature over the commitment.
+        /// </summary>
+        /// <returns>The signature.</returns>
         public byte[] getSignature()
         {
             return signature;

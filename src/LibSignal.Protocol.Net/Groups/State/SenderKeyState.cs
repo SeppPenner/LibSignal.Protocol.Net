@@ -33,11 +33,27 @@ namespace libsignal.groups.state
 
 		private SenderKeyStateStructure senderKeyStateStructure;
 
+		/// <summary>
+		/// Initializes a new instance of the <see cref="SenderKeyState"/> class for receiving, with only the
+		/// sender's public signing key.
+		/// </summary>
+		/// <param name="id">The sender key id.</param>
+		/// <param name="iteration">The chain iteration the chain key belongs to.</param>
+		/// <param name="chainKey">The sender chain key.</param>
+		/// <param name="signatureKey">The sender's public signing key.</param>
 		public SenderKeyState(uint id, uint iteration, byte[] chainKey, ECPublicKey signatureKey)
 			: this(id, iteration, chainKey, signatureKey, May<ECPrivateKey>.NoValue)
 		{
 		}
 
+		/// <summary>
+		/// Initializes a new instance of the <see cref="SenderKeyState"/> class for sending, with the full
+		/// signing key pair of the local client.
+		/// </summary>
+		/// <param name="id">The sender key id.</param>
+		/// <param name="iteration">The chain iteration the chain key belongs to.</param>
+		/// <param name="chainKey">The sender chain key.</param>
+		/// <param name="signatureKey">The local signing key pair.</param>
 		public SenderKeyState(uint id, uint iteration, byte[] chainKey, ECKeyPair signatureKey)
 		: this(id, iteration, chainKey, signatureKey.getPublicKey(), new May<ECPrivateKey>(signatureKey.getPrivateKey()))
 		{
@@ -71,22 +87,38 @@ namespace libsignal.groups.state
             };
 		}
 
+		/// <summary>
+		/// Initializes a new instance of the <see cref="SenderKeyState"/> class from its stored protobuf structure.
+		/// </summary>
+		/// <param name="senderKeyStateStructure">The stored state structure, used directly, not copied.</param>
 		public SenderKeyState(SenderKeyStateStructure senderKeyStateStructure)
 		{
 			this.senderKeyStateStructure = senderKeyStateStructure;
 		}
 
+		/// <summary>
+		/// Gets the sender key id that identifies this state in group messages.
+		/// </summary>
+		/// <returns>The sender key id.</returns>
 		public uint getKeyId()
 		{
 			return senderKeyStateStructure.SenderKeyId;
 		}
 
+		/// <summary>
+		/// Gets the current sender chain key with its iteration.
+		/// </summary>
+		/// <returns>The current sender chain key.</returns>
 		public SenderChainKey getSenderChainKey()
 		{
 			return new SenderChainKey(senderKeyStateStructure.SenderChainKey.Iteration,
 									  senderKeyStateStructure.SenderChainKey.Seed.ToByteArray());
 		}
 
+		/// <summary>
+		/// Replaces the current sender chain key, as done after a message key has been taken from the chain.
+		/// </summary>
+		/// <param name="chainKey">The new sender chain key.</param>
 		public void setSenderChainKey(SenderChainKey chainKey)
 		{
             SenderKeyStateStructure.Types.SenderChainKey senderChainKeyStructure = new SenderKeyStateStructure.Types.SenderChainKey
@@ -98,16 +130,32 @@ namespace libsignal.groups.state
             this.senderKeyStateStructure.SenderChainKey = senderChainKeyStructure;
 		}
 
+		/// <summary>
+		/// Gets the sender's public signing key, used to verify the signature of received group messages.
+		/// </summary>
+		/// <returns>The public signing key.</returns>
+		/// <exception cref="InvalidKeyException">if the stored public key cannot be decoded.</exception>
 		public ECPublicKey getSigningKeyPublic()
 		{
 			return Curve.decodePoint(senderKeyStateStructure.SenderSigningKey.Public.ToByteArray(), 0);
 		}
 
+		/// <summary>
+		/// Gets the private signing key, used to sign outgoing group messages. Only a sending state created by the
+		/// local client holds one.
+		/// </summary>
+		/// <returns>The private signing key.</returns>
 		public ECPrivateKey getSigningKeyPrivate()
 		{
 			return Curve.decodePrivatePoint(senderKeyStateStructure.SenderSigningKey.Private.ToByteArray());
 		}
 
+		/// <summary>
+		/// Checks whether a stored message key exists for the given iteration, that is whether a message of that
+		/// iteration was skipped and can still be decrypted.
+		/// </summary>
+		/// <param name="iteration">The chain iteration to look for.</param>
+		/// <returns><c>true</c> if a message key for the iteration is stored, otherwise <c>false</c>.</returns>
 		public bool hasSenderMessageKey(uint iteration)
 		{
 			foreach (SenderKeyStateStructure.Types.SenderMessageKey senderMessageKey in senderKeyStateStructure.SenderMessageKeys)
@@ -118,6 +166,11 @@ namespace libsignal.groups.state
 			return false;
 		}
 
+		/// <summary>
+		/// Stores the message key of a skipped iteration, so an out of order message can be decrypted later. At most
+		/// 2000 message keys are kept, the oldest one is dropped when the limit is exceeded.
+		/// </summary>
+		/// <param name="senderMessageKey">The message key to store.</param>
 		public void addSenderMessageKey(SenderMessageKey senderMessageKey)
 		{
             SenderKeyStateStructure.Types.SenderMessageKey senderMessageKeyStructure = new SenderKeyStateStructure.Types.SenderMessageKey
@@ -133,6 +186,12 @@ namespace libsignal.groups.state
 			}
 		}
 
+		/// <summary>
+		/// Removes the stored message key for the given iteration and returns it, so each skipped message key can be
+		/// used only once.
+		/// </summary>
+		/// <param name="iteration">The chain iteration of the message key.</param>
+		/// <returns>The removed message key, or <c>null</c> if no key for the iteration is stored.</returns>
 		public SenderMessageKey removeSenderMessageKey(uint iteration)
 		{
 			LinkedList<SenderKeyStateStructure.Types.SenderMessageKey> keys = new LinkedList<SenderKeyStateStructure.Types.SenderMessageKey>(senderKeyStateStructure.SenderMessageKeys);
@@ -165,6 +224,10 @@ namespace libsignal.groups.state
 			}
 		}
 
+		/// <summary>
+		/// Gets the protobuf structure that backs this state, used for serialization.
+		/// </summary>
+		/// <returns>The underlying state structure, not a copy.</returns>
 		public SenderKeyStateStructure getStructure()
 		{
 			return senderKeyStateStructure;

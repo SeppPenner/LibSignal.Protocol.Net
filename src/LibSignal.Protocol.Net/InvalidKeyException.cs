@@ -19,23 +19,45 @@ using System;
 
 namespace libsignal
 {
+    /// <summary>
+    /// The exception that is thrown when a key cannot be decoded or used, for example because it has an unknown
+    /// key type, a wrong length or a signature on it does not verify.
+    /// </summary>
     public class InvalidKeyException : Exception
     {
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidKeyException"/> class.
+        /// </summary>
         public InvalidKeyException() { }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidKeyException"/> class with a specified error message.
+        /// </summary>
+        /// <param name="detailMessage">The message that describes the error.</param>
         public InvalidKeyException(String detailMessage)
             : base(detailMessage)
         {
 
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidKeyException"/> class with the message of the
+        /// exception that caused it. The causing exception itself is not kept as inner exception.
+        /// </summary>
+        /// <param name="exception">The exception whose message is used.</param>
         public InvalidKeyException(Exception exception)
             : base(exception.Message)
         {
 
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InvalidKeyException"/> class with a specified error message
+        /// and a reference to the inner exception that is the cause of this exception.
+        /// </summary>
+        /// <param name="detailMessage">The message that describes the error.</param>
+        /// <param name="exception">The exception that is the cause of the current exception.</param>
         public InvalidKeyException(String detailMessage, Exception exception)
             : base(detailMessage, exception)
         {
