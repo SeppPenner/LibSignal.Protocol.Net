@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Google.Protobuf;
@@ -210,6 +211,59 @@ public sealed class SessionTests
         Assert.AreEqual("initial", await bob.ReceiveAsync(alice, valid));
     }
 
+    /// <summary>Checks that a stored prekey session rejects a different inner version before advancing either ratchet.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ExistingPreKeySessionVersionMismatch(bool archive)
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        var initial = (PreKeySignalMessage)await alice.SendAsync(bob, "initial");
+        await bob.ReceiveAsync(alice, initial);
+        if (archive)
+            await bob.ArchiveAsync(alice);
+        byte[] serialized = initial.Message.Serialize();
+        serialized[0] = (byte)((serialized[0] & 0x0F) | 0x30);
+        var invalid = ProtocolTestPeer.Rewrap(initial, inner: SignalMessage.Deserialize(serialized));
+        byte[] before = (await bob.RecordAsync(alice)).Serialize();
+        await AssertErrorAsync(SignalProtocolError.UnrecognizedMessageVersion, () => bob.ReceiveAsync(alice, invalid));
+        CollectionAssert.AreEqual(before, (await bob.RecordAsync(alice)).Serialize());
+    }
+
+    /// <summary>Checks that an unauthenticated new base key cannot replace an established session.</summary>
+    [TestMethod]
+    public async Task PreKeyAuthenticationFailureDoesNotReplaceSession()
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        Assert.AreEqual("initial", await bob.ReceiveAsync(alice, await alice.SendAsync(bob, "initial")));
+        var next = (PreKeySignalMessage)await alice.SendAsync(bob, "next");
+        var malformed = PreKeySignalMessage.Create(next.MessageVersion, next.RegistrationId, null, next.SignedPreKeyId,
+            new KyberPayload(next.KyberPreKeyId!.Value, next.KyberCiphertext!.Value.Span),
+            KeyPair.Generate().PublicKey, next.IdentityKey, next.Message);
+        byte[] before = (await bob.RecordAsync(alice)).Serialize();
+        await AssertErrorAsync(SignalProtocolError.InvalidMessage, () => bob.ReceiveAsync(alice, malformed));
+        CollectionAssert.AreEqual(before, (await bob.RecordAsync(alice)).Serialize());
+        Assert.AreEqual("next", await bob.ReceiveAsync(alice, next));
+    }
+
+    /// <summary>Exercises the upstream long-session schedules with dropped and delayed deliveries.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
+    public async Task LongerSessions(int seed)
+    {
+        await RunLongSessionAsync(new Random(seed), [0, 1, 2, 3]);
+        await RunLongSessionAsync(new Random(seed), [0, 0, 1, 2, 2, 3]);
+        await RunLongSessionAsync(new Random(seed), [0, 0, 1, 2, 3, 3]);
+    }
+
     /// <summary>Checks the PQXDH and SPQR session usability flags independently.</summary>
     [TestMethod]
     public void LegacySessionUsability()
@@ -222,6 +276,50 @@ public sealed class SessionTests
         record.Active.SessionVersion = 4;
         Assert.IsTrue(record.HasUsableSenderChain(now, SessionUsabilityRequirements.EstablishedWithPqxdh));
         Assert.IsFalse(record.HasUsableSenderChain(now, SessionUsabilityRequirements.Spqr));
+    }
+
+    private static async Task RunLongSessionAsync(Random random, int[] actions)
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        Assert.AreEqual("establish1", await bob.ReceiveAsync(alice, await alice.SendAsync(bob, "establish1")));
+        Assert.AreEqual("establish2", await alice.ReceiveAsync(bob, await bob.SendAsync(alice, "establish2")));
+        List<(CiphertextMessage Message, bool Reordered, string Text)> toAlice = [];
+        List<(CiphertextMessage Message, bool Reordered, string Text)> toBob = [];
+
+        for (int step = 0; step < 1000; step++)
+        {
+            bool toFirst = random.Next(2) == 0;
+            var queue = toFirst ? toAlice : toBob;
+            var sender = toFirst ? bob : alice;
+            var recipient = toFirst ? alice : bob;
+            switch (actions[random.Next(actions.Length)])
+            {
+                case 0:
+                    string message = $"message {step}";
+                    queue.Add((await sender.SendAsync(recipient, message), false, message));
+                    break;
+                case 1 when queue.Count > 0:
+                    var item = queue[0];
+                    queue.RemoveAt(0);
+                    Assert.AreEqual(item.Text, await recipient.ReceiveAsync(sender, item.Message));
+                    break;
+                case 2 when queue.Count > 0:
+                    queue.RemoveAt(0);
+                    break;
+                case 3 when queue.Count > 1:
+                    int other = 1 + random.Next(30) % (queue.Count - 1);
+                    if (!queue[0].Reordered && !queue[other].Reordered)
+                    {
+                        var first = queue[0];
+                        var delayed = queue[other];
+                        queue[0] = (delayed.Message, true, delayed.Text);
+                        queue[other] = (first.Message, true, first.Text);
+                    }
+                    break;
+            }
+        }
     }
 
     internal static async Task AssertErrorAsync(SignalProtocolError error, Func<Task> operation) =>

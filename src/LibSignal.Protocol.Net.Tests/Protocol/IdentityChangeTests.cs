@@ -94,6 +94,100 @@ public sealed class IdentityChangeTests
         Assert.AreEqual(replacement.Identity.IdentityKey, await bob.Identities.GetIdentityAsync(siblingAddress));
     }
 
+    /// <summary>Checks that accepting a fetched bundle and exchanging messages reports an identity change once.</summary>
+    [TestMethod]
+    [DataRow("Android")]
+    [DataRow("iOS")]
+    [DataRow("Desktop")]
+    public async Task IdentityLearnedFromBundleReportedOnce(string behavior)
+    {
+        var oldAlice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer(behavior: behavior);
+        await oldAlice.InitiateAsync(bob);
+        await ExchangeAsync(oldAlice, bob);
+        var alice = new ProtocolTestPeer(oldAlice.Address);
+        var bundle = await alice.BundleAsync();
+        var identities = (ClientIdentityStore)bob.Identities;
+        int changes = identities.SafetyNumberChanges;
+        await identities.SaveIdentityAsync(alice.Address, bundle.IdentityKey);
+        Assert.AreEqual(changes + 1, identities.SafetyNumberChanges);
+        identities.Approve(alice.Address);
+        await Session.ProcessPreKeyBundleAsync(alice.Address, bob.Address, bob.Sessions, identities, bundle, ProtocolTestPeer.Now);
+        await ExchangeAsync(bob, alice);
+        Assert.AreEqual(changes + 1, identities.SafetyNumberChanges);
+    }
+
+    /// <summary>Checks that delayed initiation from a retired identity recovers via Tahini deadlock detection.</summary>
+    [TestMethod]
+    [DataRow("Android")]
+    [DataRow("iOS")]
+    [DataRow("Desktop")]
+    public async Task DelayedUnseenInitiationRecoversWithoutPromotion(string behavior)
+    {
+        var oldAlice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer(behavior: behavior);
+        await oldAlice.InitiateAsync(bob);
+        var delayed = await oldAlice.SendAsync(bob, "delayed");
+        var alice = new ProtocolTestPeer(oldAlice.Address);
+        await alice.InitiateAsync(bob);
+        Assert.AreEqual("current", await bob.ReceiveAsync(alice, await alice.SendAsync(bob, "current")));
+        var identities = (ClientIdentityStore)bob.Identities;
+        identities.Approve(alice.Address);
+        await ExchangeAsync(alice, bob);
+        byte[] currentSid = (await alice.RecordAsync(bob)).AliceBaseKey.ToArray();
+
+        Assert.AreEqual("delayed", await bob.ReceiveAsync(oldAlice, delayed));
+        Assert.AreEqual(oldAlice.Identity.IdentityKey, await identities.GetIdentityAsync(alice.Address));
+        identities.Approve(oldAlice.Address);
+        var orphaned = await bob.SendAsync(alice, "retry me");
+        await SessionTests.AssertErrorAsync(SignalProtocolError.InvalidMessage, () => alice.ReceiveAsync(bob, orphaned));
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.AreEqual("current identity", await bob.ReceiveAsync(alice, await alice.SendAsync(bob, "current identity")));
+            var record = await bob.RecordAsync(alice);
+            Assert.AreEqual(oldAlice.Identity.IdentityKey, await identities.GetIdentityAsync(alice.Address));
+            if (record.Active is null)
+                break;
+            CollectionAssert.AreNotEqual(currentSid, record.AliceBaseKey.ToArray());
+            await bob.SendAsync(alice, "orphaned");
+        }
+        Assert.IsNull((await bob.RecordAsync(alice)).Active);
+        await identities.SaveIdentityAsync(alice.Address, alice.Identity.IdentityKey);
+        identities.Approve(alice.Address);
+        await bob.InitiateAsync(alice);
+        CollectionAssert.AreNotEqual(currentSid, (await bob.RecordAsync(alice)).AliceBaseKey.ToArray());
+        await ExchangeAsync(bob, alice);
+    }
+
+    /// <summary>Checks that replaying an evicted initiation cannot restore an older identity.</summary>
+    [TestMethod]
+    [DataRow("Android")]
+    [DataRow("iOS")]
+    [DataRow("Desktop")]
+    public async Task ReplayCannotRestoreEvictedIdentity(string behavior)
+    {
+        var oldAlice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer(behavior: behavior);
+        await oldAlice.InitiateAsync(bob, oneTime: false);
+        var replay = await oldAlice.SendAsync(bob, "old identity");
+        await bob.ReceiveAsync(oldAlice, replay);
+        var alice = new ProtocolTestPeer(oldAlice.Address);
+        for (int i = 0; i < 5; i++)
+        {
+            await alice.InitiateAsync(bob);
+            await bob.ReceiveAsync(alice, await alice.SendAsync(bob, "current identity"));
+        }
+        var identities = (ClientIdentityStore)bob.Identities;
+        int saves = identities.SaveCalls;
+        byte[] state = (await bob.RecordAsync(alice)).Serialize();
+        await SessionTests.AssertErrorAsync(SignalProtocolError.InvalidMessage, () => bob.ReceiveAsync(oldAlice, replay));
+        Assert.AreEqual(saves, identities.SaveCalls);
+        Assert.AreEqual(alice.Identity.IdentityKey, await identities.GetIdentityAsync(alice.Address));
+        CollectionAssert.AreEqual(state, (await bob.RecordAsync(alice)).Serialize());
+        identities.Approve(alice.Address);
+        await ExchangeAsync(bob, alice);
+    }
+
     /// <summary>Checks that delayed traffic from an archived identity still runs the receiving trust policy.</summary>
     [TestMethod]
     [DataRow(true)]
@@ -146,5 +240,11 @@ public sealed class IdentityChangeTests
         Assert.IsFalse(alice.Identity.IdentityKey.IsSameAccount(alice.Address, differentKey, otherDevice));
         var malformed = new ProtocolAddress("+12025551234", new DeviceId(1));
         Assert.IsFalse(alice.Identity.IdentityKey.IsSameAccount(malformed, alice.Identity.IdentityKey, malformed));
+    }
+
+    private static async Task ExchangeAsync(ProtocolTestPeer sender, ProtocolTestPeer recipient)
+    {
+        Assert.AreEqual("hello", await recipient.ReceiveAsync(sender, await sender.SendAsync(recipient, "hello")));
+        Assert.AreEqual("reply", await sender.ReceiveAsync(recipient, await recipient.SendAsync(sender, "reply")));
     }
 }
