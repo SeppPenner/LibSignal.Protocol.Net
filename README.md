@@ -8,7 +8,7 @@ The library includes v1 and post-quantum v2 device provisioning, device transfer
 
 The same package includes the Signal-Android v8.40.2 service schemas under `LibSignal.Service.Proto`. This namespace keeps the Android service types separate from the Rust libsignal types in the assembly.
 
-`LibSignal.Service.Crypto` encrypts legacy profile fields and avatars and provides Signal message and attachment padding.
+`LibSignal.Service.Crypto` encrypts legacy profile fields and avatars, provides Signal message and attachment padding, and opens standard attachments, stickers, and archived media.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)

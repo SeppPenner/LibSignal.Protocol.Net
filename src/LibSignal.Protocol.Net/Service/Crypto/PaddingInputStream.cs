@@ -35,15 +35,11 @@ public sealed class PaddingInputStream : Stream
         return Math.Max(MinimumPaddedSize, Bucket(Math.Ceiling(Math.Log(size) / Math.Log(PaddingFactor))));
     }
 
-    /// <summary>Returns the largest plaintext length that fits the given padding budget, or zero when no bucket fits.</summary>
+    /// <summary>Returns the upstream inverse padding bucket for the given byte limit.</summary>
     public static long GetMaxUnpaddedSize(long maxPaddedSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxPaddedSize);
-        if (maxPaddedSize < MinimumPaddedSize)
-            return 0;
-        double exponent = Math.Floor(Math.Log(maxPaddedSize) / Math.Log(PaddingFactor));
-        long next = Bucket(exponent + 1);
-        return next <= maxPaddedSize ? next : Math.Max(MinimumPaddedSize, Bucket(exponent));
+        return Bucket(Math.Floor(Math.Log(maxPaddedSize) / Math.Log(PaddingFactor)));
     }
 
     private static long Bucket(double exponent)

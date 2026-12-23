@@ -30,6 +30,28 @@ byte[] encryptedAbout = cipher.EncryptAbout(about);
 
 Use `ProfileCipherOutputStream` to encrypt an avatar and finalize its authentication tag on disposal. `ProfileCipherInputStream` authenticates and buffers the complete avatar before exposing its plaintext.
 
+## Encrypt and open an attachment
+
+```csharp
+using System.Security.Cryptography;
+using LibSignal.Service.Crypto;
+
+byte[] key = RandomNumberGenerator.GetBytes(64);
+long length = plaintext.Length;
+using var padded = new PaddingInputStream(plaintext, length, leaveOpen: true);
+using var encrypted = new MemoryStream();
+var output = new AttachmentCipherOutputStream(encrypted, key, leaveOpen: true);
+using (output)
+    padded.CopyTo(output);
+
+var integrity = new AttachmentCipherInputStream.IntegrityCheck(output.TransmittedDigest!.Value.Span);
+encrypted.Position = 0;
+using var decoded = AttachmentCipherInputStream.CreateForAttachment(encrypted, encrypted.Length, length, key, integrity);
+decoded.CopyTo(destination);
+```
+
+Supply a separate digest stream and a chunk size on encryption to generate incremental MACs. On decryption, pass the concatenated incremental MACs and the same chunk size. Read to the end to validate the final authentication data and any supplied plaintext hash. Use the archive and sticker entry points for their respective ciphertext formats.
+
 ## Validate and inspect a message backup
 
 ```csharp
