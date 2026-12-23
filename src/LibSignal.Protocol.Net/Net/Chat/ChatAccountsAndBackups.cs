@@ -174,7 +174,7 @@ public sealed partial class ChatConnection
             ParseUploadUri(form.GetProperty("signedUploadLocation").GetString()));
     }
 
-    private static ChatUploadForm ParseUploadForm(Common.UploadForm? response)
+    internal static ChatUploadForm ParseUploadForm(Common.UploadForm? response)
     {
         if (response is null)
             throw new InvalidDataException("Missing upload form in the gRPC response.");

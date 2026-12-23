@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/chat/src/grpc/{profiles,backups,keys,stickers}.rs and
+// Port of rust/net/chat/src/grpc/{profiles,backups,keys,messages,stickers}.rs and
 // rust/net/grpc/proto/org/signal/chat/{calling,messages}.proto (libsignal v0.110.0).
 
 #nullable enable
@@ -11,6 +11,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
+using LibSignal.Core;
 using LibSignal.ZkGroup;
 using Backup = LibSignal.Net.Grpc.Backups;
 using Keys = LibSignal.Net.Grpc.Keys;
@@ -63,6 +64,16 @@ public sealed partial class SignalGrpcClient
         CallBidirectionalStreamingAsync(Messages.MessagesReflection.Descriptor.Services[0].FindMethodByName("GetMessages"),
             requests, Messages.GetMessagesRequest.Parser, Messages.GetMessagesResponse.Parser,
             cancellationToken: cancellationToken);
+
+    /// <summary>Reports a delivered message as spam using its server GUID and optional spam token.</summary>
+    public Task ReportMessageAsync(Aci source, Guid messageGuid, ReadOnlyMemory<byte> spamToken = default,
+        CancellationToken cancellationToken = default) =>
+        ReportMessageAsync(new Messages.ReportMessageRequest
+        {
+            SourceServiceIdentifier = ChatConnection.ToGrpcServiceId(source.ToServiceId()),
+            MessageGuid = ByteString.CopyFrom(messageGuid.ToByteArray(bigEndian: true)),
+            ReportSpamToken = ByteString.CopyFrom(spamToken.Span),
+        }, cancellationToken);
 
     /// <summary>Fetches a profile key credential and validates it using the server parameters and request context.</summary>
     public async Task<ExpiringProfileKeyCredential> GetProfileKeyCredentialAsync(ProfileKeyCredentialRequestContext context,

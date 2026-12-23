@@ -185,7 +185,7 @@ public sealed partial class SignalGrpcClient
 
     private static uint ParseKeyId(int id) => id >= 0 ? (uint)id : throw new InvalidDataException("Invalid prekey ID.");
 
-    private static T ParsePreKey<T>(string field, Func<T> parse)
+    internal static T ParsePreKey<T>(string field, Func<T> parse)
     {
         try
         {

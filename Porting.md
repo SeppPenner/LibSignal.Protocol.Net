@@ -272,8 +272,8 @@ application results, as do the device, username mutation and prekey APIs. The pr
 wrapper verifies the secondary public key against the QR-code hash, maps peer expiration and
 envelope failures, and decrypts one envelope in its single-use receive session. Local fakes
 exercise both provisioning modes and the stream's event ordering and closure details. The
-application-level accounts and MFA, backup media, and profiles and avatars wrappers still need
-remaining Rust response conversions and service-specific fake coverage.
+application-level accounts and MFA, backup media, and profiles and avatars conversions and
+service fake coverage are described in Stage 7d.
 
 SGX tests check the separate report, signature and report-data rejection paths using recorded
 quotes. Nitro tests assert document, COSE, certificate and signature failures at their respective
@@ -312,6 +312,20 @@ coverage.
 | `connect_h2_successful` | `SignalGrpcTests.BidirectionalStreaming` (HTTP/2 fronting case with failed ALPN on the first route) |
 | `outcome_processing::outcome_processing_long_term_vs_short_term` | `SignalRouteTests.ClassifiesDirectAndProxiedOutcomes` (six permutations) |
 | `preconnect_records_outcomes` | `SignalRouteTests.PreconnectionRecordsOutcomes` and `TlsPreconnectTests.AuthenticatedChatConsumesSavedTlsSocket` |
+
+- Account wrappers decode identity, report, entitlement and capability responses. MFA wrappers
+  validate TOTP and WebAuthn parameters, classify service rejections, encrypt metadata for
+  updates and keep per-key metadata errors when listing keys. Local fakes check account and
+  MFA response variants with and without optional fields.
+- Backup wrappers sign anonymous credential presentations, convert upload forms, CDN and
+  SVRB credentials, metadata and media pages, and stream copy and delete operations in batches
+  of up to 1,000. Local fakes check presentation validation, cursor presence, key order,
+  per-object results and stream-abort behavior.
+- Profile wrappers read both encrypted profile formats, verify v2 entity tags, and write
+  both formats in one request. They expose profile write conflicts and anonymous avatar
+  credential, upload, lifetime extension and deletion operations. Local fakes check profile
+  and avatar requests and responses. The upstream v2 ciphertext and entity-tag vectors
+  provide independent wire checks.
 
 ## Stage 8 verification
 

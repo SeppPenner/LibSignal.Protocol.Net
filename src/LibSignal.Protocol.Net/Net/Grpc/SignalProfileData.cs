@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/net/chat/src/grpc/profiles/profile_utils.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Buffers.Binary;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Google.Protobuf;
+using LibSignal.Core;
+using LibSignal.Crypto;
+using LibSignal.Protocol;
+using LibSignal.ZkGroup;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Crypto.Digests;
+using Org.BouncyCastle.Crypto.Engines;
+using Org.BouncyCastle.Crypto.Modes;
+using Org.BouncyCastle.Crypto.Parameters;
+using Profile = LibSignal.Net.Grpc.Profile;
+
+namespace LibSignal.Net;
+
+internal static class SignalProfileData
+{
+    private const int PaddingBlockSize = 255;
+    private const int NonceSize = 16;
+    private const int MacSize = 32;
+    private const int LegacyOverhead = Aes256Gcm.NonceSize + Aes256Gcm.TagSize;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    internal static (Profile.SetProfileRequest Request, ByteString Hash) Encode(Aci aci, ProfileKey key, SignalProfile profile,
+        ByteString? expectedHash, ProfileKeyVersion? expectedVersion)
+    {
+        byte[] rawKey = key.Serialize();
+        try
+        {
+            var data = new Profile.PlaintextProfileData
+            {
+                GivenName = profile.GivenName, FamilyName = profile.FamilyName, About = profile.About,
+                AboutEmoji = profile.AboutEmoji, AvatarUrl = profile.AvatarUrl ?? "",
+                PhoneNumberSharing = profile.PhoneNumberSharing!.Value,
+            };
+            byte[] plaintext = data.ToByteArray();
+            byte padding = (byte)(PaddingBlockSize - plaintext.Length % PaddingBlockSize);
+            Array.Resize(ref plaintext, plaintext.Length + padding);
+            plaintext.AsSpan(^padding).Fill(padding);
+            var encrypted = EncodeV2(aci, rawKey, plaintext, RandomNumberGenerator.GetBytes(NonceSize));
+            var request = new Profile.SetProfileRequest
+            {
+                Version = ByteString.CopyFrom(key.GetVersion(aci).Bytes),
+                Data = ByteString.CopyFrom(encrypted),
+                ExpectedCurrentDataHash = expectedHash ?? ByteString.Empty,
+                ExpectedCurrentVersion = expectedVersion is null ? ByteString.Empty : ByteString.CopyFrom(expectedVersion.Bytes),
+                Commitment = ByteString.CopyFrom(key.GetCommitment(aci).Serialize()),
+                PaymentAddress = profile.PaymentAddress is null ? ByteString.Empty : EncodePayment(rawKey, profile.PaymentAddress),
+                V1Request = new Profile.SetProfileV1Request
+                {
+                    Name = EncodeLegacyString(rawKey, data.FamilyName.Length == 0 ? data.GivenName : data.GivenName + '\0' + data.FamilyName,
+                        [81, 285]),
+                    AvatarChange = data.AvatarUrl.Length == 0 ? Profile.SetProfileV1Request.Types.AvatarChange.Clear :
+                        Profile.SetProfileV1Request.Types.AvatarChange.Unchanged,
+                    AboutEmoji = EncodeLegacyString(rawKey, data.AboutEmoji, [60]),
+                    About = EncodeLegacyString(rawKey, data.About, [156, 282, 540]),
+                    PhoneNumberSharing = EncodeLegacy(rawKey, [data.PhoneNumberSharing ? (byte)1 : (byte)0], 29),
+                },
+            };
+            request.BadgeIds.AddRange(profile.BadgeIds ?? []);
+            return (request, ByteString.CopyFrom(SHA256.HashData(encrypted)));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawKey);
+        }
+    }
+
+    internal static FetchedSignalProfile Decode(Aci aci, ProfileKey key, Profile.ProfileResult response, AvatarCdnUrlValidation avatarUrls)
+    {
+        var account = response.AccountInfo ?? throw new InvalidDataException("Missing profile account information.");
+        byte[] rawKey = key.Serialize();
+        try
+        {
+            var hash = ByteString.CopyFrom(SHA256.HashData(response.Data.Span));
+            var etag = response.Etag.Length == 10 && response.Etag.Span.SequenceEqual(ComputeEtag(response)) ? response.Etag : null;
+            Profile.PlaintextProfileData data;
+            try
+            {
+                data = Profile.PlaintextProfileData.Parser.ParseFrom(DecodeV2(aci, rawKey, response.Data.Span));
+            }
+            catch (InvalidProtocolBufferException error)
+            {
+                throw new SignalProfileDecodeException("Invalid profile protobuf.", error);
+            }
+            var profile = new SignalProfile(data.GivenName, data.FamilyName, data.About, data.AboutEmoji,
+                data.AvatarUrl.Length == 0 ? null : data.AvatarUrl, data.PhoneNumberSharing,
+                DecodePayment(rawKey, response.PaymentAddress), Array.AsReadOnly(account.BadgeIds.ToArray()));
+            return BuildFetched(profile, account, etag, hash, avatarUrls);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawKey);
+        }
+    }
+
+    internal static FetchedSignalProfile Decode(ProfileKey key, Profile.LegacyProfileResult response, AvatarCdnUrlValidation avatarUrls)
+    {
+        var account = response.AccountInfo ?? throw new InvalidDataException("Missing profile account information.");
+        byte[] rawKey = key.Serialize();
+        try
+        {
+            string[] name = DecodeLegacyString(rawKey, response.Name).Split('\0', 2);
+            byte[] sharing = DecodeLegacy(rawKey, response.PhoneNumberSharing);
+            var profile = new SignalProfile(name[0], name.Length == 2 ? name[1] : "",
+                DecodeLegacyString(rawKey, response.About), DecodeLegacyString(rawKey, response.AboutEmoji),
+                response.AvatarUrl.Length == 0 ? null : response.AvatarUrl,
+                sharing switch { [] => null, [0] => false, [1] => true, _ => throw new SignalProfileDecodeException("Invalid phone number sharing flag.") },
+                DecodePayment(rawKey, response.PaymentAddress), Array.AsReadOnly(account.BadgeIds.ToArray()));
+            return BuildFetched(profile, account, null, null, avatarUrls);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawKey);
+        }
+    }
+
+    private static FetchedSignalProfile BuildFetched(SignalProfile profile, Profile.AccountInfo account, ByteString? etag,
+        ByteString? hash, AvatarCdnUrlValidation avatarUrls)
+    {
+        if (account.UnidentifiedAccessKeyFingerprint.Length is not (0 or 32))
+            throw new InvalidDataException("Invalid unidentified access key fingerprint.");
+        IdentityKey identity = SignalGrpcClient.ParsePreKey("identityKey", () => IdentityKey.Deserialize(account.IdentityKey.Span));
+        return new FetchedSignalProfile(Validate(profile, avatarUrls, sanitize: true), etag, hash, identity,
+            account.UnidentifiedAccessKeyFingerprint.IsEmpty ? null : account.UnidentifiedAccessKeyFingerprint,
+            account.UnrestrictedUnidentifiedAccess);
+    }
+
+    internal static SignalProfile Validate(SignalProfile profile, AvatarCdnUrlValidation avatarUrls, bool sanitize)
+    {
+        string CheckField(string value, int limit, string field)
+        {
+            if (Utf8.GetByteCount(value) <= limit)
+                return value;
+            return sanitize ? "" : throw new ArgumentException($"Profile field {field} exceeds {limit} UTF-8 bytes.", nameof(profile));
+        }
+
+        string givenName = CheckField(profile.GivenName, 128, nameof(profile.GivenName));
+        string familyName = CheckField(profile.FamilyName, 128, nameof(profile.FamilyName));
+        string about = CheckField(profile.About, 512, nameof(profile.About));
+        string aboutEmoji = CheckField(profile.AboutEmoji, 32, nameof(profile.AboutEmoji));
+        var payment = profile.PaymentAddress;
+        if (payment?.Length > 550)
+            payment = sanitize ? null : throw new ArgumentException("Profile payment address exceeds 550 bytes.", nameof(profile));
+        string? avatar = profile.AvatarUrl;
+        if (avatar is not null && (!avatarUrls.IsValid(avatar) || CheckField(avatar, 128, nameof(profile.AvatarUrl)).Length == 0))
+            avatar = sanitize ? null : throw new ArgumentException("Invalid profile avatar URL.", nameof(profile));
+        return profile with { GivenName = givenName, FamilyName = familyName, About = about, AboutEmoji = aboutEmoji,
+            AvatarUrl = avatar, PaymentAddress = payment };
+    }
+
+    internal static byte[] EncodeV2(Aci aci, ReadOnlySpan<byte> key, byte[] plaintext, byte[] nonce)
+    {
+        Span<byte> keys = stackalloc byte[64];
+        HKDF.Expand(HashAlgorithmName.SHA256, key, keys, "20261123 Profilesv2 data"u8);
+        try
+        {
+            byte[] ciphertext = TransformCtr(keys[..32], nonce, plaintext);
+            byte[] result = new byte[ciphertext.Length + NonceSize + MacSize];
+            ciphertext.CopyTo(result, 0);
+            nonce.CopyTo(result, ciphertext.Length);
+            ComputeMac(aci, keys[32..], result.AsSpan(0, result.Length - MacSize), result.AsSpan(^MacSize));
+            return result;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keys);
+        }
+    }
+
+    private static byte[] DecodeV2(Aci aci, ReadOnlySpan<byte> key, ReadOnlySpan<byte> encrypted)
+    {
+        if (encrypted.Length < MacSize)
+            throw new SignalProfileDecodeException("Profile ciphertext is too short for its authentication tag.");
+        Span<byte> keys = stackalloc byte[64];
+        HKDF.Expand(HashAlgorithmName.SHA256, key, keys, "20261123 Profilesv2 data"u8);
+        try
+        {
+            Span<byte> tag = stackalloc byte[MacSize];
+            ReadOnlySpan<byte> ciphertextAndNonce = encrypted[..^MacSize];
+            ComputeMac(aci, keys[32..], ciphertextAndNonce, tag);
+            if (!CryptographicOperations.FixedTimeEquals(tag, encrypted[^MacSize..]))
+                throw new SignalProfileDecodeException("Profile ciphertext authentication failed.");
+            if (ciphertextAndNonce.Length < NonceSize)
+                throw new SignalProfileDecodeException("Profile ciphertext is too short for its nonce.");
+            byte[] padded = TransformCtr(keys[..32], ciphertextAndNonce[^NonceSize..], ciphertextAndNonce[..^NonceSize].ToArray());
+            int padding = padded.Length == 0 ? 0 : padded[^1];
+            if (padding == 0 || padding > padded.Length || padded.AsSpan(padded.Length - padding).ContainsAnyExcept((byte)padding))
+                throw new SignalProfileDecodeException("Invalid profile padding.");
+            return padded[..^padding];
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keys);
+        }
+    }
+
+    private static byte[] TransformCtr(ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, byte[] data)
+    {
+        var cipher = new BufferedBlockCipher(new SicBlockCipher(new AesEngine()));
+        cipher.Init(true, new ParametersWithIV(new KeyParameter(key), nonce));
+        return cipher.DoFinal(data);
+    }
+
+    private static void ComputeMac(Aci aci, ReadOnlySpan<byte> key, ReadOnlySpan<byte> input, Span<byte> output)
+    {
+        using var mac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key);
+        mac.AppendData(aci.ToFixedWidthBinary());
+        mac.AppendData(input);
+        mac.GetHashAndReset(output);
+    }
+
+    internal static byte[] ComputeEtag(Profile.ProfileResult result)
+    {
+        var account = result.AccountInfo ?? new Profile.AccountInfo();
+        var hash = new CShakeDigest(256, "TupleHash"u8.ToArray(), "ProfileETag/v1"u8.ToArray());
+        Add(result.Data.Span);
+        Add(result.PaymentAddress.Span);
+        Add(account.IdentityKey.Span);
+        Add(account.UnidentifiedAccessKeyFingerprint.Span);
+        Add([account.UnrestrictedUnidentifiedAccess ? (byte)1 : (byte)0]);
+        Span<byte> count = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(count, account.BadgeIds.Count);
+        Add(count);
+        var badges = account.BadgeIds.Select(Utf8.GetBytes).ToArray();
+        Array.Sort(badges, (first, second) => first.AsSpan().SequenceCompareTo(second));
+        foreach (byte[] badge in badges)
+            Add(badge);
+        hash.BlockUpdate([80, 1]);
+        var etag = new byte[10];
+        hash.OutputFinal(etag);
+        return etag;
+
+        void Add(ReadOnlySpan<byte> element)
+        {
+            Span<byte> length = stackalloc byte[9];
+            BinaryPrimitives.WriteUInt64BigEndian(length[1..], (ulong)element.Length * 8);
+            int start = 1;
+            while (start < 8 && length[start] == 0)
+                start++;
+            length[start - 1] = (byte)(9 - start);
+            hash.BlockUpdate(length[(start - 1)..]);
+            hash.BlockUpdate(element);
+        }
+    }
+
+    private static ByteString EncodeLegacyString(ReadOnlySpan<byte> key, string value, ReadOnlySpan<int> sizes)
+    {
+        byte[] encoded = Utf8.GetBytes(value);
+        int size = encoded.Length + LegacyOverhead;
+        foreach (int candidate in sizes)
+            if (candidate >= size)
+                return EncodeLegacy(key, encoded, candidate);
+        return EncodeLegacy(key, encoded, size);
+    }
+
+    private static ByteString EncodeLegacy(ReadOnlySpan<byte> key, ReadOnlySpan<byte> input, int length)
+    {
+        var padded = new byte[length - LegacyOverhead];
+        input.CopyTo(padded);
+        byte[] nonce = RandomNumberGenerator.GetBytes(Aes256Gcm.NonceSize);
+        var (ciphertext, tag) = Aes256Gcm.Encrypt(padded, key, nonce);
+        return ByteString.CopyFrom([.. nonce, .. ciphertext, .. tag]);
+    }
+
+    private static ByteString EncodePayment(ReadOnlySpan<byte> key, ByteString payment)
+    {
+        var input = new byte[4 + payment.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(input, payment.Length);
+        payment.Span.CopyTo(input.AsSpan(4));
+        return EncodeLegacy(key, input, 582);
+    }
+
+    private static byte[] DecodeLegacy(ReadOnlySpan<byte> key, ByteString ciphertext)
+    {
+        if (ciphertext.IsEmpty)
+            return [];
+        if (ciphertext.Length < LegacyOverhead)
+            throw new SignalProfileDecodeException("Truncated legacy profile field.");
+        try
+        {
+            return Aes256Gcm.Decrypt(ciphertext.Span[Aes256Gcm.NonceSize..^Aes256Gcm.TagSize], key,
+                ciphertext.Span[..Aes256Gcm.NonceSize], ciphertext.Span[^Aes256Gcm.TagSize..]);
+        }
+        catch (CryptographicException error)
+        {
+            throw new SignalProfileDecodeException("Legacy profile field authentication failed.", error);
+        }
+    }
+
+    private static string DecodeLegacyString(ReadOnlySpan<byte> key, ByteString ciphertext)
+    {
+        byte[] plaintext = DecodeLegacy(key, ciphertext);
+        try
+        {
+            return Utf8.GetString(plaintext.AsSpan().TrimEnd((byte)0));
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw new SignalProfileDecodeException("Invalid UTF-8 in a legacy profile field.", error);
+        }
+    }
+
+    private static ByteString? DecodePayment(ReadOnlySpan<byte> key, ByteString ciphertext)
+    {
+        if (ciphertext.IsEmpty)
+            return null;
+        ReadOnlySpan<byte> plaintext = DecodeLegacy(key, ciphertext);
+        if (plaintext.Length < 4)
+            throw new SignalProfileDecodeException("Missing profile payment address length.");
+        uint length = BinaryPrimitives.ReadUInt32LittleEndian(plaintext);
+        if (length > plaintext.Length - 4)
+            throw new SignalProfileDecodeException("Truncated profile payment address.");
+        return length == 0 ? null : ByteString.CopyFrom(plaintext.Slice(4, (int)length));
+    }
+}

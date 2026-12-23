@@ -55,6 +55,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Match preconnected TLS sockets by resolved route and ALPN. Consume them only for authenticated chat, and retain service cooldowns across local network changes.
 - Schedule address spacing after applying the greater of the service cooldown and the route cooldown. Test timing and interface changes with a virtual clock.
 - Keep the bundled gRPC method paths and protobuf types aligned with the service descriptors. Apply the descriptor's authentication requirement when constructing requests and verify service-specific conversions with local fakes.
+- Preserve optional field presence and oneof outcomes in account, backup and profile conversions. Keep MFA metadata errors local to the affected key, reuse the signed presentation across a backup media batch sequence, and verify profile authentication before decoding fields.
 - Authenticate the message backup container before opening its compressed payload. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
 
 ## Generated protobuf code

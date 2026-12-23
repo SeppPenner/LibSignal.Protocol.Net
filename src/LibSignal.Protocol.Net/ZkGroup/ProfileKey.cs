@@ -80,6 +80,8 @@ public sealed class ProfileKeyVersion
 
     internal ProfileKeyVersion(byte[] bytes) => this.bytes = bytes;
 
+    internal ReadOnlySpan<byte> Bytes => bytes;
+
     /// <summary>Returns the lowercase hexadecimal version identifier.</summary>
     public override string ToString() => Convert.ToHexStringLower(bytes);
 

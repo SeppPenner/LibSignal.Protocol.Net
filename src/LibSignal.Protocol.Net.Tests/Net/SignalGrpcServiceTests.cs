@@ -33,6 +33,7 @@ using Device = LibSignal.Net.Grpc.Device;
 using Donations = LibSignal.Net.Grpc.Donations;
 using Errors = LibSignal.Net.Grpc.Errors;
 using Keys = LibSignal.Net.Grpc.Keys;
+using Messages = LibSignal.Net.Grpc.Messages;
 using ProvisioningRpc = LibSignal.Net.Grpc.Provisioning;
 using Purchase = LibSignal.Net.Grpc.Purchase;
 using Remote = LibSignal.Net.Grpc.RemoteConfiguration;
@@ -41,7 +42,7 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 
 /// <summary>Checks the typed Signal gRPC entry points against local service replies.</summary>
 [TestClass]
-public sealed class SignalGrpcServiceTests
+public sealed partial class SignalGrpcServiceTests
 {
     private static readonly Lazy<ByteString> EncodedKemKey = new(
         () => ByteString.CopyFrom(KemKeyPair.Generate(KemKeyType.MlKem1024).PublicKey.Serialize()));
@@ -107,6 +108,26 @@ public sealed class SignalGrpcServiceTests
         var task = (Task)method.Invoke(client, [request, CancellationToken.None])!;
         await task;
         Assert.AreEqual(response, method.ReturnType.GetProperty("Result")!.GetValue(task));
+        Assert.AreEqual(1, fake.Calls);
+    }
+
+    /// <summary>Encodes the reported account, network-order message GUID and optional spam token.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ReportsMessage(bool hasToken)
+    {
+        var source = new Aci(new Guid("00000000-0000-0000-0000-000000000001"));
+        var guid = new Guid("01234567-89ab-cdef-0123-456789abcdef");
+        byte[] token = hasToken ? [1, 2, 3] : [];
+        using var fake = new Reply("/org.signal.chat.messages.Messages/ReportMessage", new Messages.ReportMessageRequest
+        {
+            SourceServiceIdentifier = ChatConnection.ToGrpcServiceId(source.ToServiceId()),
+            MessageGuid = ByteString.CopyFrom(Convert.FromHexString("0123456789abcdef0123456789abcdef")),
+            ReportSpamToken = ByteString.CopyFrom(token),
+        }, new Messages.ReportMessageResponse(), expectAuthorization: true);
+        using var client = fake.CreateClient(authenticated: true);
+        await client.ReportMessageAsync(source, guid, token);
         Assert.AreEqual(1, fake.Calls);
     }
 
@@ -727,7 +748,7 @@ public sealed class SignalGrpcServiceTests
     }
 
     private sealed class Reply(string path, IMessage expectedRequest, IMessage response, Action<IMessage>? validateRequest = null,
-        bool? expectAuthorization = null)
+        bool? expectAuthorization = null, IReadOnlyList<IMessage>? streamReplies = null, string? streamClosure = null)
         : HttpMessageHandler
     {
         internal int Calls { get; private set; }
@@ -759,12 +780,19 @@ public sealed class SignalGrpcServiceTests
             else
                 validateRequest(expectedRequest.Descriptor.Parser.ParseFrom(body[5..]));
 
-            byte[] output = new byte[5 + response.CalculateSize()];
-            BinaryPrimitives.WriteInt32BigEndian(output.AsSpan(1), output.Length - 5);
-            response.WriteTo(output.AsSpan(5));
-            var httpResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(output) };
+            using var output = new MemoryStream();
+            foreach (IMessage reply in streamReplies ?? [response])
+            {
+                byte[] frame = new byte[5 + reply.CalculateSize()];
+                BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(1), frame.Length - 5);
+                reply.WriteTo(frame.AsSpan(5));
+                output.Write(frame);
+            }
+            var httpResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(output.ToArray()) };
             httpResponse.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
-            httpResponse.TrailingHeaders.Add("grpc-status", "0");
+            httpResponse.TrailingHeaders.Add("grpc-status", streamClosure is null ? "0" : "10");
+            if (streamClosure is not null)
+                httpResponse.TrailingHeaders.Add("grpc-status-details-bin", streamClosure);
             return httpResponse;
         }
     }
