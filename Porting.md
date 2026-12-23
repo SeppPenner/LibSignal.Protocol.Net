@@ -277,7 +277,7 @@ service fake coverage are described in Stage 7d.
 
 SGX tests check the separate report, signature and report-data rejection paths using recorded
 quotes. Nitro tests assert document, COSE, certificate and signature failures at their respective
-validation steps. Additional upstream SGX collateral and chat-service cases remain open.
+validation steps. Stage 7d extends the offline SGX collateral and chat-service matrices.
 
 Stage 7c adds 302 message backup cases covering account settings and avatar URLs, group snapshots and
 membership records, distribution-list privacy and deletion, chat updates and pin expiry,
@@ -326,6 +326,13 @@ coverage.
   credential, upload, lifetime extension and deletion operations. Local fakes check profile
   and avatar requests and responses. The upstream v2 ciphertext and entity-tag vectors
   provide independent wire checks.
+- SGX collateral tests cover the upstream quoting-enclave mask and security-version cases,
+  recorded endorsements headers, short trust paths, extra certificates outside the verified
+  path, and the TCB and QE signing-key checks. These use recorded collateral or local test roots.
+- Chat message tests exercise authenticated sends, sync sends, sealed sender, stories and
+  multi-recipient sends over WebSocket and gRPC. Cases cover malformed device lists,
+  unregistered destinations, unauthorized sends and rate-limit challenges. A gRPC sync
+  response reporting a missing destination is treated as an invalid response.
 
 ## Stage 8 verification
 

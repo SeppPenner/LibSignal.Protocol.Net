@@ -94,12 +94,22 @@ public sealed partial class ChatConnection
     {
         using var document = ParseJsonBody(response);
         JsonElement element = document.RootElement;
-        if (destination is { } account)
-            return new ChatDeviceMismatchException([DeviceMismatch(account, element)]);
-        return new ChatDeviceMismatchException(element.EnumerateArray().Select(entry =>
-            DeviceMismatch(ServiceId.Parse(entry.GetProperty("uuid").GetString() ?? "") ??
-                throw new InvalidDataException("A mismatch entry contains an invalid service identifier."),
-                entry.GetProperty("devices"))).ToArray());
+        try
+        {
+            if (destination is { } account)
+                return new ChatDeviceMismatchException([DeviceMismatch(account, element)]);
+            var mismatches = element.EnumerateArray().Select(entry =>
+                DeviceMismatch(ServiceId.Parse(entry.GetProperty("uuid").GetString() ?? "") ??
+                    throw new InvalidDataException("A mismatch entry contains an invalid service identifier."),
+                    entry.GetProperty("devices"))).ToArray();
+            if (mismatches.Length == 0)
+                throw new InvalidDataException("The mismatch response did not contain any destinations.");
+            return new ChatDeviceMismatchException(mismatches);
+        }
+        catch (Exception error) when (error is InvalidOperationException or FormatException or KeyNotFoundException)
+        {
+            throw new InvalidDataException("Invalid device mismatch JSON.", error);
+        }
     }
 
     private static ChatDeviceMismatch DeviceMismatch(ServiceId account, JsonElement devices) =>

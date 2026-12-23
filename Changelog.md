@@ -35,5 +35,7 @@ Change history
 
   Add account and MFA wrappers, signed backup and streamed media operations, and authenticated and anonymous profile and avatar APIs. Read legacy and current profile formats, verify profile entity tags, and submit both profile formats in one update.
 
+  Verify SGX collateral masks, certificate paths and signing keys. Expand chat message response coverage and reject malformed device mismatches and invalid sync-send responses.
+
 * **Version 1.0.1.0 (2026-12-18)** : Rebuilt the library on the tested signal-csharp port, moved to Net 10.0 and Net 11.0, added the curve25519-dotnet, Google.Protobuf and May-dotnet dependencies, relicensed to AGPL-3.0-only, updated the NuGet packages, moved Google.Protobuf to 3.37.1 and regenerated the protobuf classes, fixed all build warnings (XML documentation for the whole public API) and turned warnings into errors.
 * **Version 1.0.0.0 (2019-06-21)** : 1.0 release.

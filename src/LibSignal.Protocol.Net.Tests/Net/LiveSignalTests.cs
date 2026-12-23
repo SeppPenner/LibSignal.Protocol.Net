@@ -124,6 +124,122 @@ public sealed class LiveSignalTests
         await server;
     }
 
+    /// <summary>Checks WebSocket chat send status and JSON conversion through the public message APIs.</summary>
+    [TestMethod]
+    [DataRow("unsealed", 200u, "{}", "success")]
+    [DataRow("unsealed", 200u, "{\"needsSync\":true}", "success")]
+    [DataRow("unsealed", 200u, null, "invalid")]
+    [DataRow("unsealed", 404u, null, "service")]
+    [DataRow("unsealed", 409u, "{\"missingDevices\":[2,3],\"extraDevices\":[4,5]}", "mismatch")]
+    [DataRow("unsealed", 410u, "{\"staleDevices\":[4,5]}", "mismatch")]
+    [DataRow("unsealed", 410u, "{\"staleDevices\":[200]}", "invalid")]
+    [DataRow("unsealed", 410u, "{\"staleDevices\":[\"4\"]}", "invalid")]
+    [DataRow("unsealed", 428u, null, "unexpected")]
+    [DataRow("unsealed", 428u, "{}", "unexpected")]
+    [DataRow("unsealed", 428u, "{\"token\":\"zzz\",\"options\":[\"captcha\"]}", "challenge")]
+    [DataRow("sealed", 200u, "{}", "success")]
+    [DataRow("sealed", 401u, null, "service")]
+    [DataRow("sealed", 404u, null, "service")]
+    [DataRow("story", 200u, "{}", "success")]
+    [DataRow("sync", 200u, "{\"needsSync\":true}", "success")]
+    [DataRow("sync", 404u, null, "unexpected")]
+    [DataRow("sync", 500u, null, "server")]
+    [DataRow("sync", 409u, "{}", "invalid")]
+    public async Task WebSocketSingleSendResponse(string send, uint status, string? body, string expected)
+    {
+        using var fake = new LocalSignalWebSocket();
+        var target = new Pni(new Guid("00000000-0000-0000-0000-000000000033")).ToServiceId();
+        bool sealedSend = send is "sealed" or "story";
+        Task server = fake.RunAsync(async (ssl, request, token) =>
+        {
+            using WebSocket socket = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
+            var message = (await ReadMessageAsync(socket, token)).Request;
+            Assert.AreEqual("PUT", message.Verb);
+            Assert.AreEqual($"/v1/messages/{(send == "sync" ? target.Uuid.ToString() : target.ToString())}" +
+                (send == "story" ? "?story=true" : ""), message.Path);
+            if (send == "sealed")
+                CollectionAssert.Contains(message.Headers, "unidentified-access-key: AAAAAAAAAAAAAAAAAAAAAA==");
+            await ReplyAsync(socket, message, body, token, status, status == 428 ? "retry-after: 42" : null);
+        });
+        await using var client = await ChatConnection.ConnectAsync(fake.Uri, new ChatConnectionOptions
+        {
+            Credentials = sealedSend ? null : new SignalCredentials("abc.1", "pass"),
+        }, new SignalNetworkOptions { Tls = fake.Trust, UseDnsOverHttps = false, UseIpv6 = false }, fake.Token);
+        ChatDeviceMessage[] messages = [new(sealedSend ? ChatEnvelopeType.UnidentifiedSender : ChatEnvelopeType.DoubleRatchet,
+            new DeviceId(2), 23u, new byte[] { 254, 254 })];
+        Task Send() => send switch
+        {
+            "sync" => client.SendSyncMessageAsync(new Aci(target.Uuid), 123, messages, cancellationToken: fake.Token),
+            "sealed" => client.SendSealedMessageAsync(target, 123, messages, SealedSendAuthorization.Unrestricted, cancellationToken: fake.Token),
+            "story" => client.SendSealedMessageAsync(target, 123, messages, SealedSendAuthorization.Story, cancellationToken: fake.Token),
+            _ => client.SendMessageAsync(target, 123, messages, cancellationToken: fake.Token),
+        };
+        switch (expected)
+        {
+            case "success": await Send(); break;
+            case "invalid": await Assert.ThrowsExactlyAsync<InvalidDataException>(Send); break;
+            case "mismatch":
+                var error = await Assert.ThrowsExactlyAsync<ChatDeviceMismatchException>(Send);
+                Assert.HasCount(1, error.Accounts);
+                Assert.AreEqual(target, error.Accounts[0].Account);
+                Assert.HasCount(2, status == 410 ? error.Accounts[0].Stale : error.Accounts[0].Missing);
+                break;
+            case "challenge":
+                var challenge = (await Assert.ThrowsExactlyAsync<ChatChallengeException>(Send)).Challenge;
+                Assert.AreEqual("zzz", challenge.Token);
+                Assert.AreEqual(42UL, challenge.RetryAfterSeconds);
+                break;
+            default:
+                var failure = await Assert.ThrowsExactlyAsync<ChatResponseException>(Send);
+                Assert.AreEqual((int)status, failure.Response.StatusCode);
+                Assert.AreEqual(expected == "service" ? ChatFailureKind.ServiceSpecific : expected == "server" ? ChatFailureKind.ServerSideError :
+                    ChatFailureKind.Unexpected, failure.Kind);
+                break;
+        }
+        await server;
+    }
+
+    /// <summary>Parses multi-recipient story replies and validates every recipient in a WebSocket mismatch.</summary>
+    [TestMethod]
+    [DataRow(200u, "{}", "empty")]
+    [DataRow(200u, "{\"uuids404\":[]}", "empty")]
+    [DataRow(200u, "{\"uuids404\":[\"00000000-0000-0000-0000-000000000044\"]}", "unregistered")]
+    [DataRow(200u, "{", "invalid")]
+    [DataRow(200u, "{\"uuids404\":[\"garbage\"]}", "invalid")]
+    [DataRow(401u, null, "status")]
+    [DataRow(500u, null, "status")]
+    [DataRow(409u, null, "invalid")]
+    [DataRow(409u, "[]", "invalid")]
+    [DataRow(409u, "[{\"uuid\":\"00000000-0000-0000-0000-000000000044\",\"devices\":{\"missingDevices\":[2]}}]", "mismatch")]
+    [DataRow(409u, "[{\"uuid\":\"00000000-0000-0000-0000-000000000044\",\"devices\":{\"missingDevices\":[5000]}}]", "invalid")]
+    [DataRow(409u, "[{\"uuid\":\"garbage\",\"devices\":{\"missingDevices\":[2]}}]", "invalid")]
+    [DataRow(409u, "[{\"devices\":{\"missingDevices\":[2]}}]", "invalid")]
+    public async Task WebSocketMultiRecipientResponse(uint status, string? body, string expected)
+    {
+        using var fake = new LocalSignalWebSocket();
+        Task server = fake.RunAsync(async (ssl, request, token) =>
+        {
+            using WebSocket socket = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
+            var message = (await ReadMessageAsync(socket, token)).Request;
+            Assert.AreEqual("/v1/messages/multi_recipient?ts=123&online=false&urgent=true&story=true", message.Path);
+            CollectionAssert.AreEqual(new byte[] { 7, 8, 9 }, message.Body.ToByteArray());
+            await ReplyAsync(socket, message, body, token, status);
+        });
+        await using var client = await ChatConnection.ConnectAsync(fake.Uri, new ChatConnectionOptions(),
+            new SignalNetworkOptions { Tls = fake.Trust, UseDnsOverHttps = false, UseIpv6 = false }, fake.Token);
+        Task<IReadOnlyList<ServiceId>> Send() => client.SendMultiRecipientMessageAsync(new byte[] { 7, 8, 9 }, 123,
+            SealedSendAuthorization.Story, cancellationToken: fake.Token);
+        switch (expected)
+        {
+            case "empty": Assert.HasCount(0, await Send()); break;
+            case "unregistered": Assert.HasCount(1, await Send()); break;
+            case "mismatch": Assert.HasCount(1, (await Assert.ThrowsExactlyAsync<ChatDeviceMismatchException>(Send)).Accounts); break;
+            case "status": Assert.AreEqual((int)status, (await Assert.ThrowsExactlyAsync<ChatResponseException>(Send)).Response.StatusCode); break;
+            default: await Assert.ThrowsExactlyAsync<InvalidDataException>(Send); break;
+        }
+        await server;
+    }
+
     /// <summary>Preserves HTTP upgrade rejection status and Retry-After headers.</summary>
     [TestMethod]
     public async Task UpgradeRejected()
@@ -328,16 +444,19 @@ public sealed class LiveSignalTests
     private static async Task<WebSocketMessage> ReadMessageAsync(WebSocket socket, CancellationToken token) =>
         WebSocketMessage.Parser.ParseFrom(await LocalSignalWebSocket.ReceiveAsync(socket, token));
 
-    private static Task ReplyAsync(WebSocket socket, WebSocketRequestMessage request, string body, CancellationToken token) =>
-        SendMessageAsync(socket, new WebSocketMessage
+    private static Task ReplyAsync(WebSocket socket, WebSocketRequestMessage request, string? body, CancellationToken token,
+        uint status = 200, string? header = null)
+    {
+        var response = new WebSocketResponseMessage { Id = request.Id, Status = status };
+        if (body is not null)
         {
-            Type = WebSocketMessage.Types.Type.Response,
-            Response = new WebSocketResponseMessage
-            {
-                Id = request.Id, Status = 200, Body = ByteString.CopyFromUtf8(body),
-                Headers = { "content-type: application/json" },
-            },
-        }, token);
+            response.Body = ByteString.CopyFromUtf8(body);
+            response.Headers.Add("content-type: application/json");
+        }
+        if (header is not null)
+            response.Headers.Add(header);
+        return SendMessageAsync(socket, new WebSocketMessage { Type = WebSocketMessage.Types.Type.Response, Response = response }, token);
+    }
 
     private static Task PushAsync(WebSocket socket, string path, ulong id, CancellationToken token) =>
         SendMessageAsync(socket, new WebSocketMessage

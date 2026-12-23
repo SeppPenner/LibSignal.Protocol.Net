@@ -112,9 +112,13 @@ public sealed partial class ChatConnection
         if (response.StatusCode == 401)
             throw new ChatResponseException(response, ChatFailureKind.ServiceSpecific);
         using JsonDocument document = ParseJson(response);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Expected a JSON object in the response.");
         if (!document.RootElement.TryGetProperty("uuids404", out var ids))
             return [];
-        return ids.EnumerateArray().Select(id => ServiceId.Parse(id.GetString() ?? "") ??
+        if (ids.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Expected a JSON array of unregistered recipients.");
+        return ids.EnumerateArray().Select(id => (id.ValueKind == JsonValueKind.String ? ServiceId.Parse(id.GetString()!) : null) ??
             throw new InvalidDataException("The response contains an invalid service identifier.")).ToArray();
     }
 

@@ -103,7 +103,7 @@ public static class SgxAttestation
             InvalidOperationException or KeyNotFoundException or IOException or CertificateException or
             GeneralSecurityException or PlatformNotSupportedException;
 
-    private static void CheckQe(ReadOnlySpan<byte> report, QeIdentity identity)
+    internal static void CheckQe(ReadOnlySpan<byte> report, QeIdentity identity)
     {
         if (!report.Slice(128, 32).SequenceEqual(identity.Signer) ||
             BinaryPrimitives.ReadUInt16LittleEndian(report[256..]) != identity.Product ||

@@ -46,7 +46,7 @@ public sealed partial class ChatConnection
         return new ServiceId(kind, new Guid(identifier.Uuid.Span, bigEndian: true));
     }
 
-    private static async Task SendSingleGrpcAsync(SignalGrpcClient grpc, ServiceId destination, ulong timestamp,
+    internal static async Task SendSingleGrpcAsync(SignalGrpcClient grpc, ServiceId destination, ulong timestamp,
         IReadOnlyList<ChatDeviceMessage> messages, SealedSendAuthorization? authorization, bool onlineOnly,
         bool urgent, bool sync, CancellationToken cancellationToken)
     {
@@ -84,7 +84,7 @@ public sealed partial class ChatConnection
                 throw new ChatDeviceMismatchException([DeviceMismatch(devices)]);
             if (response.ChallengeRequired is { } challenge)
                 throw ReadRateLimitChallenge(challenge);
-            if (response.DestinationNotFound is not null)
+            if (response.DestinationNotFound is not null && !sync)
                 throw GrpcResponseError(404);
             throw new InvalidDataException("Missing result in the send response.");
         }
@@ -125,7 +125,7 @@ public sealed partial class ChatConnection
         throw new InvalidDataException("Missing result in the sealed send response.");
     }
 
-    private static async Task<IReadOnlyList<ServiceId>> SendMultiGrpcAsync(SignalGrpcClient grpc, ReadOnlyMemory<byte> payload,
+    internal static async Task<IReadOnlyList<ServiceId>> SendMultiGrpcAsync(SignalGrpcClient grpc, ReadOnlyMemory<byte> payload,
         ulong timestamp, SealedSendAuthorization authorization, bool onlineOnly, bool urgent, CancellationToken cancellationToken)
     {
         var message = new Messages.MultiRecipientMessage { Timestamp = timestamp, Payload = ByteString.CopyFrom(payload.Span) };

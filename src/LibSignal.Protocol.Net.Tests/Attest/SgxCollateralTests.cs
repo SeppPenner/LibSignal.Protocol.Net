@@ -35,6 +35,8 @@ public sealed class SgxCollateralTests
     [DataRow("wrong CRL issuer", false)]
     [DataRow("wrong TCB issuer", false)]
     [DataRow("wrong QE issuer", false)]
+    [DataRow("wrong TCB signing key", false)]
+    [DataRow("wrong QE signing key", false)]
     [DataRow("swapped CRLs", false)]
     [DataRow("root absent", false)]
     public void CertificateRolesAndRevocation(string variant, bool accept) => VerifyFixture(variant, accept);
@@ -91,6 +93,131 @@ public sealed class SgxCollateralTests
         Assert.ThrowsExactly<AttestationException>(() => chain.Validate(issuer, Now));
         Assert.ThrowsExactly<AttestationException>(() => chain.Validate(root, Now.AddDays(7)));
         Assert.ThrowsExactly<AttestationException>(() => CertChain.FromPem(Pem([leaf, root])));
+    }
+
+    /// <summary>Validates a root alone and a leaf issued directly by the root.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ShortCertificateChains(bool leafPresent)
+    {
+        using ECDsa rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa leafKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2 root = Issue("root", rootKey, 1, true);
+        using X509Certificate2 leaf = Issue("leaf", leafKey, 2, false, root);
+        using CertChain chain = CertChain.FromPem(Pem(leafPresent ? [root, leaf] : [root]));
+        Assert.IsTrue(CertChain.SameCertificate(root, chain.Root));
+        Assert.IsTrue(CertChain.SameCertificate(leafPresent ? leaf : root, chain.Leaf));
+        chain.Validate(root, Now);
+    }
+
+    /// <summary>Requires the supplied certificate path to contain exactly the verified certificates.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void RejectsSuperfluousCertificates(bool duplicateRoot)
+    {
+        using ECDsa rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa otherRootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa leafKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2 root = Issue("root", rootKey, 1, true);
+        using X509Certificate2 otherRoot = Issue("unrelated root", otherRootKey, 2, true);
+        using X509Certificate2 leaf = Issue("leaf", leafKey, 3, false, root);
+        using (CertChain valid = CertChain.FromPem(Pem([leaf, root])))
+            valid.Validate(root, Now);
+        if (duplicateRoot)
+        {
+            using CertChain longer = CertChain.FromPem(Pem([leaf, root, root]));
+            var error = Assert.ThrowsExactly<AttestationException>(() => longer.Validate(root, Now));
+            StringAssert.Contains(error.Message, "differs from the supplied chain");
+        }
+        else
+            Assert.ThrowsExactly<AttestationException>(() => CertChain.FromPem(Pem([leaf, root, otherRoot])));
+    }
+
+    /// <summary>Checks the upstream signed quoting-enclave attribute mask vectors.</summary>
+    [TestMethod]
+    [DataRow(0x00, 0x00, 0xff, true)]
+    [DataRow(0xff, 0x0f, 0x0f, true)]
+    [DataRow(0x0f, 0x0a, 0x7a, true)]
+    [DataRow(0x07, 0x05, 0xfd, true)]
+    [DataRow(0x77, 0x55, 0xdd, true)]
+    [DataRow(0xff, -1, -1, true)]
+    [DataRow(0x00, 0xff, 0xff, false)]
+    [DataRow(0x07, 0x0f, 0x0f, false)]
+    [DataRow(0xf0, 0xb0, 0xc0, false)]
+    [DataRow(0x07, 0x0a, 0x7a, false)]
+    [DataRow(0xfd, -1, -1, false)]
+    public void QuotingEnclaveAttributeMask(int mask, int expected, int actual, bool accepted)
+    {
+        byte[] report = new byte[384];
+        Pattern(actual).CopyTo(report, 48);
+        CheckQe(report, SampleQeIdentity() with { Attributes = Pattern(expected), AttributeMask = Pattern(mask) }, accepted);
+
+        static byte[] Pattern(int value) => Enumerable.Range(0, 16).Select(index => (byte)(value < 0 ? index : value)).ToArray();
+    }
+
+    /// <summary>Checks the upstream miscellaneous-selection mask vectors.</summary>
+    [TestMethod]
+    [DataRow(0u, 0u, 0xffffffffu, true)]
+    [DataRow(0x0123abcdu, 0x0123abcdu, 0xffffffffu, true)]
+    [DataRow(0xffffffffu, 0x0123abcdu, 0x0123abcdu, true)]
+    [DataRow(0x77770000u, 0x55550000u, 0xddddffffu, true)]
+    [DataRow(0u, 1u, 0u, false)]
+    [DataRow(0xccu, 0xffu, 0xffu, false)]
+    [DataRow(0xffu, 0xddu, 0xffu, false)]
+    [DataRow(0x070000ffu, 0xddu, 0x070000ddu, false)]
+    public void QuotingEnclaveMiscMask(uint mask, uint expected, uint actual, bool accepted)
+    {
+        byte[] report = new byte[384];
+        BinaryPrimitives.WriteUInt32LittleEndian(report.AsSpan(16), actual);
+        byte[] maskBytes = new byte[4];
+        byte[] expectedBytes = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(maskBytes, mask);
+        BinaryPrimitives.WriteUInt32LittleEndian(expectedBytes, expected);
+        CheckQe(report, SampleQeIdentity() with { MiscSelect = expectedBytes, MiscMask = maskBytes }, accepted);
+    }
+
+    /// <summary>Uses the first quoting-enclave security version level matched by the report.</summary>
+    [TestMethod]
+    [DataRow(5, 2, "OutOfDate", true)]
+    [DataRow(1, 0, "OutOfDate", false)]
+    [DataRow(3, 3, "Revoked", false)]
+    [DataRow(3, 4, "Revoked", false)]
+    public void QuotingEnclaveTcbLevel(int version, int olderVersion, string olderStatus, bool accepted)
+    {
+        byte[] report = new byte[384];
+        BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(258), (ushort)version);
+        CheckQe(report, SampleQeIdentity() with { Levels = [new(4, "UpToDate"), new((ushort)olderVersion, olderStatus)] }, accepted);
+    }
+
+    /// <summary>Reads the recorded Open Enclave endorsements header and all signed fields.</summary>
+    [TestMethod]
+    public void RecordedEndorsementsHeader()
+    {
+        byte[] bytes = SgxAttestationTests.Read("dcap.endorsements");
+        Assert.AreEqual(1u, BinaryPrimitives.ReadUInt32LittleEndian(bytes));
+        Assert.AreEqual(2u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4)));
+        using var endorsements = new SgxCollateral(bytes);
+        Assert.IsNotEmpty(endorsements.Tcb.Levels);
+        Assert.IsNotEmpty(endorsements.Qe.Levels);
+        byte[] wrongHeader = (byte[])bytes.Clone();
+        wrongHeader[0] = 2;
+        Assert.ThrowsExactly<AttestationException>(() => new SgxCollateral(wrongHeader));
+        wrongHeader[0] = 1;
+        wrongHeader[4] = 1;
+        Assert.ThrowsExactly<AttestationException>(() => new SgxCollateral(wrongHeader));
+    }
+
+    private static QeIdentity SampleQeIdentity() => new(Now.AddDays(1), 21, new byte[32], 0,
+        new byte[4], new byte[4], new byte[16], new byte[16], [new(0, "UpToDate")]);
+
+    private static void CheckQe(byte[] report, QeIdentity identity, bool accepted)
+    {
+        if (accepted)
+            SgxAttestation.CheckQe(report, identity);
+        else
+            Assert.ThrowsExactly<AttestationException>(() => SgxAttestation.CheckQe(report, identity));
     }
 
     private static void VerifyFixture(string variant, bool accept)
@@ -155,8 +282,9 @@ public sealed class SgxCollateralTests
         if (variant == "swapped CRLs")
             (platformCrl, rootCrl) = (rootCrl, platformCrl);
         byte[] endorsements = Layout([
-            [1, 0, 0, 0], Signed("tcbInfo", Tcb(variant, next), tcbKey), Pem([tcb, root]),
-            platformCrl, rootCrl, Pem([crlIssuer, root]), Signed("enclaveIdentity", Qe(variant, report, next), qeKey),
+            [1, 0, 0, 0], Signed("tcbInfo", Tcb(variant, next), variant == "wrong TCB signing key" ? leafKey : tcbKey), Pem([tcb, root]),
+            platformCrl, rootCrl, Pem([crlIssuer, root]),
+            Signed("enclaveIdentity", Qe(variant, report, next), variant == "wrong QE signing key" ? leafKey : qeKey),
             Pem([qe, root]), "fixture"u8.ToArray(),
         ]);
         byte[] pin = root.PublicKey.EncodedKeyValue.RawData;
