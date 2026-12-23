@@ -11,6 +11,8 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.Spqr.Tests;
 
+internal readonly record struct HealingStats(double Average, int Median, int P95);
+
 internal sealed class Orchestrator<T>(IScka<T> a, IScka<T> b, TestRandom rng)
 {
     private readonly MessagingScka<T>[] parties = [new(a), new(b)];
@@ -124,8 +126,6 @@ internal sealed class Orchestrator<T>(IScka<T> a, IScka<T> b, TestRandom rng)
         internal readonly int[] Start = [int.MaxValue, int.MaxValue];
         internal readonly int[] End = [0, 0];
     }
-
-    internal readonly record struct HealingStats(double Average, int Median, int P95);
 
     internal HealingStats[] RunHealing(IMessagingBehavior behavior, int ticks)
     {

@@ -156,13 +156,16 @@ public sealed class RatchetTests
     {
         var rng = new TestRandom(996);
         byte[] sender = Initial(direction);
-        byte[] receiver = Initial(direction.Switch());
+        byte[] receiver = Initial(direction.Switch(), Version.V0);
         var first = Send(ref sender, rng);
+        var unnegotiated = Send(ref receiver, rng);
+        Assert.IsNull(unnegotiated.Key);
+        Deliver(ref receiver, first);
+        Assert.HasCount(32, Send(ref receiver, rng).Key!);
         var second = Send(ref sender, rng);
         Assert.HasCount(32, first.Key!);
         Assert.HasCount(32, second.Key!);
         Deliver(ref receiver, second);
-        Deliver(ref receiver, first);
     }
 
     /// <summary>A V0 peer can negotiate down an optional ratchet in either direction.</summary>
@@ -174,10 +177,15 @@ public sealed class RatchetTests
         var rng = new TestRandom(1076);
         byte[] v1 = Initial(direction, Version.V0);
         byte[] v0 = Initial(direction.Switch(), Version.V0, Version.V0);
-        var first = Send(ref v1, rng);
-        Assert.IsNull(first.Key);
-        Deliver(ref v0, first);
-        Deliver(ref v1, Send(ref v0, rng));
+        Assert.AreEqual(new CurrentVersion(Version.V1, Version.V0), Ratchet.CurrentVersion(v1));
+        Assert.AreEqual(new CurrentVersion(Version.V0, null), Ratchet.CurrentVersion(v0));
+        if (direction == Direction.A2B)
+            Deliver(ref v0, Send(ref v1, rng));
+        var disabled = Send(ref v0, rng);
+        Assert.HasCount(0, disabled.Message);
+        Deliver(ref v1, disabled);
+        if (direction == Direction.B2A)
+            Deliver(ref v0, Send(ref v1, rng));
         Assert.HasCount(0, v1);
         Assert.AreEqual(new CurrentVersion(Version.V0, null), Ratchet.CurrentVersion(v1));
         Exchange(ref v1, ref v0, rng, 3);
@@ -189,11 +197,20 @@ public sealed class RatchetTests
     [DataRow(Direction.B2A)]
     public void NegotiationRefused(Direction direction)
     {
+        var rng = new TestRandom(1185);
         byte[] v1 = Initial(direction);
-        var sent = Ratchet.Send(v1, new TestRandom(1185));
-        Assert.HasCount(32, sent.Key!);
-        Assert.IsNull(Ratchet.Recv([], sent.Message).Key);
-        Assert.AreEqual(Error.MinimumVersion, Assert.ThrowsExactly<SpqrException>(() => Ratchet.Recv(sent.State, [])).Kind);
+        byte[] v0 = Initial(direction.Switch(), Version.V0, Version.V0);
+        Assert.AreEqual(new CurrentVersion(Version.V1, Version.V1), Ratchet.CurrentVersion(v1));
+        Assert.AreEqual(new CurrentVersion(Version.V0, null), Ratchet.CurrentVersion(v0));
+        if (direction == Direction.A2B)
+        {
+            var sent = Send(ref v1, rng);
+            Assert.HasCount(32, sent.Key!);
+            v0 = Ratchet.Recv(v0, sent.Message).State;
+        }
+        var disabled = Send(ref v0, rng);
+        Assert.AreEqual(Error.MinimumVersion,
+            Assert.ThrowsExactly<SpqrException>(() => Ratchet.Recv(v1, disabled.Message)).Kind);
     }
 
     /// <summary>A lockstep exchange traverses all states over successive epochs.</summary>
@@ -207,7 +224,7 @@ public sealed class RatchetTests
         Assert.IsGreaterThan(2UL, Serialization.DecodeState(b).Chain.CurrentEpoch);
     }
 
-    private static byte[] Fixture(string name)
+    internal static byte[] Fixture(string name)
     {
         using var input = typeof(RatchetTests).Assembly.GetManifestResourceStream("Spqr." + name)!;
         using var buffer = new MemoryStream();
