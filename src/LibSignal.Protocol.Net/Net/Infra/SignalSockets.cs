@@ -15,6 +15,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,7 +98,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                 .Select(route => (Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>)(stop => Resolve(route, context, stop)))
                 .ToArray();
             return await RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, token,
-                error => error is RouteInterfaceChangedException).ConfigureAwait(false);
+                error => error is RouteInterfaceChangedException, diagnoseUntrustedCertificate: true).ConfigureAwait(false);
         };
         return handler;
 
@@ -266,10 +267,26 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         SslApplicationProtocol? protocol, CancellationToken token, bool requireAlpn = false)
     {
         var tls = new SslStream(transport);
+        bool untrustedSelfIssuedChain = false;
         try
         {
             SslClientAuthenticationOptions auth = trust.CreateOptions();
             auth.TargetHost = host;
+            var validate = auth.RemoteCertificateValidationCallback!;
+            auth.RemoteCertificateValidationCallback = (sender, certificate, chain, errors) =>
+            {
+                bool accepted = validate(sender, certificate, chain, errors);
+                if (!accepted && chain is { ChainElements.Count: > 0 } &&
+                    (errors & SslPolicyErrors.RemoteCertificateChainErrors) != 0)
+                {
+                    X509ChainElement root = chain.ChainElements[^1];
+                    untrustedSelfIssuedChain = root.Certificate.SubjectName.RawData.AsSpan()
+                        .SequenceEqual(root.Certificate.IssuerName.RawData) &&
+                        root.ChainElementStatus.Any(status => status.Status.HasFlag(X509ChainStatusFlags.UntrustedRoot)) &&
+                        !root.ChainElementStatus.Any(status => status.Status.HasFlag(X509ChainStatusFlags.NotSignatureValid));
+                }
+                return accepted;
+            };
             if (protocol is { } alpn)
                 auth.ApplicationProtocols = [alpn];
             await tls.AuthenticateAsClientAsync(auth, token).ConfigureAwait(false);
@@ -277,6 +294,11 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             if (requireAlpn && tls.NegotiatedApplicationProtocol != protocol)
                 throw new AuthenticationException("The peer did not negotiate the required application protocol.");
             return tls;
+        }
+        catch (AuthenticationException error) when (untrustedSelfIssuedChain)
+        {
+            await tls.DisposeAsync().ConfigureAwait(false);
+            throw new SignalUntrustedCertificateException(error);
         }
         catch
         {

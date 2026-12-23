@@ -170,10 +170,11 @@ public sealed class SgxAttestationTests
 
     /// <summary>Rejects an unsupported quote version, certification key type, or missing signature section.</summary>
     [TestMethod]
-    [DataRow("version")]
-    [DataRow("key type")]
-    [DataRow("truncation")]
-    public void BadQuoteEncoding(string variant)
+    [DataRow("version", "Expected an SGX quote v3 using ECDSA P-256.")]
+    [DataRow("key type", "Expected an SGX quote v3 using ECDSA P-256.")]
+    [DataRow("certification type", "Missing PCK certificate chain in the SGX quote.")]
+    [DataRow("truncation", "Expected an SGX quote v3 using ECDSA P-256.")]
+    public void BadQuoteEncoding(string variant, string expected)
     {
         byte[] source = Read("dcap.evidence");
         switch (variant)
@@ -182,6 +183,9 @@ public sealed class SgxAttestationTests
                 source[0] = 4;
                 break;
             case "key type":
+                source[2] = 3;
+                break;
+            case "certification type":
                 int authLength = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(436 + 576));
                 source[436 + 578 + authLength]++;
                 break;
@@ -189,7 +193,26 @@ public sealed class SgxAttestationTests
                 source = source[..432];
                 break;
         }
-        Assert.ThrowsExactly<AttestationException>(() => new SgxEvidence(source));
+        Assert.AreEqual(expected, Assert.ThrowsExactly<AttestationException>(() => new SgxEvidence(source)).Message);
+    }
+
+    /// <summary>Checks signature and report-data rejection at each signed layer of the upstream quote fixture.</summary>
+    [TestMethod]
+    [DataRow("ISV body", 48, "Invalid SGX ECDSA signature.")]
+    [DataRow("ISV measurement", 112, "Invalid SGX ECDSA signature.")]
+    [DataRow("ISV signature", 436, "Invalid SGX ECDSA signature.")]
+    [DataRow("QE report", 564, "Invalid SGX ECDSA signature.")]
+    [DataRow("QE signer", 692, "Invalid SGX ECDSA signature.")]
+    [DataRow("QE signature", 948, "Invalid SGX ECDSA signature.")]
+    [DataRow("attestation key binding", 500, "SGX report data does not bind the attested payload.")]
+    [DataRow("QE report data", 884, "Invalid SGX ECDSA signature.")]
+    [DataRow("QE authentication data", 1014, "SGX report data does not bind the attested payload.")]
+    public void QuoteVerificationLayers(string layer, int offset, string expected)
+    {
+        byte[] source = Read("dcap.evidence");
+        source[offset] ^= 1;
+        using var quote = new SgxEvidence(source);
+        Assert.AreEqual(expected, Assert.ThrowsExactly<AttestationException>(quote.VerifySignatures).Message, layer);
     }
 
     /// <summary>Rejects tampering to the quote, its signatures, and its custom claim payload.</summary>

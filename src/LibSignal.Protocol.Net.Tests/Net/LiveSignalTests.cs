@@ -149,8 +149,12 @@ public sealed class LiveSignalTests
         using var other = new LocalSignalWebSocket();
         Task server = fake.RunAsync((_, _, _) => Task.FromException(new InvalidOperationException("Unexpected HTTP request.")));
         Uri uri = wrongName ? new UriBuilder(fake.Uri) { Host = "127.0.0.1" }.Uri : fake.Uri;
-        await Assert.ThrowsExactlyAsync<WebSocketException>(() => ChatConnection.ConnectAsync(uri,
-            new ChatConnectionOptions(), new SignalNetworkOptions { Tls = wrongName ? fake.Trust : other.Trust }, fake.Token));
+        Task<ChatConnection> Connect() => ChatConnection.ConnectAsync(uri, new ChatConnectionOptions(),
+            new SignalNetworkOptions { Tls = wrongName ? fake.Trust : other.Trust }, fake.Token);
+        if (wrongName)
+            await Assert.ThrowsExactlyAsync<WebSocketException>(Connect);
+        else
+            await Assert.ThrowsExactlyAsync<SignalUntrustedCertificateException>(Connect);
         try
         {
             await server;

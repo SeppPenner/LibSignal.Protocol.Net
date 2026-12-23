@@ -253,6 +253,42 @@ public sealed class SignalRouteTests
         Assert.AreEqual(TimeSpan.Zero, services.Delay(service, services.Now));
     }
 
+    /// <summary>Keeps trying routes after an untrusted certificate and surfaces it if the race exhausts its routes.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task UntrustedCertificateAsFallback(int finalResult)
+    {
+        var clock = new FakeTimeProvider();
+        var history = new RouteHistory(clock);
+        var untrusted = new SignalUntrustedCertificateException(new System.Security.Authentication.AuthenticationException());
+        var fatal = new IOException("Client aborted");
+        Task<Stream> race = RouteConnector.RaceAsync<Stream>(
+        [
+            Route(1, () => Task.FromException<Stream>(new IOException("Connection refused"))),
+            Route(2, () => Task.FromException<Stream>(new WebSocketException("TLS failed", untrusted))),
+            Route(3, () => finalResult switch
+            {
+                0 => Task.FromException<Stream>(new TimeoutException()),
+                1 => Task.FromResult<Stream>(new MemoryStream()),
+                _ => Task.FromException<Stream>(fatal),
+            }),
+        ], clock, history, default, error => ReferenceEquals(error, fatal), diagnoseUntrustedCertificate: true);
+        if (finalResult == 1)
+        {
+            using Stream connection = await race;
+        }
+        else if (finalResult == 2)
+            Assert.AreSame(fatal, await Assert.ThrowsExactlyAsync<IOException>(() => race));
+        else
+            Assert.AreSame(untrusted, await Assert.ThrowsExactlyAsync<SignalUntrustedCertificateException>(() => race));
+
+        static Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>> Route(int port, Func<Task<Stream>> connect) =>
+            _ => Task.FromResult<RouteConnector.Candidate<Stream>[]>(
+                [new(new RouteHistory.RouteKey("example", port, "192.0.2.1"), _ => connect())]);
+    }
+
     /// <summary>Checks the production and staging fronting paths, provider selection, and user proxy precedence.</summary>
     [TestMethod]
     [DataRow(false)]

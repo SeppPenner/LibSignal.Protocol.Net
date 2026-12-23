@@ -255,13 +255,21 @@ discard partial outcomes after an overall deadline, apply long-term penalties to
 routes when only direct routes succeed, and preserve service backoff across network changes.
 The virtual-clock tests cover interface monitoring by network event and polling, transport
 success and failure before and during the grace period, and proxy versus direct outcome
-classification. Additional Rust connect-state cases still need C# counterparts.
+classification. An untrusted self-issued certificate supplies the error after route exhaustion
+unless a later route connects or returns a fatal error. Its detection uses the .NET chain
+and certificate status. Tests cover loopback certificate rejection and confirmed upgrade
+statuses, including how Retry-After controls service backoff. Additional Rust connect-state
+cases still need C# counterparts.
 
 `SignalGrpcClient` exposes typed requests and responses for all 115 RPCs in the bundled
 service schemas. Local fakes verify every unary route and protobuf type. The receipt,
 donation, credential, configuration, currency, relay and sticker APIs expose converted
 application results. Higher-level conversions and error permutations for some other methods
 still need C# counterparts.
+
+SGX tests check the separate report, signature and report-data rejection paths using recorded
+quotes. Nitro tests assert document, COSE, certificate and signature failures at their respective
+validation steps. Additional upstream SGX collateral and chat-service cases remain open.
 
 The message backup tests exercise account settings and avatar URLs, group snapshots and
 membership records, distribution-list privacy and deletion, chat updates and pin expiry,

@@ -52,21 +52,25 @@ public sealed class NitroAttestationTests
     [TestMethod]
     [DataRow(0L)]
     [DataRow(1798020000L)]
-    public void InvalidCertificateTime(long time) =>
-        Assert.ThrowsExactly<AttestationException>(() => NitroAttestation.VerifyDocument(
+    public void InvalidCertificateTime(long time)
+    {
+        var error = Assert.ThrowsExactly<AttestationException>(() => NitroAttestation.VerifyDocument(
             SgxAttestationTests.Read(FirstFixture), DateTimeOffset.FromUnixTimeSeconds(time)));
+        Assert.AreEqual("The Nitro document certificate chain failed validation.", error.Message);
+    }
 
     /// <summary>Rejects modified Nitro signatures and malformed COSE parameters.</summary>
     [TestMethod]
-    [DataRow("signature")]
-    [DataRow("signature length")]
-    [DataRow("empty payload")]
-    [DataRow("large payload")]
-    [DataRow("header")]
-    public void InvalidCose(string field)
+    [DataRow("signature", "Invalid signature for Nitro document.")]
+    [DataRow("signature length", "Invalid Nitro COSE header, payload or signature length.")]
+    [DataRow("empty payload", "Invalid Nitro COSE header, payload or signature length.")]
+    [DataRow("large payload", "Invalid Nitro COSE header, payload or signature length.")]
+    [DataRow("header", "Invalid Nitro enclave evidence.")]
+    public void InvalidCose(string field, string expected)
     {
         NitroCoseSign1 value = NitroCoseSign1.Parse(SgxAttestationTests.Read(FirstFixture));
-        value.Signature[0] ^= 0xff;
+        if (field == "signature")
+            value.Signature[0] ^= 0xff;
         var writer = new CborWriter();
         writer.WriteStartArray(4);
         writer.WriteByteString(field == "header" ? new byte[] { 1, 2, 3 } : value.Protected);
@@ -80,26 +84,27 @@ public sealed class NitroAttestationTests
         });
         writer.WriteByteString(field == "signature length" ? new byte[97] : value.Signature);
         writer.WriteEndArray();
-        Assert.ThrowsExactly<AttestationException>(() =>
+        var error = Assert.ThrowsExactly<AttestationException>(() =>
             NitroAttestation.VerifyDocument(writer.Encode(), DateTimeOffset.FromUnixTimeSeconds(1684362463)));
+        Assert.AreEqual(expected, error.Message);
     }
 
     /// <summary>Rejects malformed attestation document fields before certificate or signature validation.</summary>
     [TestMethod]
-    [DataRow("non-string key")]
-    [DataRow("module_id")]
-    [DataRow("digest")]
-    [DataRow("timestamp")]
-    [DataRow("empty PCR map")]
-    [DataRow("large PCR map")]
-    [DataRow("PCR index")]
-    [DataRow("PCR length")]
-    [DataRow("empty certificate")]
-    [DataRow("certificate length")]
-    [DataRow("public_key")]
-    [DataRow("user_data")]
-    [DataRow("nonce")]
-    public void InvalidDocument(string field)
+    [DataRow("non-string key", "Invalid Nitro enclave evidence.")]
+    [DataRow("module_id", "Invalid Nitro module ID, digest or timestamp.")]
+    [DataRow("digest", "Invalid Nitro module ID, digest or timestamp.")]
+    [DataRow("timestamp", "Invalid Nitro module ID, digest or timestamp.")]
+    [DataRow("empty PCR map", "The Nitro document has no PCRs.")]
+    [DataRow("large PCR map", "Invalid Nitro PCR data.")]
+    [DataRow("PCR index", "Invalid Nitro PCR data.")]
+    [DataRow("PCR length", "Invalid Nitro PCR data.")]
+    [DataRow("empty certificate", "Missing or invalid Nitro certificate data.")]
+    [DataRow("certificate length", "Missing or invalid Nitro certificate data.")]
+    [DataRow("public_key", "Invalid Nitro document field length for public_key.")]
+    [DataRow("user_data", "Invalid Nitro document field length for user_data.")]
+    [DataRow("nonce", "Invalid Nitro document field length for nonce.")]
+    public void InvalidDocument(string field, string expected)
     {
         NitroCoseSign1 value = NitroCoseSign1.Parse(SgxAttestationTests.Read(FirstFixture));
         var source = new CborReader(value.Payload);
@@ -168,6 +173,6 @@ public sealed class NitroAttestationTests
         cose.WriteEndArray();
         AttestationException error = Assert.ThrowsExactly<AttestationException>(() => NitroAttestation.VerifyDocument(
             cose.Encode(), DateTimeOffset.FromUnixTimeSeconds(1684362463)));
-        Assert.IsFalse(error.Message.Contains("signature", StringComparison.Ordinal));
+        Assert.AreEqual(expected, error.Message);
     }
 }

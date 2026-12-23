@@ -49,7 +49,8 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
                 error => error is RouteInterfaceChangedException or SignalUpgradeException { IsFatal: true },
                 service: new RouteHistory.RouteKey(uri.IdnHost, uri.Port, ""),
                 serviceHistory: network.Services,
-                coolDownService: error => error is SignalUpgradeException upgrade && upgrade.CoolsDownService).ConfigureAwait(false);
+                coolDownService: error => error is SignalUpgradeException upgrade && upgrade.CoolsDownService,
+                diagnoseUntrustedCertificate: true).ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
         {

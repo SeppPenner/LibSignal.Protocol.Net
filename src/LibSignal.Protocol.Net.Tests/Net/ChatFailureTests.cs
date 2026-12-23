@@ -184,6 +184,34 @@ public sealed class ChatFailureTests
         Assert.AreEqual(expected, error.Kind);
     }
 
+    /// <summary>Checks which confirmed HTTP upgrade failures stop route racing and penalize the service.</summary>
+    [TestMethod]
+    [DataRow(400, true, null, true, false)]
+    [DataRow(401, true, null, true, false)]
+    [DataRow(403, true, null, true, false)]
+    [DataRow(429, true, null, true, true)]
+    [DataRow(499, true, null, true, true)]
+    [DataRow(500, true, null, false, false)]
+    [DataRow(508, true, null, true, true)]
+    [DataRow(403, true, "42", true, true)]
+    [DataRow(500, true, "0", true, true)]
+    [DataRow(500, true, "-1", false, false)]
+    [DataRow(500, true, "4294967296", false, false)]
+    [DataRow(429, false, null, false, false)]
+    [DataRow(508, false, "42", false, false)]
+    public void UpgradeOutcomeClassification(int status, bool confirmed, string? retry, bool fatal, bool backoff)
+    {
+        var headers = new Dictionary<string, IEnumerable<string>>();
+        if (confirmed)
+            headers.Add("X-Signal-Timestamp", ["42"]);
+        if (retry is not null)
+            headers.Add("Retry-After", [retry]);
+        var error = new SignalUpgradeException((HttpStatusCode)status, headers, new IOException(), requireConfirmation: true);
+        Assert.AreEqual(confirmed, error.IsServerRejection);
+        Assert.AreEqual(fatal, error.IsFatal);
+        Assert.AreEqual(backoff, error.CoolsDownService);
+    }
+
     /// <summary>Parses well-formed registration lock, delivery failure and challenge bodies.</summary>
     [TestMethod]
     public void RegistrationErrorBodies()

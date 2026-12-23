@@ -54,7 +54,8 @@ internal static class RouteConnector
         IReadOnlyList<Func<CancellationToken, Task<Candidate<T>[]>>> providers, TimeProvider clock, RouteHistory history,
         CancellationToken cancellationToken, Func<Exception, bool>? isFatal = null,
         RouteHistory.RouteKey service = default, RouteHistory? serviceHistory = null,
-        Func<Exception, bool>? coolDownService = null, bool preconnecting = false) where T : IAsyncDisposable
+        Func<Exception, bool>? coolDownService = null, bool preconnecting = false,
+        bool diagnoseUntrustedCertificate = false) where T : IAsyncDisposable
     {
         using var attemptCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CancellationToken token = attemptCancellation.Token;
@@ -66,7 +67,9 @@ internal static class RouteConnector
         TimeSpan lastStart = TimeSpan.Zero;
         TimeSpan? debounceUntil = null;
         TimeSpan failureStart = TimeSpan.MaxValue;
+        TimeSpan certificateFailureStart = TimeSpan.MaxValue;
         ExceptionDispatchInfo? failure = null;
+        ExceptionDispatchInfo? certificateFailure = null;
         bool? serviceSucceeded = null;
         history.RemoveExpired();
         serviceHistory?.RemoveExpired();
@@ -102,6 +105,12 @@ internal static class RouteConnector
                     }
                     catch (Exception error) when (IsRouteFailure(error) && isFatal?.Invoke(error) != true)
                     {
+                        if (diagnoseUntrustedCertificate && attempt.Started < certificateFailureStart &&
+                            SignalUntrustedCertificateException.Find(error) is { } untrustedCertificate)
+                        {
+                            certificateFailureStart = attempt.Started;
+                            certificateFailure = ExceptionDispatchInfo.Capture(untrustedCertificate);
+                        }
                         if (attempt.Started < failureStart)
                         {
                             failureStart = attempt.Started;
@@ -200,7 +209,7 @@ internal static class RouteConnector
                 }
             }
         }
-        failure?.Throw();
+        (certificateFailure ?? failure)?.Throw();
         throw new IOException("No route connected.");
 
         void Enqueue(Candidate<T> route, TimeSpan now, int group, int index) =>
