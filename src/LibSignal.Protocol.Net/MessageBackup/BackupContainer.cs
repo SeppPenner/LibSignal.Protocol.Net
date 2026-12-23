@@ -5,6 +5,7 @@
 #nullable enable
 
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -39,7 +40,9 @@ public static class BackupContainer
             int prefixLength = Math.Min(container.Length, MaximumMetadataLength + 10);
             using var prefix = new MemoryStream(container[..prefixLength].ToArray(), writable: false);
             byte[] metadata = BackupFrames.ReadRecord(prefix, MaximumMetadataLength) ?? throw UnexpectedEof();
-            VerifyMetadata(BackupFrames.Parse(MetadataPb.Parser, metadata));
+            MetadataPb parsed = BackupFrames.Parse(MetadataPb.Parser, metadata);
+            LogMetadataFields(parsed, "unencrypted metadata");
+            VerifyMetadata(parsed, logUnknown: true);
             container = container[(int)prefix.Position..];
         }
         else if (container.Length < Magic.Length + HmacLength)
@@ -118,7 +121,7 @@ public static class BackupContainer
         return output.ToArray();
     }
 
-    private static void VerifyMetadata(MetadataPb metadata)
+    private static void VerifyMetadata(MetadataPb metadata, bool logUnknown = false)
     {
         if (metadata.Pair.Count == 0)
             throw MissingMetadata("pair");
@@ -128,6 +131,8 @@ public static class BackupContainer
 
         foreach (var pair in metadata.Pair)
         {
+            if (logUnknown)
+                LogMetadataFields(pair, "unencrypted metadata 'pair'");
             if (pair.Ct.IsEmpty)
                 throw MissingMetadata("pair.ct");
             CheckMetadataLength("pair.ct", pair.Ct.Length, 48);
@@ -136,6 +141,12 @@ public static class BackupContainer
             CheckMetadataLength("pair.pw_salt", pair.PwSalt.Length, 32);
         }
         CheckMetadataLength("iv", metadata.Iv.Length, 12);
+    }
+
+    private static void LogMetadataFields(IMessage message, string context)
+    {
+        foreach (var field in UnknownBackupField.CollectOwnFields(message))
+            Trace.TraceWarning("{0}: {1}", context, field);
     }
 
     private static void CheckMetadataLength(string field, int actual, int expected)

@@ -211,6 +211,9 @@ The port has these service and platform differences.
 
 ## Stage 8 verification
 
+Debug and Release build with zero warnings. The solution passes 703 unit cases and 84 interop
+cases with zero skips. Stage 8 adds 113 unit cases and 36 interop cases.
+
 The test port includes all 46 resources from `rust/message-backup/tests/res`. The 18 valid
 JSON cases are validated and encrypted in both container formats. The 10 invalid JSON cases
 produce the upstream error text, and the two encrypted upstream cases decrypt to their
@@ -231,6 +234,7 @@ padding sampler uses the operating system CSPRNG. The encryption helper follows 
 bucketed export path. The compression interval and randomized padding APIs can be used by a
 writer that controls DEFLATE block boundaries.
 
-The port includes upstream unit vectors for keys, framing, sizing, unknown fields, and
-scrambling, plus the complete resource-based integration matrix. The rest of the Rust unit
-error permutations, randomized property tests, and CLI harness remain upstream.
+The port includes upstream unit vectors for keys, framing, sizing, unknown fields,
+scrambling, forward secrecy metadata, and attachment locators and pointers, plus the complete
+resource-based integration matrix. The rest of the Rust unit error permutations, randomized
+property tests, and CLI harness remain upstream.

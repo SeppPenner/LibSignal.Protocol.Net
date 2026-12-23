@@ -40,6 +40,15 @@ public sealed record UnknownBackupField(ulong FrameIndex, string Path, int? Fiel
         return found.AsReadOnly();
     }
 
+    internal static bool HasOwnFields(IMessage message) => GetUnknownFields(message) is { } fields && fields.CalculateSize() != 0;
+
+    internal static IReadOnlyList<UnknownBackupField> CollectOwnFields(IMessage message)
+    {
+        var found = new List<UnknownBackupField>();
+        CollectOwnFields(message, 0, "", found);
+        return found;
+    }
+
     private static void Collect(IMessage message, ulong frameIndex, string path, List<UnknownBackupField> found)
     {
         foreach (var field in message.Descriptor.Fields.InDeclarationOrder())
@@ -71,12 +80,12 @@ public sealed record UnknownBackupField(ulong FrameIndex, string Path, int? Fiel
             }
         }
 
-        // Google.Protobuf exposes writing UnknownFieldSet but provides no public accessor
-        // from IMessage. The pinned compiler stores it in this field on generated classes.
-        var storage = UnknownFields.GetOrAdd(message.GetType(), static type =>
-            type.GetField("_unknownFields", BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new ArgumentException("Expected a generated protobuf message."));
-        if (storage.GetValue(message) is not UnknownFieldSet unknown)
+        CollectOwnFields(message, frameIndex, path, found);
+    }
+
+    private static void CollectOwnFields(IMessage message, ulong frameIndex, string path, List<UnknownBackupField> found)
+    {
+        if (GetUnknownFields(message) is not { } unknown)
             return;
 
         using var wire = new MemoryStream(unknown.CalculateSize());
@@ -89,6 +98,16 @@ public sealed record UnknownBackupField(ulong FrameIndex, string Path, int? Fiel
             found.Add(new UnknownBackupField(frameIndex, path, WireFormat.GetTagFieldNumber(tag), null));
             input.SkipLastField();
         }
+    }
+
+    private static UnknownFieldSet? GetUnknownFields(IMessage message)
+    {
+        // Google.Protobuf exposes writing UnknownFieldSet but provides no public accessor
+        // from IMessage. The pinned compiler stores it in this field on generated classes.
+        var storage = UnknownFields.GetOrAdd(message.GetType(), static type =>
+            type.GetField("_unknownFields", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new ArgumentException("Expected a generated protobuf message."));
+        return (UnknownFieldSet?)storage.GetValue(message);
     }
 
     private static void CollectValue(FieldDescriptor field, object? value, ulong frameIndex, string path,

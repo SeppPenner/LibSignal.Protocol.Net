@@ -62,7 +62,7 @@ internal static class RecordRules
     }
 
     internal static string UnknownFieldsDescription(IMessage message) =>
-        UnknownBackupField.Collect(message, 0).Count == 0 ? "no unknown fields" : "unknown fields";
+        UnknownBackupField.HasOwnFields(message) ? "unknown fields" : "no unknown fields";
 
     internal static string Display(float number)
     {
