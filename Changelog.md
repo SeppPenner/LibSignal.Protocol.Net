@@ -15,6 +15,8 @@ Change history
 
   Add all 14 Signal-Android v8.40.2 service schemas and their Google.Protobuf types under `LibSignal.Service.Proto`.
 
+  Add legacy profile field and avatar encryption, message padding, and attachment padding under `LibSignal.Service.Crypto`.
+
   Add production and staging domain fronting, CDN reflector tunnels, SOCKS4 and SOCKS4a, and the upstream Signal TLS proxy configuration. Race resolved routes through the TLS handshake and WebSocket upgrade. Track route outcomes and interface changes, and cache Cloudflare DNS-over-HTTPS results by TTL.
 
   Add bidirectional gRPC for message delivery and identity key checks, additional Signal service descriptors, versioned transport overrides and typed chat and registration error classifications. Verify the TLS route policy with loopback tests and port seeded key transparency, SVRB and message backup properties and validation cases.

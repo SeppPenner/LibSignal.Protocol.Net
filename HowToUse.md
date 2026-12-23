@@ -17,6 +17,19 @@ if (content.DataMessage is { HasBody: true } message)
 byte[] serialized = content.ToByteArray();
 ```
 
+## Encrypt a legacy profile
+
+```csharp
+using LibSignal.Service.Crypto;
+
+var cipher = new ProfileCipher(profileKey);
+byte[] encryptedName = cipher.EncryptName(givenName + "\0" + familyName);
+string decodedName = cipher.DecryptString(encryptedName);
+byte[] encryptedAbout = cipher.EncryptAbout(about);
+```
+
+Use `ProfileCipherOutputStream` to encrypt an avatar and finalize its authentication tag on disposal. `ProfileCipherInputStream` authenticates and buffers the complete avatar before exposing its plaintext.
+
 ## Validate and inspect a message backup
 
 ```csharp
