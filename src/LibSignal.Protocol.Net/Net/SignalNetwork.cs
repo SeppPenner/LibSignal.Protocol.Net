@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/net/src/{env,cdsi,svr2,svrb,enclave,ws}.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using LibSignal.Attest;
+
+namespace LibSignal.Net;
+
+/// <summary>Opens chat, HTTPS and attested enclave connections using a Signal environment.</summary>
+public sealed class SignalNetwork
+{
+    private readonly SignalEnvironment environment;
+    private readonly SignalNetworkOptions options;
+
+    /// <summary>Configures connections for the selected Signal environment.</summary>
+    public SignalNetwork(SignalEnvironment environment, SignalNetworkOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        this.environment = environment;
+        this.options = options ?? new SignalNetworkOptions();
+    }
+
+    /// <summary>Connects to the environment's chat service.</summary>
+    public Task<ChatConnection> ConnectChatAsync(ChatConnectionOptions? chat = null,
+        CancellationToken cancellationToken = default) =>
+        ChatConnection.ConnectAsync(environment, chat, options, cancellationToken);
+
+    /// <summary>Creates a reusable HTTP client for the selected service, with Signal TLS trust and route settings.</summary>
+    public HttpClient CreateHttpClient(SignalServiceEndpoint endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        return new HttpClient(new SignalSockets(options, endpoint.StaticAddresses).CreateHandler())
+        {
+            BaseAddress = endpoint.Address,
+            Timeout = options.RequestTimeout,
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
+    }
+
+    /// <summary>Connects to CDSI and verifies the enclave against the selected environment's measurement.</summary>
+    public async Task<CdsiClient> ConnectCdsiAsync(EnclaveAuth credentials, CancellationToken cancellationToken = default)
+    {
+        byte[] measurement = Convert.FromHexString(environment.CdsiMeasurement);
+        EnclaveConnection connection = await ConnectEnclaveAsync(environment.Cdsi, EnclaveEndpoint.CdsiPath(measurement),
+            credentials, evidence => Cds2Attestation.Start(measurement, evidence.Span, DateTimeOffset.UtcNow),
+            cancellationToken).ConfigureAwait(false);
+        return new CdsiClient(connection);
+    }
+
+    /// <summary>Connects to the current or previous SVR2 enclave using the configured measurement and Raft policy.</summary>
+    public async Task<Svr2Client> ConnectSvr2Async(EnclaveAuth credentials, bool previous = false,
+        CancellationToken cancellationToken = default)
+    {
+        string measurementHex = previous
+            ? environment.PreviousSvr2Measurement ?? throw new InvalidOperationException("This environment has no previous SVR2 enclave.")
+            : environment.Svr2Measurement;
+        byte[] measurement = Convert.FromHexString(measurementHex);
+        EnclaveConnection connection = await ConnectEnclaveAsync(environment.Svr2, EnclaveEndpoint.SgxPath(measurement),
+            credentials, evidence => Svr2Attestation.Start(measurement, evidence.Span, DateTimeOffset.UtcNow),
+            cancellationToken).ConfigureAwait(false);
+        return new Svr2Client(connection);
+    }
+
+    /// <summary>Creates an SVRB client with the current enclave endpoints and Raft groups for the environment.</summary>
+    public SvrbClient CreateSvrbClient(EnclaveAuth credentials)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        return new SvrbClient(environment.SvrbEnclaves.Select(enclave =>
+        {
+            byte[] measurement = Convert.FromHexString(enclave.Measurement);
+            return new SvrbServer(enclave.Config.GroupId, cancellation => ConnectEnclaveAsync(environment.Svrb,
+                EnclaveEndpoint.SgxPath(measurement), credentials,
+                evidence => Svr2Attestation.Start(measurement, evidence.Span, DateTimeOffset.UtcNow, enclave.Config),
+                cancellation));
+        }).ToArray());
+    }
+
+    /// <summary>Connects to a custom Nitro service using a trusted PCR map and Raft policy.</summary>
+    /// <remarks>Libsignal v0.110.0 has no deployed Nitro endpoints or expected PCR values.</remarks>
+    public Task<EnclaveConnection> ConnectNitroAsync(Uri endpoint, EnclaveAuth credentials,
+        IReadOnlyDictionary<int, ReadOnlyMemory<byte>> expectedPcrs, RaftConfig raftConfig,
+        CancellationToken cancellationToken = default) =>
+        ConnectEnclaveAsync(endpoint, [], credentials, options,
+            evidence => NitroAttestation.Start(evidence.Span, expectedPcrs, raftConfig, DateTimeOffset.UtcNow),
+            cancellationToken);
+
+    private Task<EnclaveConnection> ConnectEnclaveAsync(SignalServiceEndpoint service, string path,
+        EnclaveAuth credentials, Func<ReadOnlyMemory<byte>, EnclaveHandshake> authenticate, CancellationToken token)
+    {
+        var uri = new UriBuilder(service.Address) { Scheme = "wss", Path = path }.Uri;
+        return ConnectEnclaveAsync(uri, service.StaticAddresses, credentials, options, authenticate, token);
+    }
+
+    internal static async Task<EnclaveConnection> ConnectEnclaveAsync(Uri uri, IReadOnlyList<IPAddress> fallback,
+        EnclaveAuth credentials, SignalNetworkOptions options, Func<ReadOnlyMemory<byte>, EnclaveHandshake> authenticate,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(options.ConnectTimeout);
+        var headers = new Dictionary<string, string> { ["authorization"] = credentials.GetAuthorizationHeader() };
+        try
+        {
+            var socket = await SignalWebSocket.ConnectAsync(uri, new SignalSockets(options, fallback), options, headers,
+                timeout.Token).ConfigureAwait(false);
+            return await EnclaveConnection.ConnectAsync(socket, authenticate, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("The enclave connection timed out.", error);
+        }
+    }
+}

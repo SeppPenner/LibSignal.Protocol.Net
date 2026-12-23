@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/net/infra/src/dns.rs and rust/net/infra/src/dns/{dns_transport_doh,dns_message}.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace LibSignal.Net;
+
+internal sealed class SignalDns(bool useIpv6, bool useDoh)
+{
+    private static readonly IPAddress CloudflareV4 = IPAddress.Parse("1.1.1.1");
+    private static readonly IPAddress CloudflareV6 = IPAddress.Parse("2606:4700:4700::1111");
+    private static readonly HttpClient Doh = new(new SocketsHttpHandler
+    {
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        UseCookies = false,
+    }) { MaxResponseContentBufferSize = 10240 };
+
+    internal async Task<IPAddress[]> ResolveAsync(string host, IReadOnlyList<IPAddress> fallback,
+        CancellationToken cancellationToken)
+    {
+        if (IPAddress.TryParse(host, out IPAddress? literal))
+            return [literal];
+
+        using (var system = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            system.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                IPAddress[] results = await Dns.GetHostAddressesAsync(host, system.Token).ConfigureAwait(false);
+                var routes = RouteConnector.Interleave(results, useIpv6).ToArray();
+                if (routes.Length != 0)
+                    return routes;
+            }
+            catch (Exception error) when (error is SocketException || error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                // Try the next resolver.
+            }
+        }
+
+        if (useDoh)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            Task<IPAddress[]>[] lookups = useIpv6
+                ? [LookupDohAsync(host, 1, timeout.Token), LookupDohAsync(host, 28, timeout.Token)]
+                : [LookupDohAsync(host, 1, timeout.Token)];
+            var pending = lookups.ToList();
+            while (pending.Count != 0)
+            {
+                Task<IPAddress[]> done = await Task.WhenAny(pending).ConfigureAwait(false);
+                pending.Remove(done);
+                IPAddress[] addresses = await done.ConfigureAwait(false);
+                if (addresses.Length == 0)
+                    continue;
+                if (pending.Count != 0 &&
+                    await Task.WhenAny(pending[0], Task.Delay(100, cancellationToken)).ConfigureAwait(false) == pending[0])
+                    addresses = [.. addresses, .. await pending[0].ConfigureAwait(false)];
+                await timeout.CancelAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                return RouteConnector.Interleave(addresses, useIpv6).ToArray();
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return RouteConnector.Interleave(fallback, useIpv6).ToArray();
+    }
+
+    private async Task<IPAddress[]> LookupDohAsync(string host, ushort type, CancellationToken token)
+    {
+        byte[] query = BuildQuery(host, type);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        List<Task<IPAddress[]>> routes = [QueryAsync(CloudflareV4, query, type, stop.Token)];
+        if (useIpv6)
+            routes.Add(QueryAsync(CloudflareV6, query, type, stop.Token));
+        while (routes.Count != 0)
+        {
+            Task<IPAddress[]> done = await Task.WhenAny(routes).ConfigureAwait(false);
+            routes.Remove(done);
+            IPAddress[] addresses = await done.ConfigureAwait(false);
+            if (addresses.Length != 0)
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+                return addresses;
+            }
+        }
+        return [];
+    }
+
+    private static async Task<IPAddress[]> QueryAsync(IPAddress server, byte[] query, ushort type, CancellationToken token)
+    {
+        try
+        {
+            string encoded = Convert.ToBase64String(query).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                new UriBuilder("https", server.ToString(), 443, "/dns-query", $"?dns={encoded}").Uri)
+            {
+                Version = HttpVersion.Version20,
+                VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            };
+            request.Headers.Accept.ParseAdd("application/dns-message");
+            using HttpResponseMessage response = await Doh.SendAsync(request, token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/dns-message")
+                return [];
+            return ReadResponse(query, await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false), type);
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or InvalidDataException)
+        {
+            return [];
+        }
+    }
+
+    internal static byte[] BuildQuery(string host, ushort type)
+    {
+        byte[] header = new byte[12];
+        RandomNumberGenerator.Fill(header.AsSpan(0, 2));
+        header[2] = 1;
+        header[5] = 1;
+        using var query = new MemoryStream(512);
+        query.Write(header);
+        foreach (string label in host.TrimEnd('.').Split('.'))
+        {
+            if (label.Length is < 1 or > 63 || label.Any(c => c > 127))
+                throw new ArgumentException("Invalid DNS name.", nameof(host));
+            query.WriteByte((byte)label.Length);
+            query.Write(Encoding.ASCII.GetBytes(label));
+        }
+        if (query.Length - header.Length >= 255)
+            throw new ArgumentException("Invalid DNS name.", nameof(host));
+        query.Write([0, (byte)(type >> 8), (byte)type, 0, 1]);
+        return query.ToArray();
+    }
+
+    internal static IPAddress[] ReadResponse(byte[] query, byte[] response, ushort type)
+    {
+        ReadOnlySpan<byte> packet = response;
+        if (packet.Length < query.Length || !packet[..2].SequenceEqual(query.AsSpan(0, 2)) ||
+            (packet[2] & 0xFA) != 0x80 || (packet[3] & 0x0F) != 0 ||
+            packet[4] != 0 || packet[5] != 1 || !packet[12..query.Length].SequenceEqual(query.AsSpan(12)))
+            return [];
+
+        var addresses = new List<IPAddress>();
+        int offset = query.Length;
+        int answers = BinaryPrimitives.ReadUInt16BigEndian(packet[6..]);
+        for (int i = 0; i < answers; i++)
+        {
+            SkipName(packet, ref offset);
+            if (packet.Length - offset < 10)
+                throw new InvalidDataException("Truncated DNS record.");
+            ushort record = BinaryPrimitives.ReadUInt16BigEndian(packet[offset..]);
+            ushort @class = BinaryPrimitives.ReadUInt16BigEndian(packet[(offset + 2)..]);
+            int length = BinaryPrimitives.ReadUInt16BigEndian(packet[(offset + 8)..]);
+            offset += 10;
+            if (packet.Length - offset < length)
+                throw new InvalidDataException("Truncated DNS record data.");
+            if (record == type && @class == 1 && length == (type == 1 ? 4 : 16))
+                addresses.Add(new IPAddress(packet.Slice(offset, length)));
+            offset += length;
+        }
+        return addresses.ToArray();
+    }
+
+    private static void SkipName(ReadOnlySpan<byte> packet, ref int offset)
+    {
+        while (offset < packet.Length)
+        {
+            int length = packet[offset++];
+            if (length == 0)
+                return;
+            if ((length & 0xC0) == 0xC0 && offset < packet.Length)
+            {
+                int pointer = ((length & 0x3F) << 8) | packet[offset++];
+                if (pointer >= 12 && pointer < offset - 2)
+                    return;
+                break;
+            }
+            if (length > 63)
+                break;
+            offset += length;
+        }
+        throw new InvalidDataException("Invalid DNS response name.");
+    }
+}

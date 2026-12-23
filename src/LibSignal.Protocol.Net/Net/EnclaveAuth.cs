@@ -46,5 +46,5 @@ public sealed class EnclaveAuth
     }
 
     /// <summary>Returns the value of the HTTP Authorization header.</summary>
-    public string GetAuthorizationHeader() => "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Username}:{Password}"));
+    public string GetAuthorizationHeader() => SignalCredentials.BasicAuthorization(Username, Password);
 }

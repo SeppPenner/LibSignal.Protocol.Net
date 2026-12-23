@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/net/src/chat.rs, rust/net/src/chat/ws.rs and rust/net/src/connect_state.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.WebSockets;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+using Google.Protobuf;
+using LibSignal.Net.Proto.Chat;
+
+namespace LibSignal.Net;
+
+/// <summary>Options sent in the WebSocket upgrade request.</summary>
+public sealed class ChatConnectionOptions
+{
+    /// <summary>The optional Basic authentication credentials for the device.</summary>
+    public SignalCredentials? Credentials { get; init; }
+
+    /// <summary>Whether to deliver stories to this authenticated device.</summary>
+    public bool ReceiveStories { get; init; }
+
+    /// <summary>The optional Accept-Language header value.</summary>
+    public string? AcceptLanguage { get; init; }
+
+    /// <summary>The application's HTTP User-Agent header value.</summary>
+    public string UserAgent { get; init; } = "LibSignal.Protocol.Net";
+
+    internal IReadOnlyDictionary<string, string> Headers()
+    {
+        var headers = new Dictionary<string, string> { ["user-agent"] = UserAgent };
+        if (Credentials is not null)
+        {
+            headers.Add("authorization", Credentials.Authorization);
+            headers.Add("x-signal-receive-stories", ReceiveStories ? "true" : "false");
+        }
+        if (!string.IsNullOrEmpty(AcceptLanguage))
+            headers.Add("accept-language", AcceptLanguage);
+        return headers;
+    }
+}
+
+/// <summary>A fully received chat response.</summary>
+/// <param name="StatusCode">The HTTP status code in the response envelope.</param>
+/// <param name="Message">The optional HTTP reason phrase.</param>
+/// <param name="Headers">The headers encoded as name and value lines.</param>
+/// <param name="Body">The response payload, if present.</param>
+public sealed record ChatResponse(int StatusCode, string? Message, IReadOnlyList<string> Headers, ReadOnlyMemory<byte>? Body)
+{
+    /// <summary>Throws an exception carrying the response if its status is outside the 2xx range.</summary>
+    public void EnsureSuccess()
+    {
+        if (StatusCode is < 200 or >= 300)
+            throw new ChatResponseException(this);
+    }
+}
+
+/// <summary>A service error returned by a chat API request.</summary>
+public sealed class ChatResponseException : IOException
+{
+    internal ChatResponseException(ChatResponse response) : base($"The chat request returned HTTP {response.StatusCode}.")
+        => Response = response;
+
+    /// <summary>The status code, headers and body returned by the service.</summary>
+    public ChatResponse Response { get; }
+
+    /// <summary>The server's retry delay in seconds, when supplied.</summary>
+    public ulong? RetryAfterSeconds => ChatConnection.ReadNumericHeader(Response.Headers, "retry-after");
+}
+
+/// <summary>A chat connection closed by the peer.</summary>
+public sealed class ChatDisconnectedException : IOException
+{
+    internal ChatDisconnectedException(ushort? closeCode) : base(closeCode is null
+        ? "The peer closed the chat connection."
+        : $"The peer closed the chat connection with code {closeCode}.") => CloseCode = closeCode;
+
+    /// <summary>The peer's WebSocket close code, if supplied.</summary>
+    public ushort? CloseCode { get; }
+}
+
+/// <summary>An authenticated or unauthenticated Signal chat WebSocket connection.</summary>
+public sealed partial class ChatConnection : IAsyncDisposable
+{
+    private readonly SignalWebSocket socket;
+    private readonly Func<CancellationToken, Task<ChatConnection>> connect;
+    private readonly TimeSpan requestTimeout;
+    private readonly CancellationTokenSource stop = new();
+    private readonly CancellationToken stoppedToken;
+    private readonly SemaphoreSlim write = new(1, 1);
+    private readonly ConcurrentDictionary<ulong, TaskCompletionSource<ChatResponse>> pending = new();
+    private readonly Channel<ChatEvent> events = Channel.CreateBounded<ChatEvent>(new BoundedChannelOptions(1024)
+    {
+        SingleWriter = true,
+        SingleReader = true,
+    });
+    private readonly Task<Exception?> completion;
+    private long nextId = -1;
+    private int stopped;
+
+    private ChatConnection(SignalWebSocket socket, Func<CancellationToken, Task<ChatConnection>> connect,
+        TimeSpan requestTimeout)
+    {
+        this.socket = socket;
+        this.connect = connect;
+        this.requestTimeout = requestTimeout;
+        stoppedToken = stop.Token;
+        if (socket.Headers.TryGetValue("x-signal-timestamp", out var timestamps) &&
+            ulong.TryParse(timestamps.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong timestamp))
+            events.Writer.TryWrite(new ChatServerTimestamp(timestamp));
+
+        string[] alerts = socket.Headers.TryGetValue("x-signal-alert", out var values)
+            ? values.SelectMany(SplitAlerts).ToArray()
+            : [];
+        events.Writer.TryWrite(new ChatAlerts(Array.AsReadOnly(alerts)));
+        completion = ReadLoopAsync();
+    }
+
+    /// <summary>Opens a chat WebSocket for the selected environment.</summary>
+    public static Task<ChatConnection> ConnectAsync(SignalEnvironment environment, ChatConnectionOptions? chat = null,
+        SignalNetworkOptions? network = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        SignalServiceEndpoint service = environment.Chat;
+        var uri = new UriBuilder(service.Address) { Scheme = "wss", Path = "/v1/websocket/" }.Uri;
+        return ConnectCoreAsync(uri, chat ?? new(), network ?? new(), service.StaticAddresses, true, cancellationToken);
+    }
+
+    /// <summary>Opens a chat WebSocket at a custom secure URI with the supplied trust policy.</summary>
+    public static Task<ChatConnection> ConnectAsync(Uri uri, ChatConnectionOptions chat,
+        SignalNetworkOptions network, CancellationToken cancellationToken = default) =>
+        ConnectCoreAsync(uri, chat, network, [], false, cancellationToken);
+
+    private static async Task<ChatConnection> ConnectCoreAsync(Uri uri, ChatConnectionOptions chat,
+        SignalNetworkOptions network, IReadOnlyList<IPAddress> fallback, bool useHttp2, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(uri);
+        ArgumentNullException.ThrowIfNull(chat);
+        ArgumentNullException.ThrowIfNull(network);
+        var routes = new SignalSockets(network, fallback);
+        var socket = await SignalWebSocket.ConnectAsync(uri, routes, network, chat.Headers(), token, useHttp2).ConfigureAwait(false);
+        return new ChatConnection(socket, cancellation => ConnectCoreAsync(uri, chat, network, fallback, useHttp2, cancellation),
+            network.RequestTimeout);
+    }
+
+    /// <summary>Whether the chat connection is still accepting requests.</summary>
+    public bool IsConnected => Volatile.Read(ref stopped) == 0;
+
+    /// <summary>Completes on disconnect with the failure cause, or null when closed locally.</summary>
+    public Task<Exception?> Completion => completion;
+
+    /// <summary>Reads notifications in server order. Use one reader per connection.</summary>
+    public IAsyncEnumerable<ChatEvent> ReadEventsAsync(CancellationToken cancellationToken = default) =>
+        events.Reader.ReadAllAsync(cancellationToken);
+
+    /// <summary>Closes this connection and opens a fresh one using the same options.</summary>
+    public async Task<ChatConnection> ReconnectAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await DisposeAsync().ConfigureAwait(false);
+        return await connect(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends a chat request and waits for the response with the matching request ID.</summary>
+    public async Task<ChatResponse> SendAsync(HttpMethod method, string path, ReadOnlyMemory<byte>? body = null,
+        IReadOnlyDictionary<string, string>? headers = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(path);
+        if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal) ||
+            path.Any(c => c <= ' ' || c >= 127 || c == '#'))
+            throw new ArgumentException("Expected a valid request path and optional query.", nameof(path));
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsConnected)
+            throw new IOException("The chat connection is closed.");
+
+        ulong id = unchecked((ulong)Interlocked.Increment(ref nextId));
+        var request = new WebSocketRequestMessage { Id = id, Verb = method.Method, Path = path };
+        if (body is { } content)
+            request.Body = ByteString.CopyFrom(content.Span);
+        if (headers is not null)
+            foreach ((string name, string value) in headers)
+            {
+                if (name.Length == 0 || name.Any(ch => !IsHeaderNameCharacter(ch)) ||
+                    value.Any(ch => ch < 32 && ch != '\t' || ch == 127))
+                    throw new ArgumentException("Invalid chat request header.", nameof(headers));
+                request.Headers.Add($"{name}:{value}");
+            }
+
+        using var timeout = new CancellationTokenSource(requestTimeout);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken, stoppedToken);
+        var response = new TaskCompletionSource<ChatResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!pending.TryAdd(id, response))
+            throw new InvalidOperationException("The generated chat request ID is in use.");
+        try
+        {
+            await WriteAsync(new WebSocketMessage
+            {
+                Type = WebSocketMessage.Types.Type.Request,
+                Request = request,
+            }, wait.Token).ConfigureAwait(false);
+            return await response.Task.WaitAsync(wait.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            if (stoppedToken.IsCancellationRequested)
+                throw await completion.ConfigureAwait(false) ?? new IOException("The chat connection is closed.");
+            throw new TimeoutException("The chat request timed out.");
+        }
+        finally
+        {
+            pending.TryRemove(id, out _);
+        }
+    }
+
+    private async Task WriteAsync(WebSocketMessage message, CancellationToken token)
+    {
+        byte[] packet = message.ToByteArray();
+        await write.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            await socket.SendAsync(packet, stoppedToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            write.Release();
+        }
+    }
+
+    private async Task<Exception?> ReadLoopAsync()
+    {
+        Exception? failure = null;
+        try
+        {
+            while (!stoppedToken.IsCancellationRequested)
+            {
+                EnclaveFrame frame = await socket.ReceiveAsync(stoppedToken).ConfigureAwait(false);
+                if (frame.Type == WebSocketMessageType.Close)
+                    throw new ChatDisconnectedException(frame.CloseCode);
+                if (frame.Type != WebSocketMessageType.Binary)
+                    throw new InvalidDataException("A chat message must be binary.");
+                var packet = WebSocketMessage.Parser.ParseFrom(frame.Payload.Span);
+                if (packet.Type == WebSocketMessage.Types.Type.Response && packet.Request is null && packet.Response is { } response)
+                {
+                    if (!response.HasId || response.Status is < 100 or > 599)
+                        throw new InvalidDataException("Invalid chat response envelope.");
+                    if (pending.TryGetValue(response.Id, out var waiter))
+                        waiter.TrySetResult(new ChatResponse((int)response.Status, response.HasMessage ? response.Message : null,
+                            Array.AsReadOnly(response.Headers.ToArray()), response.HasBody ? response.Body.Memory : null));
+                }
+                else if (packet.Type == WebSocketMessage.Types.Type.Request && packet.Response is null && packet.Request is { } request)
+                {
+                    PublishServerRequest(request);
+                }
+                else
+                {
+                    throw new InvalidDataException("Invalid chat message envelope.");
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            if (!stoppedToken.IsCancellationRequested)
+                failure = error;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref stopped, 1);
+            await stop.CancelAsync().ConfigureAwait(false);
+            events.Writer.TryComplete(failure);
+            await socket.DisposeAsync().ConfigureAwait(false);
+        }
+        return failure;
+    }
+
+    private void PublishServerRequest(WebSocketRequestMessage request)
+    {
+        if (request.Verb != "PUT")
+            return;
+        ChatEvent? delivery = request.Path switch
+        {
+            "/api/v1/queue/empty" => new ChatQueueEmpty(),
+            "/api/v1/message" => new ChatIncomingMessage(request.Id, request.Body.Memory,
+                ReadNumericHeader(request.Headers, "x-signal-timestamp") ?? 0, MakeAcknowledgement(request.Id)),
+            _ => null,
+        };
+        if (delivery is not null && !events.Writer.TryWrite(delivery))
+            throw new IOException("The chat event queue is full.");
+    }
+
+    private Func<int, CancellationToken, Task> MakeAcknowledgement(ulong id)
+    {
+        int sent = 0;
+        return (status, cancellation) =>
+        {
+            if (status is < 100 or > 599)
+                throw new ArgumentOutOfRangeException(nameof(status));
+            cancellation.ThrowIfCancellationRequested();
+            if (Interlocked.Exchange(ref sent, 1) != 0)
+                throw new InvalidOperationException("The delivery was already acknowledged.");
+
+            return WriteAsync(new WebSocketMessage
+            {
+                Type = WebSocketMessage.Types.Type.Response,
+                Response = new WebSocketResponseMessage { Id = id, Status = (uint)status },
+            }, stoppedToken);
+        };
+    }
+
+    internal static ulong? ReadNumericHeader(IEnumerable<string> headers, string key)
+    {
+        ulong? value = null;
+        foreach (string header in headers)
+        {
+            int colon = header.IndexOf(':');
+            if (colon > 0 && header.AsSpan(0, colon).Equals(key, StringComparison.OrdinalIgnoreCase) &&
+                ulong.TryParse(header.AsSpan(colon + 1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong number))
+                value = number;
+        }
+        return value;
+    }
+
+    private static IEnumerable<string> SplitAlerts(string value)
+    {
+        string[] parts = value.Split(',');
+        int count = parts[^1].Length == 0 ? parts.Length - 1 : parts.Length;
+        return parts.Take(count).Select(part => part.Trim());
+    }
+
+    private static bool IsHeaderNameCharacter(char ch) =>
+        char.IsAsciiLetterOrDigit(ch) || "!#$%&'*+-.^_`|~".Contains(ch, StringComparison.Ordinal);
+
+    /// <summary>Stops receiving events and releases the socket.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref stopped, 1) == 0)
+            await stop.CancelAsync().ConfigureAwait(false);
+        await completion.ConfigureAwait(false);
+    }
+}
