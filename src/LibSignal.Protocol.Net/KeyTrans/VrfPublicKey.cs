@@ -42,7 +42,7 @@ public sealed class VrfPublicKey
         challenge.Clear();
         proof.Slice(32, 16).CopyTo(challenge);
         Scalar negativeChallenge = -Scalar.FromBytesModOrder(challenge);
-        EdwardsPoint h = HashToCurve(message);
+        EdwardsPoint h = HashToCurve(encoded, message);
         EdwardsPoint u = Multiply(BasePoint, s).Add(Multiply(point, negativeChallenge));
         EdwardsPoint v = Multiply(h, s).Add(Multiply(gamma, negativeChallenge));
 
@@ -68,7 +68,7 @@ public sealed class VrfPublicKey
         return hash[..32].ToArray();
     }
 
-    private EdwardsPoint HashToCurve(ReadOnlySpan<byte> message)
+    internal static EdwardsPoint HashToCurve(ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> message)
     {
         using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
         Span<byte> hash = stackalloc byte[64];
@@ -77,7 +77,7 @@ public sealed class VrfPublicKey
         for (int counter = 0; counter <= byte.MaxValue; counter++)
         {
             sha512.AppendData([3, 1]);
-            sha512.AppendData(encoded);
+            sha512.AppendData(publicKey);
             sha512.AppendData(message);
             suffix[0] = (byte)counter;
             sha512.AppendData(suffix);

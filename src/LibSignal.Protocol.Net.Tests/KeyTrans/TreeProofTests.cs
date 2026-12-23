@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Google.Protobuf;
 using LibSignal.KeyTrans;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -79,5 +80,63 @@ public sealed class TreeProofTests
         Assert.ThrowsExactly<KeyTransparencyException>(() => new ImplicitTree(1, 1));
         Assert.ThrowsExactly<KeyTransparencyException>(() => new ImplicitTree(0, LeftBalancedTree.MaxSize + 1));
         Assert.IsNull(ImplicitTree.NextMonitor([ulong.MaxValue]));
+    }
+
+    /// <summary>Exercises the upstream root, frontier, monitoring path and next monitor properties with seeded inputs.</summary>
+    [TestMethod]
+    [DataRow(0x5150)]
+    [DataRow(0x2026)]
+    [DataRow(0xCA1)]
+    public void ImplicitTreeProperties(int seed)
+    {
+        var random = new Random(seed);
+        for (int i = 0; i < 512; i++)
+        {
+            ulong n = (ulong)random.NextInt64(1, i % 2 == 0 ? 64 : (long)LeftBalancedTree.MaxSize + 1);
+            ulong start = (ulong)random.NextInt64((long)n);
+            var tree = new ImplicitTree(start, n);
+            ulong root = tree.Root;
+            ulong halfWidth = (1UL << LeftBalancedTree.Level(root)) - 1;
+            string context = $"Seed {seed}, sample {i}, start {start}, size {n}";
+            Assert.IsTrue(start <= root && root < n, context);
+            Assert.IsTrue(root - halfWidth <= start && root + halfWidth >= n - 1, context);
+
+            List<ulong> frontier = tree.Frontier();
+            int height = BitOperations.Log2(n);
+            Assert.IsTrue(frontier.Count <= height + 1, context);
+            Assert.AreEqual(n - 1, frontier[^1], context);
+            Assert.IsTrue(frontier.All(node => start <= node && node < n), context);
+
+            ulong entry = (i % 3) switch
+            {
+                0 => start,
+                1 => n - 1,
+                _ => (ulong)random.NextInt64((long)start, (long)n),
+            };
+            Assert.IsTrue(tree.FullMonitoringPath(entry).Count <= 2 * height + 2, context);
+            ulong after = n + (ulong)random.Next(63);
+            Assert.ThrowsExactly<KeyTransparencyException>(() => tree.FullMonitoringPath(after), context);
+            if (start > 0)
+                Assert.ThrowsExactly<KeyTransparencyException>(() => tree.FullMonitoringPath(start - 1), context);
+
+            ulong[] entries = Enumerable.Range(0, random.Next(1, 8))
+                .Select(_ => (ulong)random.NextInt64(random.Next(2) == 0 ? 64 : (long)LeftBalancedTree.MaxSize)).ToArray();
+            ulong min = entries.Min();
+            ulong? next = ImplicitTree.NextMonitor(entries);
+            Assert.IsTrue(next > min && next <= 2 * min + 2, context);
+        }
+    }
+
+    /// <summary>Runs the upstream encode-to-curve termination test over seeded public inputs.</summary>
+    [TestMethod]
+    public void VrfEncodingTerminates()
+    {
+        var random = new Random(0x7507);
+        Span<byte> data = stackalloc byte[34];
+        for (int i = 0; i < 256; i++)
+        {
+            random.NextBytes(data);
+            _ = VrfPublicKey.HashToCurve(data[..32], data[32..]);
+        }
     }
 }

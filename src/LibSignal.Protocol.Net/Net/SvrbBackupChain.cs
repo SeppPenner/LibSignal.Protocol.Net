@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.WebSockets;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Threading;
@@ -45,8 +46,13 @@ public static class SvrbBackupChain
     public static byte[] CreateNew(ISvrbBackend backend, BackupKey backupKey) => Prepare(backend, backupKey).ToByteArray();
 
     /// <summary>Stores the previous recovery plan, when needed, and prepares metadata for the next backup file.</summary>
-    public static async Task<BackupStoreResult> StoreAsync(IReadOnlyList<ISvrbBackend> current, IReadOnlyList<ISvrbBackend> previous,
-        BackupKey backupKey, ReadOnlyMemory<byte> previousData, CancellationToken cancellationToken = default)
+    public static Task<BackupStoreResult> StoreAsync(IReadOnlyList<ISvrbBackend> current, IReadOnlyList<ISvrbBackend> previous,
+        BackupKey backupKey, ReadOnlyMemory<byte> previousData, CancellationToken cancellationToken = default) =>
+        StoreAsync(current, previous, backupKey, previousData, TimeProvider.System, cancellationToken);
+
+    internal static async Task<BackupStoreResult> StoreAsync(IReadOnlyList<ISvrbBackend> current,
+        IReadOnlyList<ISvrbBackend> previous, BackupKey backupKey, ReadOnlyMemory<byte> previousData, TimeProvider clock,
+        CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(current.Count);
         NextBackupPb prior = Parse(NextBackupPb.Parser, previousData, SvrbError.InvalidPreviousBackup);
@@ -81,7 +87,8 @@ public static class SvrbBackupChain
         {
             await Task.WhenAll(current.Select(async b =>
                 await b.FinalizeAsync(upload, cancellationToken).ConfigureAwait(false))).ConfigureAwait(false);
-            await Task.WhenAll(previous.Select((backend, index) => RemoveOne(backend, index, cancellationToken))).ConfigureAwait(false);
+            await Task.WhenAll(previous.Select((backend, index) => RemoveOne(backend, index, clock, cancellationToken)))
+                .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
         }
 
@@ -89,8 +96,12 @@ public static class SvrbBackupChain
     }
 
     /// <summary>Recovers the file token from the first valid combination of backup backend and metadata entry.</summary>
-    public static async Task<BackupRestoreResult> RestoreAsync(IReadOnlyList<ISvrbBackend> backends,
-        BackupKey backupKey, ReadOnlyMemory<byte> fileMetadata, CancellationToken cancellationToken = default)
+    public static Task<BackupRestoreResult> RestoreAsync(IReadOnlyList<ISvrbBackend> backends,
+        BackupKey backupKey, ReadOnlyMemory<byte> fileMetadata, CancellationToken cancellationToken = default) =>
+        RestoreAsync(backends, backupKey, fileMetadata, TimeProvider.System, cancellationToken);
+
+    internal static async Task<BackupRestoreResult> RestoreAsync(IReadOnlyList<ISvrbBackend> backends,
+        BackupKey backupKey, ReadOnlyMemory<byte> fileMetadata, TimeProvider clock, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(backends.Count);
         MetadataPb metadata = Parse(MetadataPb.Parser, fileMetadata, SvrbError.InvalidMetadata);
@@ -102,7 +113,7 @@ public static class SvrbBackupChain
         for (int i = 0; i < backends.Count; i++)
             for (int j = 0; j < metadata.Pair.Count; j++)
                 attempts.Add(TryRestore(backends[i], backupKey, metadata.Iv, metadata.Pair[j],
-                    i * metadata.Pair.Count + j, cancellation.Token));
+                    i * metadata.Pair.Count + j, clock, cancellation.Token));
 
         Exception? mostImportant = null;
         while (attempts.Count > 0)
@@ -123,11 +134,14 @@ public static class SvrbBackupChain
     }
 
     /// <summary>Removes the backup from all configured backends and reports failures from current backends.</summary>
-    public static async Task RemoveAsync(IReadOnlyList<ISvrbBackend> current, IReadOnlyList<ISvrbBackend> previous,
-        CancellationToken cancellationToken = default)
+    public static Task RemoveAsync(IReadOnlyList<ISvrbBackend> current, IReadOnlyList<ISvrbBackend> previous,
+        CancellationToken cancellationToken = default) => RemoveAsync(current, previous, TimeProvider.System, cancellationToken);
+
+    internal static async Task RemoveAsync(IReadOnlyList<ISvrbBackend> current, IReadOnlyList<ISvrbBackend> previous,
+        TimeProvider clock, CancellationToken cancellationToken = default)
     {
         Exception?[] errors = await Task.WhenAll(current.Concat(previous).Select((backend, index) =>
-            RemoveOne(backend, index, cancellationToken))).ConfigureAwait(false);
+            RemoveOne(backend, index, clock, cancellationToken))).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         Exception? mostImportant = errors.Take(current.Count).OfType<Exception>().Aggregate(
             (Exception?)null, (prior, next) => Prioritize(prior, next));
@@ -179,11 +193,12 @@ public static class SvrbBackupChain
     }
 
     private static async Task<(BackupRestoreResult? Result, Exception? Error)> TryRestore(ISvrbBackend backend,
-        BackupKey backupKey, ByteString nonce, MetadataPb.Types.Pair pair, int position, CancellationToken cancellationToken)
+        BackupKey backupKey, ByteString nonce, MetadataPb.Types.Pair pair, int position, TimeProvider clock,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await Delay(position, cancellationToken).ConfigureAwait(false);
+            await Delay(position, clock, cancellationToken).ConfigureAwait(false);
             byte[] password = backupKey.DeriveForwardSecrecyPassword(pair.PwSalt.Span);
             byte[] salt;
             try
@@ -250,11 +265,12 @@ public static class SvrbBackupChain
         mac.GetHashAndReset(output);
     }
 
-    private static async Task<Exception?> RemoveOne(ISvrbBackend backend, int index, CancellationToken cancellationToken)
+    private static async Task<Exception?> RemoveOne(ISvrbBackend backend, int index, TimeProvider clock,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await Delay(index, cancellationToken).ConfigureAwait(false);
+            await Delay(index, clock, cancellationToken).ConfigureAwait(false);
             await backend.RemoveAsync(cancellationToken).ConfigureAwait(false);
             return null;
         }
@@ -264,10 +280,10 @@ public static class SvrbBackupChain
         }
     }
 
-    private static Task Delay(int index, CancellationToken cancellationToken) =>
-        Task.Delay(TimeSpan.FromMilliseconds(index * (double)ConnectionDelayMilliseconds), cancellationToken);
+    private static Task Delay(int index, TimeProvider clock, CancellationToken cancellationToken) =>
+        Task.Delay(TimeSpan.FromMilliseconds(index * (double)ConnectionDelayMilliseconds), clock, cancellationToken);
 
-    private static Exception Prioritize(Exception? prior, Exception next) =>
+    internal static Exception Prioritize(Exception? prior, Exception next) =>
         prior is null || Priority(next) < Priority(prior) ? next : prior;
 
     private static int Priority(Exception error) => error switch
@@ -275,12 +291,15 @@ public static class SvrbBackupChain
         SvrbException { Error: SvrbError.InvalidPreviousBackup } => 0,
         SvrbException { Error: SvrbError.InvalidMetadata } => 1,
         AttestationException => 3,
-        SvrbException { ResponseStatus: Status.Missing } => 8,
-        SvrbException { Error: SvrbError.RestoreFailed } => 7,
+        SvrbException { ResponseStatus: Status.Missing } => 10,
+        SvrbException { Error: SvrbError.RestoreFailed } => 9,
         SvrbException => 4,
         CryptographicException => 2,
-        IOException => 6,
-        _ => 6,
+        SignalUpgradeException { RetryAfterSeconds: not null } => 5,
+        WebSocketException => 6,
+        SignalUpgradeException => 7,
+        TimeoutException => 8,
+        _ => 7,
     };
 
     private static T Parse<T>(MessageParser<T> parser, ReadOnlyMemory<byte> bytes, SvrbError error) where T : IMessage<T>

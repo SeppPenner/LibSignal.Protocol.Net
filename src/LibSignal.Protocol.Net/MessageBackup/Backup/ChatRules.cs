@@ -143,7 +143,7 @@ internal sealed class ChatRules(RecipientRules recipients, ulong backupTime, Bac
             UpdateRules.Author(item.UpdateMessage, author);
         }
         if (purpose == BackupPurpose.TakeoutExport && item.ViewOnceMessage?.Attachment is not null)
-            throw Error("expiration too soon: expiration timers are not allowed for takeout_export");
+            throw Error("expiration too soon: expiration timers are not allowed for takeout-export");
 
         string itemName = ItemName(item);
         if (item.Revisions.Count != 0 && itemName is not ("Standard" or "DirectStoryReply"))
@@ -246,7 +246,7 @@ internal sealed class ChatRules(RecipientRules recipients, ulong backupTime, Bac
         if (!start.HasValue && shouldExpire)
             throw Error("item has been read/sent but expiration timer has not started");
         if (purpose == BackupPurpose.TakeoutExport)
-            throw Error("expiration too soon: expiration timers are not allowed for takeout_export");
+            throw Error("expiration too soon: expiration timers are not allowed for takeout-export");
         ulong minimum = purpose == BackupPurpose.RemoteBackup ? OneDay : 0;
         if (start is not ulong begins)
         {

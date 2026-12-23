@@ -125,7 +125,7 @@ internal readonly struct ImplicitTree
         return (positions.IndexOf(result), result);
     }
 
-    private List<ulong> Frontier()
+    internal List<ulong> Frontier()
     {
         ulong position = Root;
         var frontier = new List<ulong> { position };

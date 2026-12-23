@@ -7,15 +7,19 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.AccountKeys;
+using LibSignal.Attest;
 using LibSignal.Net;
 using LibSignal.Protocol.Net.Tests.Svrb;
 using LibSignal.Svrb;
 using LibSignal.Svrb.Proto;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Backup4 = LibSignal.Svrb.Backup4;
 using Status = LibSignal.Svrb.Proto.Response4.Types.Status;
@@ -193,6 +197,127 @@ public sealed class SvrbBackupChainTests
         }
     }
 
+    /// <summary>Restores the last published backup after seeded uploads, crashes and enclave migrations.</summary>
+    [TestMethod]
+    [DataRow(0x5150)]
+    [DataRow(0x2026)]
+    [DataRow(0xAD)]
+    [DataRow(0xFEED)]
+    public async Task LatestBackupSurvivesSeededSchedules(int seed)
+    {
+        var random = new Random(seed);
+        var clock = new FakeTimeProvider();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        for (int scenario = 0; scenario < 32; scenario++)
+        {
+            var plans = new Dictionary<string, byte[]>();
+            var backends = new List<FakeBackend> { new(plans) };
+            int current = 1;
+            ReadOnlyMemory<byte> privateState = SvrbBackupChain.CreateNew(backends[0], Key);
+            BackupStoreResult latest = await Upload();
+            privateState = latest.NextBackupData;
+
+            int steps = random.Next(20);
+            for (int step = 0; step < steps; step++)
+            {
+                switch (random.Next(8))
+                {
+                    case 0:
+                        await Upload();
+                        break;
+                    case 1:
+                        latest = await Upload();
+                        break;
+                    case 2:
+                        latest = await Upload();
+                        privateState = latest.NextBackupData;
+                        break;
+                    case 3:
+                        await Restore();
+                        break;
+                    case 4:
+                        backends.Insert(0, new FakeBackend(plans));
+                        current++;
+                        break;
+                    case 5:
+                        if (current > 1)
+                            current--;
+                        break;
+                    case 6:
+                        if (backends.Count > current && backends.Take(backends.Count - 1).Any(backend => backend.HasData))
+                            backends.RemoveAt(backends.Count - 1);
+                        break;
+                    case 7:
+                        var failing = backends[random.Next(current)];
+                        failing.FailWrites = true;
+                        try
+                        {
+                            await Upload();
+                        }
+                        catch (IOException)
+                        {
+                            // A restore can supply prior data without requiring a write.
+                        }
+                        finally
+                        {
+                            failing.FailWrites = false;
+                        }
+                        break;
+                }
+            }
+            await Restore();
+
+            async Task<BackupStoreResult> Upload()
+            {
+                Task<BackupStoreResult> store = SvrbBackupChain.StoreAsync(backends.Take(current).ToArray(),
+                    backends.Skip(current).ToArray(), Key, privateState, clock, stop.Token);
+                clock.Advance(TimeSpan.FromSeconds(2));
+                return await store.WaitAsync(stop.Token);
+            }
+
+            async Task Restore()
+            {
+                Task<BackupRestoreResult> restore = SvrbBackupChain.RestoreAsync(backends, Key, latest.Metadata, clock, stop.Token);
+                clock.Advance(TimeSpan.FromSeconds(2));
+                BackupRestoreResult result = await restore.WaitAsync(stop.Token);
+                CollectionAssert.AreEqual(latest.ForwardSecrecyToken.ToArray(), result.ForwardSecrecyToken.ToArray(),
+                    $"Seed {seed}, schedule {scenario}");
+                privateState = result.NextBackupData;
+            }
+        }
+    }
+
+    /// <summary>Checks every ordered pair in the upstream error priority list, including stable ties.</summary>
+    [TestMethod]
+    public void BackupErrorPriority()
+    {
+        for (int first = 0; first < 11; first++)
+        {
+            for (int second = 0; second < 11; second++)
+            {
+                Exception a = MakeError(first);
+                Exception b = MakeError(second);
+                Assert.AreSame(first <= second ? a : b, SvrbBackupChain.Prioritize(a, b), $"First {first}, second {second}");
+            }
+        }
+
+        static Exception MakeError(int rank) => rank switch
+        {
+            0 => new SvrbException(SvrbError.InvalidPreviousBackup),
+            1 => new SvrbException(SvrbError.InvalidMetadata),
+            2 => new CryptographicException(),
+            3 => new AttestationException("attestation"),
+            4 => new SvrbException(SvrbError.BadResponseStatus, status: Status.Error),
+            5 => new SignalUpgradeException(HttpStatusCode.TooManyRequests,
+                new Dictionary<string, IEnumerable<string>> { ["retry-after"] = ["1"] }, new IOException(), false),
+            6 => new WebSocketException(),
+            7 => new SignalUpgradeException(HttpStatusCode.BadGateway, null, new IOException(), true),
+            8 => new TimeoutException(),
+            9 => new SvrbException(SvrbError.RestoreFailed),
+            _ => new SvrbException(SvrbError.BadResponseStatus, status: Status.Missing),
+        };
+    }
+
     private sealed class FakeBackend(Dictionary<string, byte[]>? sharedPlans = null) : ISvrbBackend
     {
         private readonly Dictionary<string, byte[]> plans = sharedPlans ?? [];
@@ -202,7 +327,8 @@ public sealed class SvrbBackupChainTests
         internal int FinalizeCalls { get; private set; }
         internal int RestoreCalls { get; private set; }
         internal int RemoveCalls { get; private set; }
-        internal bool FailWrites { get; init; }
+        internal bool FailWrites { get; set; }
+        internal bool HasData => stored is not null;
 
         /// <inheritdoc/>
         public Backup4 Prepare(ReadOnlySpan<byte> password)
@@ -226,6 +352,7 @@ public sealed class SvrbBackupChainTests
         /// <inheritdoc/>
         public Task<byte[]> RestoreAsync(ReadOnlyMemory<byte> password, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             RestoreCalls++;
             if (stored is null)
                 throw new SvrbException(SvrbError.BadResponseStatus, status: Status.Missing);

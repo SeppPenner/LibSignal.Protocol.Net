@@ -40,14 +40,19 @@ public static class BackupSizing
     /// Samples the number of zero bytes to append after gzip compression, given the largest actual
     /// chat item DEFLATE block in uncompressed bytes and the compressed stream length.
     /// </summary>
-    public static ulong PaddingSize(ulong maxIntervalBytes, ulong compressedLength)
+    public static ulong PaddingSize(ulong maxIntervalBytes, ulong compressedLength) =>
+        PaddingSize(maxIntervalBytes, compressedLength, RandomNumberGenerator.Fill);
+
+    internal delegate void FillRandomBytes(Span<byte> destination);
+
+    internal static ulong PaddingSize(ulong maxIntervalBytes, ulong compressedLength, FillRandomBytes fill)
     {
         double sigma = NoiseScale * Math.Max(maxIntervalBytes, MinimumIntervalBytes) / Sensitivity;
         Span<byte> randomness = stackalloc byte[16];
         double sample;
         do
         {
-            RandomNumberGenerator.Fill(randomness);
+            fill(randomness);
             const double scale = 1.0 / (1UL << 53);
             double radius = ((BinaryPrimitives.ReadUInt64LittleEndian(randomness) >> 11) + 1) * scale;
             double angle = (BinaryPrimitives.ReadUInt64LittleEndian(randomness[8..]) >> 11) * scale;
