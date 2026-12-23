@@ -34,6 +34,7 @@ interop tests against the official library green, then commit and push to master
 | 8 | Message backup | rust/message-backup | Upstream fixtures and official Node interop | ported with gaps below |
 | 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
 | 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | partially complete |
+| 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | in progress |
 | 9a | Service layer part 1: all libsignal-service protobufs, attachment and profile crypto, padding, message models | Signal-Android lib/libsignal-service | ported Java/Kotlin tests | open |
 | 9b | Service layer part 2: REST and websocket service APIs on top of `LibSignal.Net` (keys, messages, attachments and CDNs, profiles, groups v2, storage service, devices, registration, linking) | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
 | 9c | Service layer part 3: message sender and receiver pipelines, sync messages, receipts, retries, groups v2 operations, storage service records, account manager, prekey refresh, contact discovery, PIN backup | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
@@ -239,9 +240,8 @@ the local Node oracle.
 
 ### Stage 7b follow-up
 
-- The generic HTTPS client uses direct and reflector transport routes. HTTP/1.1 domain-fronted
-  path rewriting is wired into the WebSocket connector. See Stage 7c for the connect-state port
-  and remaining coverage.
+- Stage 7d completes domain-fronted generic HTTPS routing. See Stage 7c for the connect-state
+  port and remaining coverage.
 - See Stage 7c for the typed gRPC surface and the remaining service and attestation coverage.
 - The existing provisioning v1 sender rejects non-contributory public keys. Stage 7b retains
   that validation. Live-service and fixture collection runs are outside the local test suite.
@@ -286,6 +286,15 @@ payloads. Additional upstream cases remain open for chat style, quotes, links, r
 stickers, contact attachments, gift badges, and backup utility and frame tests. The resource
 fixtures and Node oracle exercise some of those paths, with incomplete upstream unit-case
 coverage.
+
+## Stage 7d verification
+
+- Generic HTTPS applies the winning route's HTTP authority and path prefix after TLS route
+  selection. It preserves the escaped request path and query and uses the selected TLS name,
+  roots and ALPN through direct, explicit-proxy and CDN reflector transports. Loopback tests
+  cover reused HTTP/1.1 connections, HTTP/2 streaming on a configured HTTP/2 front, and generic
+  chat HTTPS fallback to the deployed HTTP/1.1 fronting configuration. The deployed gRPC
+  client requires an HTTP/2 route.
 
 ## Stage 8 verification
 

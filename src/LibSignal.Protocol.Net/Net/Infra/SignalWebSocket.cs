@@ -79,7 +79,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
                 SignalSockets sockets = routes.ForPeer(peer);
                 SignalWebSocket connected = await ConnectSingleAsync(connectUri,
                     sockets.CreateHandler(route, uri, userAgent, useHttp2, usePreconnect), network, connectHeaders, attempt,
-                    useHttp2: useHttp2 && route.DomainFront is null, requireConfirmation: useHttp2).ConfigureAwait(false);
+                    useHttp2: route.DomainFront?.Http2 ?? useHttp2, requireConfirmation: useHttp2).ConfigureAwait(false);
                 if (sockets.LocalAddress is { } local)
                     connected.NetworkAddresses = (peer.Address, local);
                 return connected;
@@ -122,7 +122,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             {
                 var connection = await sockets.ForPeer(peer)
                     .ConnectServiceTlsAsync(route, uri, userAgent, useHttp2, true, connect).ConfigureAwait(false);
-                var savedRoute = new SignalSockets.TlsRoute(sockets.RouteKey(uri, route, peer), useHttp2 && route.DomainFront is null);
+                var savedRoute = new SignalSockets.TlsRoute(sockets.RouteKey(uri, route, peer), route.DomainFront?.Http2 ?? useHttp2);
                 return new Preconnection(savedRoute, connection, network.TimeProvider.GetTimestamp());
             }
         }

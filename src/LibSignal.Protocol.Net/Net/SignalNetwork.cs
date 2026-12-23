@@ -66,7 +66,8 @@ public sealed class SignalNetwork
             BaseAddress = endpoint.Address,
             Timeout = options.RequestTimeout,
             DefaultRequestVersion = endpoint.Address == environment.Chat.Address ? HttpVersion.Version20 : HttpVersion.Version11,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            DefaultVersionPolicy = endpoint.Address == environment.Chat.Address && options.DomainFronting != SignalDomainFronting.Disabled
+                ? HttpVersionPolicy.RequestVersionOrLower : HttpVersionPolicy.RequestVersionExact,
         };
     }
 

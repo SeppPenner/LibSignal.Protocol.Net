@@ -223,9 +223,10 @@ public sealed class SignalGrpcTests
 
     /// <summary>Exchanges frames before the client closes its send stream and observes the final status.</summary>
     [TestMethod]
-    [DataRow(false, 0)]
-    [DataRow(true, 7)]
-    public async Task BidirectionalStreaming(bool keys, int status)
+    [DataRow(false, 0, false)]
+    [DataRow(true, 7, false)]
+    [DataRow(false, 0, true)]
+    public async Task BidirectionalStreaming(bool keys, int status, bool fronted)
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var tls = new LocalSignalWebSocket();
@@ -239,8 +240,10 @@ public sealed class SignalGrpcTests
         await using var app = builder.Build();
         string path = keys ? "/org.signal.chat.keys.KeysAnonymous/CheckIdentityKeys"
             : "/org.signal.chat.messages.Messages/GetMessages";
-        app.MapPost(path, async context =>
+        app.MapPost(fronted ? "/service" + path : path, async context =>
         {
+            if (fronted)
+                Assert.AreEqual("front.example", context.Request.Host.Value);
             context.Response.ContentType = "application/grpc";
             context.Response.DeclareTrailer("grpc-status");
             byte[] frame = new byte[5];
@@ -255,10 +258,11 @@ public sealed class SignalGrpcTests
             context.Response.AppendTrailer("grpc-status", status.ToString(System.Globalization.CultureInfo.InvariantCulture));
         });
         await app.StartAsync(stop.Token);
-        var address = new UriBuilder(System.Linq.Enumerable.Single(app.Urls)) { Host = "localhost" }.Uri;
+        var address = new UriBuilder(System.Linq.Enumerable.Single(app.Urls)) { Host = fronted ? "service.invalid" : "localhost" }.Uri;
         var options = new SignalNetworkOptions { Tls = tls.Trust, UseIpv6 = false, UseDnsOverHttps = false };
+        var front = new SignalCensorshipRoutes.Front("localhost", "front.example", "/service", tls.Trust, address.Port, Http2: true);
         using var invoker = new HttpMessageInvoker(new SignalSockets(options, [IPAddress.Loopback], address.IdnHost)
-            .CreateHttpServiceHandler(address));
+            .CreateHttpServiceHandler(address, configuredRoutes: fronted ? [new(front)] : null));
         using var client = new SignalGrpcClient(address, invoker, new Dictionary<string, string>(), options, ownsTransport: false);
         if (keys)
             await Exchange(KeysRpc.KeysReflection.Descriptor.FindTypeByName<Google.Protobuf.Reflection.ServiceDescriptor>("KeysAnonymous")

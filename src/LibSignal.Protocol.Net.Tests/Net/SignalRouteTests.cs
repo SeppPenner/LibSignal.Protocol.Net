@@ -9,6 +9,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Threading;
@@ -350,6 +352,109 @@ public sealed class SignalRouteTests
             new Dictionary<string, string>(), local.Token, configuredRoutes: [new(front)]);
         CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, (await connected.ReceiveAsync(local.Token)).Payload.ToArray());
         await server;
+    }
+
+    /// <summary>Applies the winning HTTPS route's authority and path for both new and pooled requests.</summary>
+    [TestMethod]
+    [DataRow(false, false, false, false)]
+    [DataRow(true, false, false, false)]
+    [DataRow(true, false, false, true)]
+    [DataRow(false, true, false, false)]
+    [DataRow(true, true, false, false)]
+    [DataRow(false, false, true, false)]
+    [DataRow(true, false, true, false)]
+    public async Task HttpsRoutePathAndAuthority(bool fronted, bool explicitProxy, bool reflector, bool preferHttp2)
+    {
+        using var service = new LocalSignalWebSocket();
+        using var outer = new LocalSignalWebSocket();
+        using var tcpProxy = new TcpListener(IPAddress.Loopback, 0);
+        Uri? proxy = null;
+        if (explicitProxy)
+        {
+            tcpProxy.Start();
+            proxy = new Uri($"http://127.0.0.1:{((IPEndPoint)tcpProxy.LocalEndpoint).Port}");
+        }
+        var options = new SignalNetworkOptions { Tls = service.Trust, Proxy = proxy, UseDnsOverHttps = false, UseIpv6 = false };
+        var front = new SignalCensorshipRoutes.Front("localhost", "front.example", "/service", service.Trust, service.Uri.Port);
+        var tunnel = new SignalCensorshipRoutes.Front("localhost", "tunnel.example", "/tls-tunnel", outer.Trust, outer.Uri.Port);
+        Uri address = new UriBuilder("https", fronted ? "service.invalid" : "localhost", service.Uri.Port).Uri;
+        SignalCensorshipRoutes.Route route = new(fronted ? front : null, reflector ? tunnel : null);
+        SignalCensorshipRoutes.Route[] routes = fronted && !explicitProxy && !reflector ? [new(), route] : [route];
+        string prefix = fronted ? front.PathPrefix : "";
+        string authority = fronted ? front.HttpHost : address.Authority;
+        Task server = service.RunTlsAsync(async (stream, token) =>
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                string request = await LocalSignalWebSocket.ReadHeaderAsync(stream, token);
+                StringAssert.StartsWith(request, $"GET {prefix}/v1/a%2Fb?key=%2B&index={i} HTTP/1.1\r\n");
+                StringAssert.Contains(request, $"Host: {authority}\r\n");
+                await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"u8.ToArray(), token);
+            }
+        });
+        Task relay = explicitProxy ? RunExplicitProxyAsync() : reflector ? outer.RunAsync(RunReflectorAsync) : Task.CompletedTask;
+        using (var client = new HttpClient(new SignalSockets(options, []).CreateHttpServiceHandler(address,
+            "test-client", routes)))
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var target = new Uri(address, $"/v1/a%2Fb?key=%2B&index={i}");
+                using var request = new HttpRequestMessage(HttpMethod.Get, target);
+                if (preferHttp2)
+                {
+                    request.Version = HttpVersion.Version20;
+                    request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+                }
+                using var response = await client.SendAsync(request, service.Token);
+                Assert.AreEqual("ok", await response.Content.ReadAsStringAsync(service.Token));
+                Assert.AreEqual(target, request.RequestUri);
+                Assert.IsNull(request.Headers.Host);
+            }
+        }
+        await Task.WhenAll(server, relay);
+
+        async Task RunExplicitProxyAsync()
+        {
+            using TcpClient incoming = await tcpProxy.AcceptTcpClientAsync(service.Token);
+            using var target = new TcpClient();
+            Stream stream = incoming.GetStream();
+            string request = await LocalSignalWebSocket.ReadHeaderAsync(stream, service.Token);
+            StringAssert.StartsWith(request, $"CONNECT localhost:{service.Uri.Port} HTTP/1.1\r\n");
+            await target.ConnectAsync(IPAddress.Loopback, service.Uri.Port, service.Token);
+            await stream.WriteAsync("HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray(), service.Token);
+            Stream destination = target.GetStream();
+            await RelayAsync(token => stream.CopyToAsync(destination, token), token => destination.CopyToAsync(stream, token), service.Token);
+        }
+
+        async Task RunReflectorAsync(SslStream stream, string request, CancellationToken token)
+        {
+            StringAssert.StartsWith(request, "GET /tls-tunnel HTTP/1.1\r\n");
+            StringAssert.Contains(request, "Host: tunnel.example\r\n");
+            StringAssert.Contains(request, $"x-signal-host: localhost:{service.Uri.Port}\r\n");
+            using var socket = await LocalSignalWebSocket.UpgradeAsync(stream, request, "", token);
+            using var target = new TcpClient();
+            await target.ConnectAsync(IPAddress.Loopback, service.Uri.Port, token);
+            Stream destination = target.GetStream();
+            await RelayAsync(stop => UploadAsync(socket, destination, stop), stop => DownloadAsync(socket, destination, stop), token);
+        }
+    }
+
+    private static async Task RelayAsync(Func<CancellationToken, Task> upload, Func<CancellationToken, Task> download,
+        CancellationToken cancellationToken)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task up = upload(stop.Token);
+        Task down = download(stop.Token);
+        await Task.WhenAny(up, down);
+        await stop.CancelAsync();
+        try
+        {
+            await Task.WhenAll(up, down);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Closing one direction ends the relay.
+        }
     }
 
     /// <summary>Relays a complete inner TLS and WebSocket upgrade over a CDN reflector WebSocket.</summary>

@@ -26,7 +26,8 @@ internal static class SignalCensorshipRoutes
     private static readonly string[] GoogleNames =
         ["www.google.com", "android.clients.google.com", "clients3.google.com", "clients4.google.com", "googlemail.com"];
 
-    internal sealed record Front(string TlsName, string HttpHost, string PathPrefix, SignalTlsPolicy Trust, int Port = 443)
+    internal sealed record Front(string TlsName, string HttpHost, string PathPrefix, SignalTlsPolicy Trust, int Port = 443,
+        bool Http2 = false)
     {
         internal Uri Address(string scheme, string path) =>
             new UriBuilder(scheme, TlsName, Port, PathPrefix + path).Uri;

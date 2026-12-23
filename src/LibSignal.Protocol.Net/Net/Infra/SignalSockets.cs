@@ -31,6 +31,12 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
 
     internal readonly record struct TlsRoute(RouteHistory.RouteKey Key, bool Http2);
 
+    internal sealed record HttpRoute(SignalCensorshipRoutes.Route Route, Stream Stream) : IAsyncDisposable
+    {
+        /// <inheritdoc/>
+        public ValueTask DisposeAsync() => Stream.DisposeAsync();
+    }
+
     internal sealed record TlsConnection(Stream Stream, IPAddress? LocalAddress) : IDisposable, IAsyncDisposable
     {
         /// <inheritdoc/>
@@ -82,10 +88,13 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             ? FallbackFor(host) : [], token);
     }
 
-    internal SocketsHttpHandler CreateHttpServiceHandler(Uri service, string? userAgent = null)
+    internal HttpMessageHandler CreateHttpServiceHandler(Uri service, string? userAgent = null,
+        IReadOnlyList<SignalCensorshipRoutes.Route>? configuredRoutes = null)
     {
+        IReadOnlyList<SignalCensorshipRoutes.Route> Routes() => configuredRoutes ??
+            SignalCensorshipRoutes.ForService(service, options, () => RandomNumberGenerator.GetInt32(int.MaxValue));
+
         SocketsHttpHandler handler = CreateHandler();
-        var interfaceMonitor = new RouteInterfaceMonitor(options.TimeProvider, options.Routes);
         var direct = handler.ConnectCallback!;
         handler.ConnectCallback = async (context, token) =>
         {
@@ -93,26 +102,39 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                 context.DnsEndPoint.Port != service.Port)
                 return await direct(context, token).ConfigureAwait(false);
 
-            var providers = SignalCensorshipRoutes.ForService(service, options, () => RandomNumberGenerator.GetInt32(int.MaxValue))
-                .Where(route => route.DomainFront is null)
-                .Select(route => (Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>)(stop => Resolve(route, context, stop)))
-                .ToArray();
-            return await RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, token,
-                error => error is RouteInterfaceChangedException, diagnoseUntrustedCertificate: true).ConfigureAwait(false);
+            HttpRoute connected = await ConnectHttpRoutesAsync(service, userAgent, Routes().Where(route => route.DomainFront is null),
+                context.InitialRequestMessage.Version.Major >= 2, token).ConfigureAwait(false);
+            return connected.Stream;
         };
-        return handler;
+        bool[] frontProtocols = Routes().Where(route => route.DomainFront is not null)
+            .Select(route => route.DomainFront!.Http2).Distinct().ToArray();
+        return frontProtocols.Length != 0
+            ? new SignalHttpServiceHandler(this, options, service, userAgent, Routes, handler, frontProtocols)
+            : handler;
+    }
 
-        async Task<RouteConnector.Candidate<Stream>[]> Resolve(SignalCensorshipRoutes.Route route,
-            SocketsHttpConnectionContext context, CancellationToken token)
+    internal Task<HttpRoute> ConnectHttpRoutesAsync(Uri service, string? userAgent,
+        IEnumerable<SignalCensorshipRoutes.Route> routes, bool http2, CancellationToken cancellationToken)
+    {
+        var interfaceMonitor = new RouteInterfaceMonitor(options.TimeProvider, options.Routes);
+        var providers = routes.Select(route =>
+            (Func<CancellationToken, Task<RouteConnector.Candidate<HttpRoute>[]>>)(stop => Resolve(route, stop))).ToArray();
+        return RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, cancellationToken,
+            error => error is RouteInterfaceChangedException, diagnoseUntrustedCertificate: true);
+
+        async Task<RouteConnector.Candidate<HttpRoute>[]> Resolve(SignalCensorshipRoutes.Route route, CancellationToken token)
         {
             Peer[] candidates = await ResolvePeersAsync(service, route, token).ConfigureAwait(false);
-            return candidates.Select(peer => new RouteConnector.Candidate<Stream>(
+            return candidates.Select(peer => new RouteConnector.Candidate<HttpRoute>(
                 RouteKey(service, route, peer),
                 stop => interfaceMonitor.ConnectAsync(peer.Address, attempt => ConnectAsync(peer, attempt), stop))).ToArray();
 
-            async Task<Stream> ConnectAsync(Peer peer, CancellationToken attempt) =>
-                (await ForPeer(peer).ConnectServiceTlsAsync(route, service, userAgent,
-                    context.InitialRequestMessage.Version.Major >= 2, false, attempt).ConfigureAwait(false)).Stream;
+            async Task<HttpRoute> ConnectAsync(Peer peer, CancellationToken attempt)
+            {
+                TlsConnection connection = await ForPeer(peer).ConnectServiceTlsAsync(route, service, userAgent,
+                    http2, false, attempt).ConfigureAwait(false);
+                return new HttpRoute(route, connection.Stream);
+            }
         }
     }
 
@@ -177,7 +199,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     private async ValueTask<TlsConnection> ConnectServiceTlsAsync(SignalCensorshipRoutes.Route route, Uri service,
         Func<DnsEndPoint, CancellationToken, ValueTask<Stream>> connect, bool http2, bool usePreconnect, CancellationToken token)
     {
-        bool requireHttp2 = http2 && route.DomainFront is null;
+        bool requireHttp2 = route.DomainFront?.Http2 ?? http2;
         TlsConnection connected = usePreconnect && fixedAddress is not null
             ? await options.Preconnected.ConnectAsync(
                 new TlsRoute(RouteKey(service, route, new Peer(fixedAddress, fixedProxyTarget)), requireHttp2),
