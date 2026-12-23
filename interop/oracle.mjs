@@ -6,6 +6,8 @@ import * as signal from '@signalapp/libsignal-client';
 import * as zkgroup from '@signalapp/libsignal-client/zkgroup.js';
 import * as native from '@signalapp/libsignal-client/dist/Native.js';
 import * as provisioning from '@signalapp/libsignal-client/dist/Provisioning.js';
+import { BackupKey } from '@signalapp/libsignal-client/dist/AccountKeys.js';
+import { Environment, Net, Svr2BackupSession, Svr2MigrationSession } from '@signalapp/libsignal-client/dist/net.js';
 import SealedSenderMultiRecipientMessage from '@signalapp/libsignal-client/dist/SealedSenderMultiRecipientMessage.js';
 
 const encode = (bytes) => Buffer.from(bytes).toString('base64');
@@ -203,6 +205,19 @@ let provisioningRecipient;
 let hsmClient;
 
 const operations = {
+  svr2SessionRoundTrip({ backup, migration }) {
+    const restored = Svr2MigrationSession.deserialize(decode(migration));
+    return {
+      backup: encode(Svr2BackupSession.deserialize(decode(backup)).serialize()),
+      migration: encode(restored.serialize()),
+      completed: restored.isComplete(),
+    };
+  },
+  svrbPrepare({ key }) {
+    const net = new Net({ env: Environment.Production, userAgent: 'interop' });
+    const secretData = net.svrB({ username: '', password: '' }).createNewBackupChain(new BackupKey(decode(key)));
+    return { secretData: encode(secretData) };
+  },
   sgxAttest({ service, measurement, attestation, timestamp }) {
     const clientType = service === 'cdsi' ? signal.Cds2Client : signal.Svr2Client;
     const client = clientType.new(decode(measurement), decode(attestation), new Date(timestamp * 1000));

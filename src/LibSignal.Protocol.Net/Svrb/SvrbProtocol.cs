@@ -29,6 +29,10 @@ public enum SvrbError
     BadResponseStatus,
     /// <summary>Restore failed after at least one attempt was consumed.</summary>
     RestoreFailed,
+    /// <summary>Saved data for the previous backup chain could not be decoded.</summary>
+    InvalidPreviousBackup,
+    /// <summary>Backup metadata does not contain a valid restore plan.</summary>
+    InvalidMetadata,
 }
 
 /// <summary>An error from the secure backup recovery protocol.</summary>
