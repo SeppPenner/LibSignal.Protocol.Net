@@ -24,6 +24,8 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
     internal HttpMessageInvoker? SharedHttp2Transport => socket.HttpStatusCode == HttpStatusCode.OK ? invoker : null;
 
+    internal (IPAddress Target, IPAddress Local)? NetworkAddresses { get; private set; }
+
     internal static async Task<SignalWebSocket> ConnectAsync(Uri uri, SignalSockets routes,
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken,
         bool useHttp2 = false, IReadOnlyList<SignalCensorshipRoutes.Route>? configuredRoutes = null)
@@ -35,6 +37,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
         using var deadline = new CancellationTokenSource(network.ConnectTimeout, network.TimeProvider);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var interfaceMonitor = new RouteInterfaceMonitor(network.TimeProvider, network.Routes);
         var providers = (configuredRoutes ?? SignalCensorshipRoutes.ForService(uri, network,
             () => RandomNumberGenerator.GetInt32(int.MaxValue))).Select(route =>
                 (Func<CancellationToken, Task<RouteConnector.Candidate<SignalWebSocket>[]>>)(token => ResolveAsync(route, token)))
@@ -42,7 +45,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         try
         {
             return await RouteConnector.RaceAsync(providers, network.TimeProvider, network.Routes, timeout.Token,
-                error => error is SignalUpgradeException upgrade && upgrade.IsFatal,
+                error => error is RouteInterfaceChangedException or SignalUpgradeException { IsFatal: true },
                 service: new RouteHistory.RouteKey(uri.IdnHost, uri.Port, ""),
                 coolDownService: error => error is SignalUpgradeException upgrade && upgrade.CoolsDownService).ConfigureAwait(false);
         }
@@ -54,7 +57,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         async Task<RouteConnector.Candidate<SignalWebSocket>[]> ResolveAsync(SignalCensorshipRoutes.Route route,
             CancellationToken token)
         {
-            IPAddress[] addresses = await routes.ResolveRouteAsync(uri, route, token).ConfigureAwait(false);
+            var peers = await routes.ResolvePeersAsync(uri, route, token).ConfigureAwait(false);
             Uri connectUri = uri;
             IReadOnlyDictionary<string, string> connectHeaders = headers;
             if (route.DomainFront is { } front)
@@ -64,25 +67,36 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             }
 
             headers.TryGetValue("user-agent", out string? userAgent);
-            return addresses.Select(address => new RouteConnector.Candidate<SignalWebSocket>(
-                new RouteHistory.RouteKey(route.Host(uri), route.Port(uri), address.ToString(),
-                    route.Reflector?.TlsName ?? network.Proxy?.Scheme),
-                stop => ConnectSingleAsync(connectUri, routes.ForAddress(address).CreateHandler(route, uri, userAgent, useHttp2), network,
-                    connectHeaders, stop, useHttp2: useHttp2 && route.DomainFront is null, requireConfirmation: useHttp2))).ToArray();
+            return peers.Select(peer => new RouteConnector.Candidate<SignalWebSocket>(
+                new RouteHistory.RouteKey(route.Host(uri), route.Port(uri), peer.Address.ToString(),
+                    route.Reflector?.TlsName ?? network.Proxy?.Scheme, peer.ProxyTarget),
+                stop => interfaceMonitor.ConnectAsync(peer.Address, attempt => ConnectAsync(peer, attempt), stop))).ToArray();
+
+            async Task<SignalWebSocket> ConnectAsync(SignalSockets.Peer peer, CancellationToken attempt)
+            {
+                SignalSockets sockets = routes.ForPeer(peer);
+                SignalWebSocket connected = await ConnectSingleAsync(connectUri,
+                    sockets.CreateHandler(route, uri, userAgent, useHttp2), network, connectHeaders, attempt,
+                    useHttp2: useHttp2 && route.DomainFront is null, requireConfirmation: useHttp2).ConfigureAwait(false);
+                if (sockets.LocalAddress is { } local)
+                    connected.NetworkAddresses = (peer.Address, local);
+                return connected;
+            }
         }
     }
 
     internal static async Task<SignalWebSocket> ConnectSingleAsync(Uri uri, SocketsHttpHandler handler,
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken token,
-        bool useHttp2 = false, bool requireConfirmation = false)
+        bool useHttp2 = false, bool requireConfirmation = false, bool keepAlive = true)
     {
         var socket = new ClientWebSocket();
         var invoker = new HttpMessageInvoker(handler);
         try
         {
             socket.Options.CollectHttpResponseDetails = true;
-            socket.Options.KeepAliveInterval = network.KeepAliveInterval;
-            socket.Options.KeepAliveTimeout = network.KeepAliveTimeout;
+            socket.Options.KeepAliveInterval = keepAlive ? network.KeepAliveInterval : TimeSpan.Zero;
+            if (keepAlive)
+                socket.Options.KeepAliveTimeout = network.KeepAliveTimeout;
             if (useHttp2)
             {
                 socket.Options.HttpVersion = HttpVersion.Version20;

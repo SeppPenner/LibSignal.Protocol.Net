@@ -128,6 +128,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
     private readonly Func<CancellationToken, Task<ChatConnection>> connect;
     private readonly SignalNetworkOptions network;
     private readonly TimeSpan requestTimeout;
+    private readonly TimeSpan interfaceCheckInterval;
     private readonly CancellationTokenSource stop = new();
     private readonly CancellationToken stoppedToken;
     private readonly SemaphoreSlim write = new(1, 1);
@@ -138,6 +139,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
         SingleReader = true,
     });
     private readonly Task<Exception?> completion;
+    private Exception? disconnectCause;
     private long nextId = -1;
     private int stopped;
 
@@ -151,6 +153,11 @@ public sealed partial class ChatConnection : IAsyncDisposable
         this.grpc = grpc;
         this.remoteConfiguration = new Dictionary<string, string>(remoteConfiguration, StringComparer.Ordinal);
         stoppedToken = stop.Token;
+        const uint maximumDelay = uint.MaxValue - 1;
+        interfaceCheckInterval = this.remoteConfiguration.TryGetValue("chatRequestConnectionCheckTimeoutMillis", out string? check) &&
+            ulong.TryParse(check, NumberStyles.None, CultureInfo.InvariantCulture, out ulong milliseconds)
+            ? milliseconds <= maximumDelay ? TimeSpan.FromMilliseconds(Math.Max(1, milliseconds)) : Timeout.InfiniteTimeSpan
+            : TimeSpan.FromSeconds(5);
         if (socket.Headers.TryGetValue("x-signal-timestamp", out var timestamps) &&
             ulong.TryParse(timestamps.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong timestamp))
             events.Writer.TryWrite(new ChatServerTimestamp(timestamp));
@@ -257,7 +264,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 request.Headers.Add($"{name}: {value}");
             }
 
-        using var timeout = new CancellationTokenSource(requestTimeout);
+        using var timeout = new CancellationTokenSource(requestTimeout, network.TimeProvider);
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken, stoppedToken);
         var response = new TaskCompletionSource<ChatResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!pending.TryAdd(id, response))
@@ -269,7 +276,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 Type = WebSocketMessage.Types.Type.Request,
                 Request = request,
             }, wait.Token).ConfigureAwait(false);
-            return await response.Task.WaitAsync(wait.Token).ConfigureAwait(false);
+            return await WaitForResponseAsync(response.Task, wait.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -287,6 +294,31 @@ public sealed partial class ChatConnection : IAsyncDisposable
         {
             pending.TryRemove(id, out _);
         }
+    }
+
+    private async Task<ChatResponse> WaitForResponseAsync(Task<ChatResponse> response, CancellationToken token)
+    {
+        Task<ChatResponse> read = response.WaitAsync(token);
+        if (socket.NetworkAddresses is not { } addresses || interfaceCheckInterval == Timeout.InfiniteTimeSpan)
+            return await read.ConfigureAwait(false);
+
+        while (!read.IsCompleted)
+        {
+            using var untilResponse = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task check = Task.Delay(interfaceCheckInterval, network.TimeProvider, untilResponse.Token);
+            Task finished = await Task.WhenAny(read, check).ConfigureAwait(false);
+            await untilResponse.CancelAsync().ConfigureAwait(false);
+            if (finished == read || read.IsCompleted || token.IsCancellationRequested)
+                break;
+            if (!RouteInterfaceMonitor.PreferredAddress(addresses.Target).Equals(addresses.Local))
+            {
+                var error = new IOException("The chat server did not respond after the preferred network interface changed.");
+                Interlocked.CompareExchange(ref disconnectCause, error, null);
+                await stop.CancelAsync().ConfigureAwait(false);
+                break;
+            }
+        }
+        return await read.ConfigureAwait(false);
     }
 
     private async Task WriteAsync(WebSocketMessage message, CancellationToken token)
@@ -354,9 +386,10 @@ public sealed partial class ChatConnection : IAsyncDisposable
         finally
         {
             Interlocked.Exchange(ref stopped, 1);
+            failure ??= Volatile.Read(ref disconnectCause);
             await stop.CancelAsync().ConfigureAwait(false);
             events.Writer.TryComplete(failure);
-        grpc?.Dispose();
+            grpc?.Dispose();
             await socket.DisposeAsync().ConfigureAwait(false);
         }
         return failure;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/infra/src/route{,/schedule}.rs and rust/net/src/{connect_state,env}.rs tests (libsignal v0.110.0).
+// Port of rust/net/infra/src/route.rs, rust/net/infra/src/route/{schedule,connect/interface_monitor}.rs and
+// rust/net/src/{connect_state,env}.rs tests (libsignal v0.110.0).
 
 #nullable enable
 
@@ -84,6 +85,54 @@ public sealed class SignalRouteTests
         history.Record([new RouteHistory.Outcome(other, history.Now, false)]);
         history.Reset();
         Assert.AreEqual(TimeSpan.Zero, history.Delay(other, history.Now));
+    }
+
+    /// <summary>Debounces a resolved lower-priority group for five seconds while earlier DNS is outstanding.</summary>
+    [TestMethod]
+    public async Task OutOfOrderResolutionDebounce()
+    {
+        var clock = new FakeTimeProvider();
+        var history = new RouteHistory(clock);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var preferred = new TaskCompletionSource<RouteConnector.Candidate<Stream>[]>();
+        var other = new RouteConnector.Candidate<Stream>(new RouteHistory.RouteKey("second.example", 443, "192.0.2.2"),
+            _ => Task.FromResult<Stream>(new MemoryStream()));
+        Task<Stream> connection = RouteConnector.RaceAsync<Stream>(
+            [token => preferred.Task.WaitAsync(token), _ => Task.FromResult(new[] { other })], clock, history, stop.Token);
+        clock.Advance(TimeSpan.FromMilliseconds(4999));
+        Assert.IsFalse(connection.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        using Stream winner = await connection.WaitAsync(stop.Token);
+    }
+
+    /// <summary>Gives the pending connection one second to finish after detecting an interface change.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task InterfaceChangeAbortsConnection(bool networkEvent)
+    {
+        var clock = new ObservedClock(TimeSpan.FromSeconds(1));
+        var history = new RouteHistory(clock);
+        var previous = IPAddress.Parse("192.0.2.1");
+        var replacement = IPAddress.Parse("192.0.2.2");
+        IPAddress current = previous;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var monitor = new RouteInterfaceMonitor(clock, history, _ => Volatile.Read(ref current));
+        Task<Stream> connecting = monitor.ConnectAsync<Stream>(IPAddress.Loopback, async token =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException();
+        }, stop.Token);
+        Volatile.Write(ref current, replacement);
+        if (networkEvent)
+            history.Reset();
+        else
+            clock.Advance(TimeSpan.FromSeconds(5));
+        await clock.TimerRegistered.WaitAsync(stop.Token);
+        clock.Advance(TimeSpan.FromMilliseconds(999));
+        Assert.IsFalse(connecting.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await Assert.ThrowsExactlyAsync<RouteInterfaceChangedException>(async () => await connecting.WaitAsync(stop.Token));
     }
 
     /// <summary>Checks the production and staging fronting paths, provider selection, and user proxy precedence.</summary>
@@ -216,5 +265,33 @@ public sealed class SignalRouteTests
         int read;
         while ((read = await target.ReadAsync(buffer, token)) != 0)
             await socket.SendAsync(buffer.AsMemory(0, read), WebSocketMessageType.Binary, true, token);
+    }
+
+    private sealed class ObservedClock(TimeSpan observedDelay) : TimeProvider
+    {
+        private readonly FakeTimeProvider clock = new();
+        private readonly TaskCompletionSource registered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal Task TimerRegistered => registered.Task;
+
+        internal void Advance(TimeSpan amount) => clock.Advance(amount);
+
+        /// <inheritdoc/>
+        public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
+
+        /// <inheritdoc/>
+        public override long GetTimestamp() => clock.GetTimestamp();
+
+        /// <inheritdoc/>
+        public override long TimestampFrequency => clock.TimestampFrequency;
+
+        /// <inheritdoc/>
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = clock.CreateTimer(callback, state, dueTime, period);
+            if (dueTime == observedDelay)
+                registered.TrySetResult();
+            return timer;
+        }
     }
 }

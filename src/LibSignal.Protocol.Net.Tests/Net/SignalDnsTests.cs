@@ -132,6 +132,15 @@ public sealed class SignalDnsTests
         }
     }
 
+    /// <summary>Detects the well-known DNS64 prefix only on IPv6 results.</summary>
+    [TestMethod]
+    [DataRow("64:ff9b::c000:201", true)]
+    [DataRow("64:ff9b:1::c000:201", false)]
+    [DataRow("::ffff:192.0.2.1", false)]
+    [DataRow("192.0.2.1", false)]
+    public void Dns64Prefix(string ip, bool expected) =>
+        Assert.AreEqual(expected, SignalDns.HasDns64Prefix(IPAddress.Parse(ip)));
+
     private static Task<IPAddress[]> MissingSystem(string _, CancellationToken token) =>
         Task.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound));
 }

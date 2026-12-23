@@ -32,7 +32,7 @@ public sealed class SignalGrpcException : IOException
         ServerReason = reason;
     }
 
-    /// <summary>The gRPC status code returned by the peer.</summary>
+    /// <summary>The reported gRPC status code or the status derived from an intermediary HTTP response.</summary>
     public int StatusCode { get; }
 
     /// <summary>The failure classification used by the Signal chat API.</summary>
@@ -80,7 +80,8 @@ public sealed partial class SignalGrpcClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(message);
         string path = GetPath(method, message.Descriptor, parser, clientStreaming: false, serverStreaming: true);
-        return ReadMessagesAsync(path, _ => new ByteArrayContent(Encode(message)), parser, acceptGzip, cancellationToken);
+        return ReadMessagesAsync(path, _ => new ByteArrayContent(Encode(message)), parser, acceptGzip,
+            options.StreamingRequestTimeout, cancellationToken);
     }
 
     /// <summary>Streams requests and responses concurrently for a bidirectional Signal gRPC method.</summary>
@@ -94,7 +95,7 @@ public sealed partial class SignalGrpcClient : IDisposable
         string path = GetPath(method, requestParser.ParseFrom(Array.Empty<byte>()).Descriptor, responseParser,
             clientStreaming: true, serverStreaming: true);
         return ReadMessagesAsync(path, token => new StreamingContent<TRequest>(requests, token, options.MaxWebSocketMessageBytes),
-            responseParser, acceptGzip, cancellationToken);
+            responseParser, acceptGzip, options.StreamingRequestTimeout, cancellationToken);
     }
 
     private static string GetPath<T>(MethodDescriptor method, MessageDescriptor inputType, MessageParser<T> parser,
@@ -114,7 +115,7 @@ public sealed partial class SignalGrpcClient : IDisposable
     internal async Task<T> CallCoreAsync<T>(string path, IMessage message, MessageParser<T> parser, bool acceptGzip,
         CancellationToken cancellationToken) where T : IMessage<T>
     {
-        await using var messages = ReadMessagesAsync(path, _ => new ByteArrayContent(Encode(message)), parser, acceptGzip,
+        await using var messages = ReadMessagesAsync(path, _ => new ByteArrayContent(Encode(message)), parser, acceptGzip, options.RequestTimeout,
             cancellationToken).GetAsyncEnumerator();
         if (!await messages.MoveNextAsync().ConfigureAwait(false))
             throw new InvalidDataException("Missing gRPC response message.");
@@ -125,12 +126,12 @@ public sealed partial class SignalGrpcClient : IDisposable
     }
 
     private async IAsyncEnumerable<T> ReadMessagesAsync<T>(string path, Func<CancellationToken, HttpContent> makeContent,
-        MessageParser<T> parser, bool acceptGzip,
+        MessageParser<T> parser, bool acceptGzip, TimeSpan requestTimeout,
         [EnumeratorCancellation] CancellationToken cancellationToken) where T : IMessage<T>
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(options.RequestTimeout);
+        using var deadline = new CancellationTokenSource(requestTimeout, options.TimeProvider);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         using HttpRequestMessage request = CreateRequest(path, makeContent(timeout.Token), acceptGzip);
         try
         {

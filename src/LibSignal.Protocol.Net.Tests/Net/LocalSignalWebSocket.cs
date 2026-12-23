@@ -44,6 +44,7 @@ internal sealed class LocalSignalWebSocket : IDisposable
 
     internal Uri Uri => new($"wss://localhost:{((IPEndPoint)listener.LocalEndpoint).Port}/v1/websocket/");
     internal CancellationToken Token => timeout.Token;
+    internal X509Certificate2 Certificate => certificate;
     internal SignalTlsPolicy Trust => SignalTlsPolicy.FromRoots([certificate.RawData]);
 
     internal Task RunAsync(Func<SslStream, string, CancellationToken, Task> handle) =>

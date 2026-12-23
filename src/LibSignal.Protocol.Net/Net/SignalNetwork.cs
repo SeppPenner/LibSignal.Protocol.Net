@@ -43,7 +43,7 @@ public sealed class SignalNetwork
         var headers = (chat ?? new()).Headers();
         return new SignalGrpcClient(service.Address,
             new HttpMessageInvoker(new SignalSockets(options, service.StaticAddresses, service.Address.IdnHost)
-                .CreateHttpServiceHandler(service.Address, http2Only: true, headers["user-agent"])),
+                .CreateHttpServiceHandler(service.Address, headers["user-agent"])),
             headers, options, ownsTransport: true);
     }
 
@@ -52,12 +52,12 @@ public sealed class SignalNetwork
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         return new HttpClient(new SignalSockets(options, endpoint.StaticAddresses, endpoint.Address.IdnHost)
-            .CreateHttpServiceHandler(endpoint.Address, http2Only: false))
+            .CreateHttpServiceHandler(endpoint.Address))
         {
             BaseAddress = endpoint.Address,
             Timeout = options.RequestTimeout,
-            DefaultRequestVersion = HttpVersion.Version20,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            DefaultRequestVersion = endpoint.Address == environment.Chat.Address ? HttpVersion.Version20 : HttpVersion.Version11,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
         };
     }
 
@@ -120,8 +120,8 @@ public sealed class SignalNetwork
         CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(credentials);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(options.ConnectTimeout);
+        using var deadline = new CancellationTokenSource(options.ConnectTimeout, options.TimeProvider);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         var headers = new Dictionary<string, string> { ["authorization"] = credentials.GetAuthorizationHeader() };
         try
         {

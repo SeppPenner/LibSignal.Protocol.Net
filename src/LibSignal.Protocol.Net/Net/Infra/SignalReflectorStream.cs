@@ -14,14 +14,15 @@ using System.Threading.Tasks;
 
 namespace LibSignal.Net;
 
-internal sealed class SignalReflectorStream(SignalWebSocket socket) : Stream
+internal sealed class SignalReflectorStream(SignalWebSocket socket, IPAddress? localAddress) : Stream
 {
     private const int MaxFrameSize = 64 * 1024;
     private ReadOnlyMemory<byte> remaining;
-    private bool closed;
-    private bool failed;
+    private volatile bool closed;
+    private volatile bool failed;
+    internal IPAddress? LocalAddress => localAddress;
 
-    internal static async ValueTask<Stream> ConnectAsync(SignalCensorshipRoutes.Front front, string targetHost,
+    internal static async ValueTask<SignalReflectorStream> ConnectAsync(SignalCensorshipRoutes.Front front, string targetHost,
         int targetPort, string? userAgent, SignalNetworkOptions options, IPAddress? address, CancellationToken token)
     {
         string authority = targetHost.Contains(':', StringComparison.Ordinal) ? $"[{targetHost}]" : targetHost;
@@ -36,8 +37,8 @@ internal sealed class SignalReflectorStream(SignalWebSocket socket) : Stream
         Uri uri = front.Address("wss", "");
         var outer = new SignalSockets(options, [], fixedAddress: address);
         SignalWebSocket connected = await SignalWebSocket.ConnectSingleAsync(uri,
-            outer.CreateHandler(new SignalCensorshipRoutes.Route(front)), options, headers, token).ConfigureAwait(false);
-        return new SignalReflectorStream(connected);
+            outer.CreateHandler(new SignalCensorshipRoutes.Route(front)), options, headers, token, keepAlive: false).ConfigureAwait(false);
+        return new SignalReflectorStream(connected, outer.LocalAddress);
     }
 
     /// <inheritdoc/>

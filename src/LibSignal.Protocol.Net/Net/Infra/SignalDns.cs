@@ -6,6 +6,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -14,7 +15,6 @@ using System.Net.Http.Headers;
 using System.Security.Authentication;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,6 +30,7 @@ internal sealed class SignalDns
     private static readonly TimeSpan MaxTtl = TimeSpan.FromMinutes(5);
     private static readonly IPAddress CloudflareV4 = IPAddress.Parse("1.1.1.1");
     private static readonly IPAddress CloudflareV6 = IPAddress.Parse("2606:4700:4700::1111");
+    private static readonly byte[] Dns64Prefix = Convert.FromHexString("0064ff9b0000000000000000");
     private readonly bool useIpv6;
     private readonly bool useDoh;
     private readonly TimeProvider clock;
@@ -84,7 +85,19 @@ internal sealed class SignalDns
         if (owner is not null)
             _ = PublishLookupAsync(host, owner);
         IPAddress[] results = await lookup.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (results.Any(HasDns64Prefix))
+            Trace.TraceInformation("Detected DNS64 address synthesis.");
+        if (fallback.Count > 0 && results.Any(address => !fallback.Contains(address)))
+            Trace.TraceWarning("DNS returned addresses outside the static fallback set.");
         return RouteConnector.Interleave(results.Length == 0 ? fallback : results, useIpv6).ToArray();
+    }
+
+    internal static bool HasDns64Prefix(IPAddress address)
+    {
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+            return false;
+        Span<byte> bytes = stackalloc byte[16];
+        return address.TryWriteBytes(bytes, out _) && bytes.StartsWith(Dns64Prefix);
     }
 
     internal void OnNetworkChanged()
@@ -224,8 +237,14 @@ internal sealed class SignalDns
     {
         using var deadline = new CancellationTokenSource(DohTimeout, clock);
         IPAddress[] endpoints = useIpv6 ? [CloudflareV6, CloudflareV4] : [CloudflareV4];
+        var interfaceMonitor = new RouteInterfaceMonitor(clock, routes);
         var candidates = endpoints.Select(ip => new RouteConnector.Candidate<DohTransport>(
-            new RouteHistory.RouteKey(ip.ToString(), 443, ip.ToString()), async token =>
+            new RouteHistory.RouteKey(ip.ToString(), 443, ip.ToString()),
+            token => interfaceMonitor.ConnectAsync(ip, attempt => ConnectAsync(ip, attempt), token))).ToArray();
+        return await RouteConnector.RaceAsync<DohTransport>([_ => Task.FromResult(candidates)], clock, routes, deadline.Token,
+            error => error is RouteInterfaceChangedException).ConfigureAwait(false);
+
+        async Task<DohTransport> ConnectAsync(IPAddress ip, CancellationToken token)
         {
             long start = clock.GetTimestamp();
             Stream connected = await RouteConnector.ConnectTcpAsync(ip, 443, clock, token).ConfigureAwait(false);
@@ -241,9 +260,7 @@ internal sealed class SignalDns
             {
                 throw new TimeoutException("The DNS-over-HTTPS TLS handshake timed out.", error);
             }
-        })).ToArray();
-        return await RouteConnector.RaceAsync<DohTransport>([_ => Task.FromResult(candidates)], clock, routes, deadline.Token)
-            .ConfigureAwait(false);
+        }
     }
 
     private sealed class DohTransport : IDisposable, IAsyncDisposable
@@ -302,7 +319,7 @@ internal sealed class SignalDns
     internal static byte[] BuildQuery(string host, ushort type)
     {
         byte[] header = new byte[12];
-        RandomNumberGenerator.Fill(header.AsSpan(0, 2));
+        // HTTP correlates DoH replies, so the upstream requests use a zero transaction ID.
         header[2] = 1;
         header[5] = 1;
         using var query = new MemoryStream(512);
@@ -334,7 +351,7 @@ internal sealed class SignalDns
         var addresses = new List<IPAddress>();
         uint ttl = uint.MaxValue;
         int offset = query.Length;
-        int answers = BinaryPrimitives.ReadUInt16BigEndian(packet[6..]);
+        int answers = Math.Min(1024, (int)BinaryPrimitives.ReadUInt16BigEndian(packet[6..]));
         for (int i = 0; i < answers; i++)
         {
             SkipName(packet, ref offset);

@@ -117,6 +117,7 @@ public sealed class SignalInfrastructureTests
     public void DnsPacket()
     {
         byte[] query = SignalDns.BuildQuery("local.test", 1);
+        Assert.AreEqual((ushort)0, BinaryPrimitives.ReadUInt16BigEndian(query));
         byte[] response = [.. query, 0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1];
         response[2] = 0x81;
         response[3] = 0x80;

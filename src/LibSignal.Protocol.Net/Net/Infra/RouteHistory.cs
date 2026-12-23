@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 
 namespace LibSignal.Net;
@@ -19,7 +20,8 @@ internal sealed class RouteHistory(TimeProvider clock, bool dns = false)
     private TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TimeSpan lastReset = TimeSpan.MinValue;
 
-    internal readonly record struct RouteKey(string Host, int Port, string Address, string? Proxy = null);
+    internal readonly record struct RouteKey(string Host, int Port, string Address, string? Proxy = null,
+        IPAddress? ProxyTarget = null);
 
     internal readonly record struct Outcome(RouteKey Key, TimeSpan Started, bool Succeeded, bool LongTerm = false);
 

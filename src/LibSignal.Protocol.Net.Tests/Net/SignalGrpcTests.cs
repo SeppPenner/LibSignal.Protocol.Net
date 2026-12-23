@@ -228,9 +228,14 @@ public sealed class SignalGrpcTests
     public async Task BidirectionalStreaming(bool keys, int status)
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var tls = new LocalSignalWebSocket();
         var builder = WebApplication.CreateSlimBuilder([]);
         builder.WebHost.ConfigureKestrel(server =>
-            server.Listen(IPAddress.Loopback, 0, listen => listen.Protocols = HttpProtocols.Http2));
+            server.Listen(IPAddress.Loopback, 0, listen =>
+            {
+                listen.Protocols = HttpProtocols.Http2;
+                listen.UseHttps(tls.Certificate);
+            }));
         await using var app = builder.Build();
         string path = keys ? "/org.signal.chat.keys.KeysAnonymous/CheckIdentityKeys"
             : "/org.signal.chat.messages.Messages/GetMessages";
@@ -250,9 +255,11 @@ public sealed class SignalGrpcTests
             context.Response.AppendTrailer("grpc-status", status.ToString(System.Globalization.CultureInfo.InvariantCulture));
         });
         await app.StartAsync(stop.Token);
-        using var invoker = new HttpMessageInvoker(new SocketsHttpHandler { UseProxy = false });
-        using var client = new SignalGrpcClient(new Uri(System.Linq.Enumerable.Single(app.Urls)), invoker,
-            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        var address = new UriBuilder(System.Linq.Enumerable.Single(app.Urls)) { Host = "localhost" }.Uri;
+        var options = new SignalNetworkOptions { Tls = tls.Trust, UseIpv6 = false, UseDnsOverHttps = false };
+        using var invoker = new HttpMessageInvoker(new SignalSockets(options, [IPAddress.Loopback], address.IdnHost)
+            .CreateHttpServiceHandler(address));
+        using var client = new SignalGrpcClient(address, invoker, new Dictionary<string, string>(), options, ownsTransport: false);
         if (keys)
             await Exchange(KeysRpc.KeysReflection.Descriptor.FindTypeByName<Google.Protobuf.Reflection.ServiceDescriptor>("KeysAnonymous")
                 .FindMethodByName("CheckIdentityKeys"), KeysRpc.CheckIdentityKeyRequest.Parser, KeysRpc.CheckIdentityKeyResponse.Parser);

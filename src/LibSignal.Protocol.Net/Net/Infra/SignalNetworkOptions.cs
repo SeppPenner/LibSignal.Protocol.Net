@@ -67,6 +67,9 @@ public sealed class SignalNetworkOptions
     /// <summary>The default timeout for chat and HTTP requests.</summary>
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>The overall deadline for gRPC streaming calls. The default lets the server or caller close the stream.</summary>
+    public TimeSpan StreamingRequestTimeout { get; init; } = Timeout.InfiniteTimeSpan;
+
     /// <summary>The maximum reassembled inbound WebSocket message size.</summary>
     public int MaxWebSocketMessageBytes { get; init; } = 64 * 1024 * 1024;
 }

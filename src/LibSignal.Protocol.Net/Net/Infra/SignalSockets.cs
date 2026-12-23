@@ -22,13 +22,41 @@ using System.Threading.Tasks;
 namespace LibSignal.Net;
 
 internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<IPAddress> fallback, string? fallbackHost = null,
-    IPAddress? fixedAddress = null)
+    IPAddress? fixedAddress = null, IPAddress? fixedProxyTarget = null)
 {
     private readonly SignalDns resolver = options.Resolver;
 
-    internal SignalSockets ForAddress(IPAddress address) => new(options, fallback, fallbackHost, address);
+    internal readonly record struct Peer(IPAddress Address, IPAddress? ProxyTarget = null);
 
-    internal Task<IPAddress[]> ResolveRouteAsync(Uri service, SignalCensorshipRoutes.Route route, CancellationToken token)
+    internal IPAddress? LocalAddress { get; private set; }
+
+    internal SignalSockets ForPeer(Peer peer) => new(options, fallback, fallbackHost, peer.Address, peer.ProxyTarget);
+
+    internal async Task<Peer[]> ResolvePeersAsync(Uri service, SignalCensorshipRoutes.Route route, CancellationToken token)
+    {
+        Task<IPAddress[]> peers = ResolveRouteAsync(service, route, token);
+        if (options.Proxy is not { Scheme: "socks4" or "socks" or "socks5" } proxy ||
+            IPAddress.TryParse(route.Host(service), out _))
+            return (await peers.ConfigureAwait(false)).Select(ip => new Peer(ip)).ToArray();
+
+        string host = route.Host(service);
+        Task<IPAddress[]> targets = resolver.ResolveAsync(host, route.DomainFront is null ? FallbackFor(host) : [], token);
+        await Task.WhenAll(peers, targets).ConfigureAwait(false);
+        var targetAddresses = await targets.ConfigureAwait(false);
+        if (proxy.Scheme == "socks4")
+            targetAddresses = targetAddresses.Where(address => address.AddressFamily == AddressFamily.InterNetwork).ToArray();
+
+        Peer[] pairs = (await peers.ConfigureAwait(false)).SelectMany(ip =>
+            targetAddresses.Select(target => new Peer(ip, target))).ToArray();
+        var v6 = pairs.Where(pair => pair.Address.AddressFamily == AddressFamily.InterNetworkV6 &&
+            pair.ProxyTarget!.AddressFamily == AddressFamily.InterNetworkV6).Select((pair, index) => (Pair: pair, Index: index));
+        var v4 = pairs.Where(pair => pair.Address.AddressFamily == AddressFamily.InterNetwork &&
+            pair.ProxyTarget!.AddressFamily == AddressFamily.InterNetwork).Select((pair, index) => (Pair: pair, Index: index));
+        return [.. v6.Concat(v4).OrderBy(entry => entry.Index).Select(entry => entry.Pair),
+            .. pairs.Where(pair => pair.Address.AddressFamily != pair.ProxyTarget!.AddressFamily)];
+    }
+
+    private Task<IPAddress[]> ResolveRouteAsync(Uri service, SignalCensorshipRoutes.Route route, CancellationToken token)
     {
         Uri? proxy = options.Proxy;
         if (proxy is not null)
@@ -38,11 +66,10 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             ? FallbackFor(host) : [], token);
     }
 
-    internal SocketsHttpHandler CreateHttpServiceHandler(Uri service, bool http2Only, string? userAgent = null)
+    internal SocketsHttpHandler CreateHttpServiceHandler(Uri service, string? userAgent = null)
     {
         SocketsHttpHandler handler = CreateHandler();
-        if (!options.EnableCensorshipCircumvention || options.Proxy is not null)
-            return handler;
+        var interfaceMonitor = new RouteInterfaceMonitor(options.TimeProvider, options.Routes);
         var direct = handler.ConnectCallback!;
         handler.ConnectCallback = async (context, token) =>
         {
@@ -52,32 +79,28 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
 
             var providers = SignalCensorshipRoutes.ForService(service, options, () => RandomNumberGenerator.GetInt32(int.MaxValue))
                 .Where(route => route.DomainFront is null)
-                .Select(route => (Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>)(stop => Resolve(route, stop)))
+                .Select(route => (Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>)(stop => Resolve(route, context, stop)))
                 .ToArray();
-            return await RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, token).ConfigureAwait(false);
+            return await RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, token,
+                error => error is RouteInterfaceChangedException).ConfigureAwait(false);
         };
         return handler;
 
-        async Task<RouteConnector.Candidate<Stream>[]> Resolve(SignalCensorshipRoutes.Route route, CancellationToken token)
+        async Task<RouteConnector.Candidate<Stream>[]> Resolve(SignalCensorshipRoutes.Route route,
+            SocketsHttpConnectionContext context, CancellationToken token)
         {
-            IPAddress[] candidates = await ResolveRouteAsync(service, route, token).ConfigureAwait(false);
-            return candidates.Select(ip => new RouteConnector.Candidate<Stream>(
-                new RouteHistory.RouteKey(service.IdnHost, service.Port, ip.ToString(), route.Reflector?.TlsName),
-                stop => ConnectAsync(route, ip, stop))).ToArray();
-        }
+            Peer[] candidates = await ResolvePeersAsync(service, route, token).ConfigureAwait(false);
+            return candidates.Select(peer => new RouteConnector.Candidate<Stream>(
+                new RouteHistory.RouteKey(service.IdnHost, service.Port, peer.Address.ToString(),
+                    route.Reflector?.TlsName ?? options.Proxy?.Scheme, peer.ProxyTarget),
+                stop => interfaceMonitor.ConnectAsync(peer.Address, attempt => ConnectAsync(peer, attempt), stop))).ToArray();
 
-        async Task<Stream> ConnectAsync(SignalCensorshipRoutes.Route route, IPAddress ip, CancellationToken token)
-        {
-            long started = options.TimeProvider.GetTimestamp();
-            Stream transport = route.Reflector is { } front
-                ? await SignalReflectorStream.ConnectAsync(front, service.IdnHost, service.Port, userAgent, options, ip, token)
-                    .ConfigureAwait(false)
-                : await RouteConnector.ConnectTcpAsync(ip, service.Port, options.TimeProvider, token, options.DisableNagleAlgorithm)
-                    .ConfigureAwait(false);
-            return http2Only
-                ? await AuthenticateWithTimeoutAsync(transport, options.Tls, service.IdnHost, SslApplicationProtocol.Http2,
-                    started, token, requireAlpn: true).ConfigureAwait(false)
-                : transport;
+            async Task<Stream> ConnectAsync(Peer peer, CancellationToken attempt)
+            {
+                using SocketsHttpHandler routeHandler = ForPeer(peer).CreateHandler(route, service, userAgent,
+                    http2: context.InitialRequestMessage.Version.Major >= 2);
+                return await routeHandler.ConnectCallback!(context, attempt).ConfigureAwait(false);
+            }
         }
     }
 
@@ -113,9 +136,6 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                         break;
                     case "socks4":
                     case "socks4a":
-                        if (ProxyCredentials(proxy)?.Password.Length > 0)
-                            throw new ArgumentException("SOCKS4 does not support a proxy password.");
-                        goto case "socks5";
                     case "socks":
                     case "socks5h":
                     case "socks5":
@@ -135,8 +155,13 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             }
             else if (route?.Reflector is { } reflector && service is not null)
             {
-                handler.ConnectCallback = (_, token) => SignalReflectorStream.ConnectAsync(reflector,
-                    route.Host(service), route.Port(service), userAgent, options, fixedAddress, token);
+                handler.ConnectCallback = async (_, token) =>
+                {
+                    SignalReflectorStream transport = await SignalReflectorStream.ConnectAsync(reflector,
+                        route.Host(service), route.Port(service), userAgent, options, fixedAddress, token).ConfigureAwait(false);
+                    LocalAddress = transport.LocalAddress;
+                    return transport;
+                };
             }
             if (route?.DomainFront is not null || service is not null)
             {
@@ -161,11 +186,18 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         }
     }
 
-    private static void ValidateProxyAddress(Uri proxy)
+    private void ValidateProxyAddress(Uri proxy)
     {
         if (!proxy.IsAbsoluteUri || proxy.Host.Length == 0 || proxy.AbsolutePath is not ("" or "/") ||
             proxy.Query.Length != 0 || proxy.Fragment.Length != 0 || proxy.Port == 0)
             throw new ArgumentException("Invalid Signal proxy authority.");
+        if (proxy.Scheme is not ("http" or "https" or "socks4" or "socks4a" or "socks" or "socks5" or "socks5h" or "org.signal.tls"))
+            throw new ArgumentException("Unsupported Signal proxy configuration.");
+        if (proxy.Scheme is "socks4" or "socks4a" && ProxyCredentials(proxy)?.Password.Length > 0)
+            throw new ArgumentException("SOCKS4 does not support a proxy password.");
+        if (proxy.Scheme == "org.signal.tls" && proxy.UserInfo.Length != 0 &&
+            (!options.AllowUnencryptedSignalProxyForTesting || ProxyCredentials(proxy)?.UserName != "UNENCRYPTED_FOR_TESTING"))
+            throw new ArgumentException("The Signal TLS proxy scheme does not accept credentials.");
     }
 
     private ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken token) =>
@@ -178,8 +210,12 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         CancellationToken token)
     {
         if (fixedAddress is not null)
-            return await RouteConnector.ConnectTcpAsync(fixedAddress, endpoint.Port, options.TimeProvider, token,
+        {
+            Stream connected = await RouteConnector.ConnectTcpAsync(fixedAddress, endpoint.Port, options.TimeProvider, token,
                 options.DisableNagleAlgorithm).ConfigureAwait(false);
+            LocalAddress = (((NetworkStream)connected).Socket.LocalEndPoint as IPEndPoint)?.Address;
+            return connected;
+        }
         IPAddress[] addresses = await resolver.ResolveAsync(endpoint.Host, staticAddresses, token).ConfigureAwait(false);
         return await RouteConnector.RaceTcpAsync(addresses, endpoint.Host, endpoint.Port, options.TimeProvider, options.Routes,
             token, options.DisableNagleAlgorithm).ConfigureAwait(false);
@@ -288,7 +324,8 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         bool socks4 = proxy.Scheme is "socks4" or "socks4a";
         bool remote = proxy.Scheme is "socks4a" or "socks5h";
         string host = destination.Host;
-        IPAddress?[] addresses = IPAddress.TryParse(host, out IPAddress? literal) ? [literal]
+        IPAddress?[] addresses = fixedProxyTarget is { } target ? [target]
+            : IPAddress.TryParse(host, out IPAddress? literal) ? [literal]
             : remote ? new IPAddress?[] { null }
             : await resolver.ResolveAsync(host, FallbackFor(host), token).ConfigureAwait(false);
         if (socks4)
