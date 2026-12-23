@@ -24,7 +24,7 @@ One solution `src/LibSignal.Protocol.Net.sln`:
   test vectors, the compatibility proof against the Java and dotnet originals.
 
 Dependencies: `curve25519-dotnet` (the X25519 / XEdDSA / VRF primitives, not bundled in the
-repository), `Google.Protobuf` (pinned at `3.12.4` to match the committed generated classes) and
+repository), `Google.Protobuf` (pinned at `3.37.1` to match the committed generated classes) and
 `May-dotnet` (the Maybe type the port uses). `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`
 are the build tooling.
 
@@ -54,9 +54,21 @@ dotnet test src/LibSignal.Protocol.Net.sln
 - **The license is GPL-3.0-only.** It was inherited from signal-csharp when the sources were adopted
   in 1.0.1.0 (the repository was MIT before, but never shipped a working build). `License.txt` holds
   the GPL text, `PackageRequireLicenseAcceptance` is on.
-- **`Google.Protobuf` is pinned at 3.12.4.** The committed `*Protos.cs` were generated for that
+- **`Google.Protobuf` is pinned at 3.37.1.** The committed `*Protos.cs` were generated for that
   version. Upgrading the package means regenerating the protobuf classes from the `.proto` files, do
   not bump it on its own.
+  - Use the `protoc` that matches the runtime version, from the `Google.Protobuf.Tools` NuGet package
+    of the same version (`tools/windows_x64/protoc.exe`, 3.37.1 ships `libprotoc 37.1`).
+  - The source is `src/LibSignal.Protocol.Net/Protobuf/*.proto` (proto3, with `csharp_namespace`).
+    The root `Protobuf/` folder holds the original proto2 files from libsignal-protocol-java and is
+    not the generation source.
+  - Run inside `src/LibSignal.Protocol.Net/Protobuf`:
+    `protoc --proto_path=. --csharp_out=<out> FingerprintProtocol.proto LocalStorageProtocol.proto WhisperTextProtocol.proto`,
+    no further options. Copy the output unformatted to `fingerprint/FingerprintProtos.cs`,
+    `state/StorageProtos.cs` and `protocol/SignalProtos.cs`.
+  - The hand written `SignalMessage`, `PreKeySignalMessage`, `SenderKeyMessage` and
+    `SenderKeyDistributionMessage` in `protocol/` are `partial` with the generated message classes,
+    so the message names and the generated members they use must stay.
 - **This is a security protocol port.** Do not "simplify" the crypto or the ratchet, and do not
   regenerate or edit the test vectors, they are the compatibility proof.
 
