@@ -36,20 +36,23 @@ public sealed class SignalNetwork
     /// <summary>Invalidates cached DNS responses and connection outcomes after a network change.</summary>
     public void NotifyNetworkChanged() => options.NotifyNetworkChanged();
 
-    /// <summary>Creates a pinned HTTP/2 client for unary gRPC methods on the chat service.</summary>
+    /// <summary>Creates a pinned HTTP/2 client for gRPC methods on the chat service.</summary>
     public SignalGrpcClient CreateGrpcClient(ChatConnectionOptions? chat = null)
     {
         SignalServiceEndpoint service = environment.Chat;
+        var headers = (chat ?? new()).Headers();
         return new SignalGrpcClient(service.Address,
-            new HttpMessageInvoker(new SignalSockets(options, service.StaticAddresses, service.Address.IdnHost).CreateHandler()),
-            (chat ?? new()).Headers(), options, ownsTransport: true);
+            new HttpMessageInvoker(new SignalSockets(options, service.StaticAddresses, service.Address.IdnHost)
+                .CreateHttpServiceHandler(service.Address, http2Only: true, headers["user-agent"])),
+            headers, options, ownsTransport: true);
     }
 
     /// <summary>Creates a reusable HTTP client for the selected service, with Signal TLS trust and route settings.</summary>
     public HttpClient CreateHttpClient(SignalServiceEndpoint endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        return new HttpClient(new SignalSockets(options, endpoint.StaticAddresses, endpoint.Address.IdnHost).CreateHandler())
+        return new HttpClient(new SignalSockets(options, endpoint.StaticAddresses, endpoint.Address.IdnHost)
+            .CreateHttpServiceHandler(endpoint.Address, http2Only: false))
         {
             BaseAddress = endpoint.Address,
             Timeout = options.RequestTimeout,

@@ -46,6 +46,9 @@ public sealed class SignalNetworkOptions
     /// <summary>Whether routes may use IPv6.</summary>
     public bool UseIpv6 { get; init; } = true;
 
+    /// <summary>Disables the Nagle algorithm for service and proxy TCP connections.</summary>
+    public bool DisableNagleAlgorithm { get; init; }
+
     /// <summary>Whether a failed system lookup may fall back to Cloudflare DNS over HTTPS.</summary>
     public bool UseDnsOverHttps { get; init; } = true;
 

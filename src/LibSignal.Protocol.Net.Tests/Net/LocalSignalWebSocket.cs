@@ -49,13 +49,13 @@ internal sealed class LocalSignalWebSocket : IDisposable
     internal Task RunAsync(Func<SslStream, string, CancellationToken, Task> handle) =>
         RunTlsAsync(async (ssl, token) => await handle(ssl, await ReadHeaderAsync(ssl, token), token));
 
-    internal async Task RunTlsAsync(Func<SslStream, CancellationToken, Task> handle)
+    internal async Task RunTlsAsync(Func<SslStream, CancellationToken, Task> handle, SslProtocols protocol = SslProtocols.Tls13)
     {
         using TcpClient incoming = await listener.AcceptTcpClientAsync(Token);
         await using var ssl = new SslStream(incoming.GetStream());
         await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
         {
-            EnabledSslProtocols = SslProtocols.Tls13,
+            EnabledSslProtocols = protocol,
             ServerCertificate = certificate,
         }, Token);
         await handle(ssl, Token);

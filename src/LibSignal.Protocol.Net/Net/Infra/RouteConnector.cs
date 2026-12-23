@@ -22,6 +22,9 @@ internal static class RouteConnector
     private static readonly TimeSpan PendingConnectionDelay = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan ResolutionDebounce = TimeSpan.FromSeconds(5);
 
+    internal static TimeSpan TlsTimeout(TimeSpan transportDuration) =>
+        TimeSpan.FromSeconds(Math.Max(3, transportDuration.TotalSeconds * 5));
+
     internal readonly record struct Candidate<T>(RouteHistory.RouteKey Key, Func<CancellationToken, Task<T>> Connect);
 
     private readonly record struct InProgress<T>(Candidate<T> Candidate, TimeSpan Started, Task<T> Connection);
@@ -49,7 +52,8 @@ internal static class RouteConnector
 
     internal static async Task<T> RaceAsync<T>(
         IReadOnlyList<Func<CancellationToken, Task<Candidate<T>[]>>> providers, TimeProvider clock, RouteHistory history,
-        CancellationToken cancellationToken, Func<Exception, bool>? isFatal = null) where T : IAsyncDisposable
+        CancellationToken cancellationToken, Func<Exception, bool>? isFatal = null,
+        RouteHistory.RouteKey? service = null, Func<Exception, bool>? coolDownService = null) where T : IAsyncDisposable
     {
         using var attemptCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CancellationToken token = attemptCancellation.Token;
@@ -63,6 +67,8 @@ internal static class RouteConnector
         TimeSpan failureStart = TimeSpan.MaxValue;
         ExceptionDispatchInfo? failure = null;
         history.RemoveExpired();
+        TimeSpan started = history.Now;
+        TimeSpan earliest = service is { } serviceKey ? started + history.Delay(serviceKey, started) : TimeSpan.Zero;
         try
         {
             while (unresolved.Count != 0 || queue.Count != 0 || pending.Count != 0)
@@ -76,6 +82,7 @@ internal static class RouteConnector
                     queue.Clear();
                     foreach (var item in queued)
                         Enqueue(item.Element, now, item.Priority.Group, item.Priority.Index);
+                    earliest = service is { } key ? now + history.Delay(key, now) : TimeSpan.Zero;
                 }
 
                 int finished = pending.FindIndex(attempt => attempt.Connection.IsCompleted);
@@ -87,6 +94,8 @@ internal static class RouteConnector
                     {
                         T connection = await attempt.Connection.ConfigureAwait(false);
                         outcomes.Add(new RouteHistory.Outcome(attempt.Candidate.Key, attempt.Started, true));
+                        if (service is { } key)
+                            outcomes.Add(new RouteHistory.Outcome(key, started, true));
                         return connection;
                     }
                     catch (Exception error) when (IsRouteFailure(error) && isFatal?.Invoke(error) != true)
@@ -98,9 +107,17 @@ internal static class RouteConnector
                         }
                         outcomes.Add(new RouteHistory.Outcome(attempt.Candidate.Key, attempt.Started, false));
                     }
+                    catch (Exception error) when (service is not null && coolDownService?.Invoke(error) == true)
+                    {
+                        outcomes.Add(new RouteHistory.Outcome(service.Value, started, false));
+                        throw;
+                    }
                     continue;
                 }
 
+                // Keep a resolution that completes while deciding what to wait for in the wait set.
+                Task[] resolutionWaits = unresolved.Where(group => !group.Routes.IsCompleted)
+                    .Select(group => (Task)group.Routes).ToArray();
                 if (unresolved.Count != 0)
                 {
                     int resolved = unresolved.FindIndex(group => group.Routes.IsCompleted);
@@ -123,6 +140,8 @@ internal static class RouteConnector
                 if (queue.TryPeek(out Candidate<T> candidate, out var schedule))
                 {
                     TimeSpan nextStart = lastStart + PendingConnectionDelay * pending.Count;
+                    if (nextStart < earliest)
+                        nextStart = earliest;
                     TimeSpan due = schedule.Due > nextStart ? schedule.Due : nextStart;
                     if (due <= now)
                     {
@@ -136,9 +155,10 @@ internal static class RouteConnector
                 }
 
                 using var wake = CancellationTokenSource.CreateLinkedTokenSource(token);
-                Task timer = Task.Delay(wakeAt is { } time ? time - now : Timeout.InfiniteTimeSpan, clock, wake.Token);
+                TimeSpan wait = wakeAt is { } time ? time - history.Now : Timeout.InfiniteTimeSpan;
+                Task timer = Task.Delay(wakeAt is not null && wait < TimeSpan.Zero ? TimeSpan.Zero : wait, clock, wake.Token);
                 await Task.WhenAny(pending.Select(attempt => (Task)attempt.Connection)
-                    .Concat(unresolved.Where(group => !group.Routes.IsCompleted).Select(group => (Task)group.Routes))
+                    .Concat(resolutionWaits)
                     .Append(changed).Append(timer)).ConfigureAwait(false);
                 await wake.CancelAsync().ConfigureAwait(false);
             }
@@ -184,16 +204,17 @@ internal static class RouteConnector
         await candidate.Connect(token).ConfigureAwait(false);
 
     internal static Task<Stream> RaceTcpAsync(IEnumerable<IPAddress> addresses, string host, int port,
-        TimeProvider clock, RouteHistory history, CancellationToken token)
+        TimeProvider clock, RouteHistory history, CancellationToken token, bool noDelay = false)
     {
         return RaceAsync<Stream>([_ => Task.FromResult(addresses.Select(address => new Candidate<Stream>(
-            new RouteHistory.RouteKey(host, port, address.ToString()), stop => ConnectTcpAsync(address, port, clock, stop)))
+            new RouteHistory.RouteKey(host, port, address.ToString()), stop => ConnectTcpAsync(address, port, clock, stop, noDelay)))
             .ToArray())], clock, history, token);
     }
 
-    internal static async Task<Stream> ConnectTcpAsync(IPAddress address, int port, TimeProvider clock, CancellationToken token)
+    internal static async Task<Stream> ConnectTcpAsync(IPAddress address, int port, TimeProvider clock, CancellationToken token,
+        bool noDelay = false)
     {
-        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = noDelay };
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15), clock);

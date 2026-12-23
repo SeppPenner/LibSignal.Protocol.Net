@@ -42,7 +42,9 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         try
         {
             return await RouteConnector.RaceAsync(providers, network.TimeProvider, network.Routes, timeout.Token,
-                error => error is SignalUpgradeException upgrade && upgrade.IsFatal).ConfigureAwait(false);
+                error => error is SignalUpgradeException upgrade && upgrade.IsFatal,
+                service: new RouteHistory.RouteKey(uri.IdnHost, uri.Port, ""),
+                coolDownService: error => error is SignalUpgradeException upgrade && upgrade.CoolsDownService).ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
         {
@@ -65,7 +67,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             return addresses.Select(address => new RouteConnector.Candidate<SignalWebSocket>(
                 new RouteHistory.RouteKey(route.Host(uri), route.Port(uri), address.ToString(),
                     route.Reflector?.TlsName ?? network.Proxy?.Scheme),
-                stop => ConnectSingleAsync(connectUri, routes.ForAddress(address).CreateHandler(route, uri, userAgent), network,
+                stop => ConnectSingleAsync(connectUri, routes.ForAddress(address).CreateHandler(route, uri, userAgent, useHttp2), network,
                     connectHeaders, stop, useHttp2: useHttp2 && route.DomainFront is null, requireConfirmation: useHttp2))).ToArray();
         }
     }
@@ -84,7 +86,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             if (useHttp2)
             {
                 socket.Options.HttpVersion = HttpVersion.Version20;
-                socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+                socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
             }
             foreach (var header in headers)
                 socket.Options.SetRequestHeader(header.Key, header.Value);
@@ -168,6 +170,9 @@ public sealed class SignalUpgradeException : IOException
 
     internal bool IsFatal => IsServerRejection &&
         ((int)StatusCode is (>= 400 and < 500) or 508 || RetryAfterSeconds is not null);
+
+    internal bool CoolsDownService => IsServerRejection &&
+        ((int)StatusCode is 429 or 499 or 508 || RetryAfterSeconds is not null);
 
     /// <summary>The server's retry delay in seconds, when supplied with a confirmed rejection.</summary>
     public ulong? RetryAfterSeconds

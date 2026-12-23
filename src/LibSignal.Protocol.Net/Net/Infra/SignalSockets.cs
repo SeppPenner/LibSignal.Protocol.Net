@@ -14,6 +14,7 @@ using System.Net.Http;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,8 +38,51 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             ? FallbackFor(host) : [], token);
     }
 
+    internal SocketsHttpHandler CreateHttpServiceHandler(Uri service, bool http2Only, string? userAgent = null)
+    {
+        SocketsHttpHandler handler = CreateHandler();
+        if (!options.EnableCensorshipCircumvention || options.Proxy is not null)
+            return handler;
+        var direct = handler.ConnectCallback!;
+        handler.ConnectCallback = async (context, token) =>
+        {
+            if (!context.DnsEndPoint.Host.Equals(service.IdnHost, StringComparison.OrdinalIgnoreCase) ||
+                context.DnsEndPoint.Port != service.Port)
+                return await direct(context, token).ConfigureAwait(false);
+
+            var providers = SignalCensorshipRoutes.ForService(service, options, () => RandomNumberGenerator.GetInt32(int.MaxValue))
+                .Where(route => route.DomainFront is null)
+                .Select(route => (Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>)(stop => Resolve(route, stop)))
+                .ToArray();
+            return await RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, token).ConfigureAwait(false);
+        };
+        return handler;
+
+        async Task<RouteConnector.Candidate<Stream>[]> Resolve(SignalCensorshipRoutes.Route route, CancellationToken token)
+        {
+            IPAddress[] candidates = await ResolveRouteAsync(service, route, token).ConfigureAwait(false);
+            return candidates.Select(ip => new RouteConnector.Candidate<Stream>(
+                new RouteHistory.RouteKey(service.IdnHost, service.Port, ip.ToString(), route.Reflector?.TlsName),
+                stop => ConnectAsync(route, ip, stop))).ToArray();
+        }
+
+        async Task<Stream> ConnectAsync(SignalCensorshipRoutes.Route route, IPAddress ip, CancellationToken token)
+        {
+            long started = options.TimeProvider.GetTimestamp();
+            Stream transport = route.Reflector is { } front
+                ? await SignalReflectorStream.ConnectAsync(front, service.IdnHost, service.Port, userAgent, options, ip, token)
+                    .ConfigureAwait(false)
+                : await RouteConnector.ConnectTcpAsync(ip, service.Port, options.TimeProvider, token, options.DisableNagleAlgorithm)
+                    .ConfigureAwait(false);
+            return http2Only
+                ? await AuthenticateWithTimeoutAsync(transport, options.Tls, service.IdnHost, SslApplicationProtocol.Http2,
+                    started, token, requireAlpn: true).ConfigureAwait(false)
+                : transport;
+        }
+    }
+
     internal SocketsHttpHandler CreateHandler(SignalCensorshipRoutes.Route? route = null, Uri? service = null,
-        string? userAgent = null)
+        string? userAgent = null, bool http2 = false)
     {
         var handler = new SocketsHttpHandler
         {
@@ -48,6 +92,12 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             ConnectTimeout = options.ConnectTimeout,
             SslOptions = options.Tls.CreateOptions(),
             ConnectCallback = ConnectAsync,
+            PlaintextStreamFilter = (context, _) =>
+            {
+                if (context.PlaintextStream is SslStream tls)
+                    SignalTlsPolicy.ValidateNegotiatedCipher(tls);
+                return ValueTask.FromResult(context.PlaintextStream);
+            },
         };
         try
         {
@@ -88,14 +138,18 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                 handler.ConnectCallback = (_, token) => SignalReflectorStream.ConnectAsync(reflector,
                     route.Host(service), route.Port(service), userAgent, options, fixedAddress, token);
             }
-            if (route?.DomainFront is { } front)
+            if (route?.DomainFront is not null || service is not null)
             {
                 var connect = handler.ConnectCallback!;
+                var front = route?.DomainFront;
+                bool requireHttp2 = http2 && front is null;
                 handler.ConnectCallback = async (context, token) =>
                 {
+                    long started = options.TimeProvider.GetTimestamp();
                     Stream transport = await connect(context, token).ConfigureAwait(false);
-                    return await AuthenticateTlsAsync(transport, front.Trust, front.TlsName,
-                        SslApplicationProtocol.Http11, token).ConfigureAwait(false);
+                    return await AuthenticateWithTimeoutAsync(transport, front?.Trust ?? options.Tls,
+                        front?.TlsName ?? service!.IdnHost, requireHttp2 ? SslApplicationProtocol.Http2 : SslApplicationProtocol.Http11,
+                        started, token, requireHttp2).ConfigureAwait(false);
                 };
             }
             return handler;
@@ -124,26 +178,44 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         CancellationToken token)
     {
         if (fixedAddress is not null)
-            return await RouteConnector.ConnectTcpAsync(fixedAddress, endpoint.Port, options.TimeProvider, token).ConfigureAwait(false);
+            return await RouteConnector.ConnectTcpAsync(fixedAddress, endpoint.Port, options.TimeProvider, token,
+                options.DisableNagleAlgorithm).ConfigureAwait(false);
         IPAddress[] addresses = await resolver.ResolveAsync(endpoint.Host, staticAddresses, token).ConfigureAwait(false);
         return await RouteConnector.RaceTcpAsync(addresses, endpoint.Host, endpoint.Port, options.TimeProvider, options.Routes,
-            token).ConfigureAwait(false);
+            token, options.DisableNagleAlgorithm).ConfigureAwait(false);
     }
 
     private async ValueTask<Stream> ConnectTransparentAsync(Uri proxy, CancellationToken token)
     {
+        long started = options.TimeProvider.GetTimestamp();
         Stream transport = await ConnectTcpAsync(new DnsEndPoint(proxy.IdnHost, proxy.Port == -1 ? 443 : proxy.Port),
             [], token).ConfigureAwait(false);
-        return await ConnectProxyTlsAsync(transport, proxy.IdnHost, token).ConfigureAwait(false);
+        return await ConnectProxyTlsAsync(transport, proxy.IdnHost, started, token).ConfigureAwait(false);
     }
 
-    private async ValueTask<Stream> ConnectProxyTlsAsync(Stream transport, string host, CancellationToken token,
+    private async ValueTask<Stream> ConnectProxyTlsAsync(Stream transport, string host, long started, CancellationToken token,
         bool http = false)
     {
-        var tls = await AuthenticateTlsAsync(transport, options.ProxyTls, host,
-            http ? SslApplicationProtocol.Http11 : null, token).ConfigureAwait(false);
+        var tls = await AuthenticateWithTimeoutAsync(transport, options.ProxyTls, host,
+            http ? SslApplicationProtocol.Http11 : null, started, token).ConfigureAwait(false);
         // SocketsHttpHandler treats an SslStream from ConnectCallback as destination TLS.
         return new ProxyTunnel(tls);
+    }
+
+    private async ValueTask<SslStream> AuthenticateWithTimeoutAsync(Stream transport, SignalTlsPolicy trust, string host,
+        SslApplicationProtocol? protocol, long started, CancellationToken token, bool requireAlpn = false)
+    {
+        TimeSpan timeout = RouteConnector.TlsTimeout(options.TimeProvider.GetElapsedTime(started));
+        using var deadline = new CancellationTokenSource(timeout, options.TimeProvider);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        try
+        {
+            return await AuthenticateTlsAsync(transport, trust, host, protocol, stop.Token, requireAlpn).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException("The TLS handshake timed out.", error);
+        }
     }
 
     internal static async ValueTask<SslStream> AuthenticateTlsAsync(Stream transport, SignalTlsPolicy trust, string host,
@@ -157,6 +229,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             if (protocol is { } alpn)
                 auth.ApplicationProtocols = [alpn];
             await tls.AuthenticateAsClientAsync(auth, token).ConfigureAwait(false);
+            SignalTlsPolicy.ValidateNegotiatedCipher(tls);
             if (requireAlpn && tls.NegotiatedApplicationProtocol != protocol)
                 throw new AuthenticationException("The peer did not negotiate the required application protocol.");
             return tls;
@@ -170,9 +243,10 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
 
     private async ValueTask<Stream> ConnectHttpProxyAsync(DnsEndPoint destination, Uri proxy, CancellationToken token)
     {
+        long started = options.TimeProvider.GetTimestamp();
         Stream proxyStream = await ConnectTcpAsync(new DnsEndPoint(proxy.IdnHost, proxy.Port), [], token).ConfigureAwait(false);
         if (proxy.Scheme == "https")
-            proxyStream = await ConnectProxyTlsAsync(proxyStream, proxy.IdnHost, token, http: true).ConfigureAwait(false);
+            proxyStream = await ConnectProxyTlsAsync(proxyStream, proxy.IdnHost, started, token, http: true).ConfigureAwait(false);
         try
         {
             string host = destination.Host;

@@ -10,8 +10,10 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,6 +50,66 @@ public sealed class SignalInfrastructureTests
         Assert.HasCount(8, SignalNativeTrust.DistrustedSpkis);
         for (int i = 0; i < SignalNativeTrust.DistrustedSpkis.Length; i++)
             CollectionAssert.AreEqual(SignalNativeTrust.DistrustedHashes[i], SHA256.HashData(SignalNativeTrust.DistrustedSpkis[i]));
+    }
+
+    /// <summary>Requires the configured root, TLS version, hostname and HTTP/2 ALPN for the local TLS connection.</summary>
+    [TestMethod]
+    [DataRow("valid")]
+    [DataRow("wrong-root")]
+    [DataRow("wrong-host")]
+    [DataRow("old-version")]
+    [DataRow("no-alpn")]
+    public async Task TlsRoutePolicy(string scenario)
+    {
+        using var remote = new LocalSignalWebSocket();
+        using var otherRoot = new LocalSignalWebSocket();
+        int port = remote.Uri.Port;
+        Task server = ServeAsync();
+        Stream tcp = await RouteConnector.ConnectTcpAsync(IPAddress.Loopback, port, TimeProvider.System, remote.Token);
+        SignalTlsPolicy trust = scenario == "wrong-root" ? otherRoot.Trust : remote.Trust;
+        string host = scenario == "wrong-host" ? "wrong.example" : "localhost";
+        async Task<SslStream> Connect() => await SignalSockets.AuthenticateTlsAsync(tcp, trust, host,
+            scenario == "no-alpn" ? SslApplicationProtocol.Http2 : SslApplicationProtocol.Http11,
+            remote.Token, requireAlpn: scenario == "no-alpn");
+
+        if (scenario == "valid")
+        {
+            await using SslStream tls = await Connect();
+            Assert.AreEqual(SslProtocols.Tls13, tls.SslProtocol);
+            Assert.IsTrue(SignalTlsPolicy.IsAllowedCipher(tls.SslProtocol, tls.NegotiatedCipherSuite));
+            Assert.AreEqual(42, tls.ReadByte());
+        }
+        else
+        {
+            await Assert.ThrowsAsync<AuthenticationException>(async () => await Connect());
+        }
+        await server;
+
+        async Task ServeAsync()
+        {
+            try
+            {
+                await remote.RunTlsAsync(async (ssl, token) => await ssl.WriteAsync(new byte[] { 42 }, token),
+                    scenario == "old-version" ? SslProtocols.Tls12 : SslProtocols.Tls13);
+            }
+            catch (Exception error) when (scenario != "valid" && error is AuthenticationException or IOException)
+            {
+                // The client may abort before the server observes a completed handshake.
+            }
+        }
+    }
+
+    /// <summary>Uses the upstream cipher set and applies the adaptive TLS handshake deadline.</summary>
+    [TestMethod]
+    public void AllowedCiphersAndTlsTimeout()
+    {
+        Assert.IsTrue(SignalTlsPolicy.IsAllowedCipher(SslProtocols.Tls13, TlsCipherSuite.TLS_AES_256_GCM_SHA384));
+        Assert.IsTrue(SignalTlsPolicy.IsAllowedCipher(SslProtocols.Tls12, TlsCipherSuite.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256));
+        Assert.IsFalse(SignalTlsPolicy.IsAllowedCipher(SslProtocols.Tls12, TlsCipherSuite.TLS_DHE_RSA_WITH_AES_128_GCM_SHA256));
+        Assert.IsFalse(SignalTlsPolicy.IsAllowedCipher(SslProtocols.Tls12, TlsCipherSuite.TLS_RSA_WITH_3DES_EDE_CBC_SHA));
+        Assert.IsFalse(SignalTlsPolicy.IsAllowedCipher(SslProtocols.Tls13, TlsCipherSuite.TLS_AES_128_CCM_SHA256));
+        Assert.AreEqual(TimeSpan.FromSeconds(3), RouteConnector.TlsTimeout(TimeSpan.FromMilliseconds(20)));
+        Assert.AreEqual(TimeSpan.FromSeconds(5), RouteConnector.TlsTimeout(TimeSpan.FromSeconds(1)));
     }
 
     /// <summary>Checks a DNS answer with compressed names and rejects a truncated or mismatched response.</summary>

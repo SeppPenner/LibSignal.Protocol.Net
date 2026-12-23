@@ -227,12 +227,13 @@ internal sealed class SignalDns
         var candidates = endpoints.Select(ip => new RouteConnector.Candidate<DohTransport>(
             new RouteHistory.RouteKey(ip.ToString(), 443, ip.ToString()), async token =>
         {
+            long start = clock.GetTimestamp();
             Stream connected = await RouteConnector.ConnectTcpAsync(ip, 443, clock, token).ConfigureAwait(false);
-            using var tlsDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3), clock);
+            using var tlsDeadline = new CancellationTokenSource(RouteConnector.TlsTimeout(clock.GetElapsedTime(start)), clock);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, tlsDeadline.Token);
             try
             {
-                var tls = await SignalSockets.AuthenticateTlsAsync(connected, SignalTlsPolicy.DnsTrust, ip.ToString(),
+                var tls = await SignalSockets.AuthenticateTlsAsync(connected, SignalTlsPolicy.SystemTrust, ip.ToString(),
                     SslApplicationProtocol.Http2, stop.Token, requireAlpn: true).ConfigureAwait(false);
                 return new DohTransport(ip, tls);
             }
