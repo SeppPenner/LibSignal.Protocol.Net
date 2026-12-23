@@ -26,6 +26,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\LibSignal.Protocol.Net\LibSignal.Protocol.Net.csproj" />
+    <EmbeddedResource Include="..\LibSignal.Protocol.Net.Tests\Attest\Data\cdsi.*;..\LibSignal.Protocol.Net.Tests\Attest\Data\svr2.*"
+                      LogicalName="Attest.Interop.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

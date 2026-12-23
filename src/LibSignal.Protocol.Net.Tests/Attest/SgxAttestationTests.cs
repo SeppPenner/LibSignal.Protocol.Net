@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of rust/attest/src/dcap.rs, cds2.rs, svr2.rs and sgx_session.rs (libsignal v0.110.0).
+
+#nullable enable
+
+using System;
+using System.Buffers.Binary;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using LibSignal.Attest;
+using LibSignal.Attest.Dcap;
+using LibSignal.Attest.Noise;
+using LibSignal.Core;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Cds = LibSignal.Attest.Proto.Cds2;
+using Svr = LibSignal.Attest.Proto.Svr;
+
+namespace LibSignal.Protocol.Net.Tests.Attest;
+
+/// <summary>Verifies SGX evidence and its effects on the enclave handshake using recorded test times.</summary>
+[TestClass]
+public sealed class SgxAttestationTests
+{
+    /// <summary>Checks validation against the recorded CDSI measurement, public key and advisory list.</summary>
+    [TestMethod]
+    public void RecordedCds2()
+    {
+        byte[] measurement = Read("cdsi.mrenclave");
+        byte[] message = Read("cdsi.handshakestart");
+        DateTimeOffset now = Time("cdsi.timestamp");
+        string[] advisories = Advisories("cdsi.advisories");
+        Cds.ClientHandshakeStart start = Cds.ClientHandshakeStart.Parser.ParseFrom(message);
+        foreach (string[] accepted in new[] { advisories, [.. advisories, "INTEL-SA-1234"] })
+        {
+            var claims = SgxAttestation.Verify(start.Evidence.Memory, start.Endorsement.Memory, measurement, accepted, now);
+            CollectionAssert.AreEqual(Read("cdsi.pubkey"), claims["pk"]);
+        }
+
+        using EnclaveHandshake handshake = Cds2Attestation.Start(measurement, message, now);
+        Assert.HasCount(1632, handshake.GetInitialRequest());
+        Assert.ThrowsExactly<AttestationException>(() =>
+            SgxAttestation.Verify(start.Evidence.Memory, start.Endorsement.Memory, measurement, [], now));
+        Assert.ThrowsExactly<AttestationException>(() =>
+            SgxAttestation.Verify(start.Evidence.Memory, start.Endorsement.Memory, measurement, advisories, now.AddYears(2)));
+        Assert.ThrowsExactly<AttestationException>(() =>
+            SgxAttestation.Verify(start.Evidence.Memory, start.Endorsement.Memory, new byte[32], advisories, now));
+    }
+
+    /// <summary>Checks validation of the recorded SVR2 configuration and rejects an incorrect group ID.</summary>
+    [TestMethod]
+    public void RecordedSvr2()
+    {
+        byte[] measurement = Read("svr2.mrenclave");
+        byte[] message = Read("svr2.handshakestart");
+        DateTimeOffset now = Time("svr2.timestamp");
+        RaftConfig config = RaftConfig.FromProtobuf(Svr.RaftGroupConfig.Parser.ParseFrom(Read("svr2.group_config")));
+        string[] advisories = Advisories("svr2.advisories");
+        using EnclaveHandshake handshake = Svr2Attestation.Start(measurement, message, now, config, advisories);
+        Assert.HasCount(1632, handshake.GetInitialRequest());
+        Assert.ThrowsExactly<AttestationException>(() =>
+            Svr2Attestation.Start(measurement, message, now, config with { GroupId = 0 }, advisories));
+    }
+
+    /// <summary>Completes both Noise variants with the private key for the 2022 CDS2 SGX fixture.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void RecordedSession(bool hybrid)
+    {
+        byte[] measurement = Convert.FromHexString(Encoding.ASCII.GetString(Read("cds2_test.mrenclave")));
+        byte[] evidence = Read("cds2_test.evidence");
+        byte[] endorsements = Read("cds2_test.endorsements");
+        DateTimeOffset now = DateTimeOffset.FromUnixTimeMilliseconds(1655857680000);
+        var claims = EnclaveHandshake.VerifySgx(measurement, evidence, endorsements, [], now, allowHistoricFixture: true);
+        byte[] key = Convert.FromHexString(Encoding.ASCII.GetString(Read("cds2_test.privatekey")));
+        CollectionAssert.AreEqual(PrivateKey.Deserialize(key).GetPublicKey().GetPublicKeyBytes(), claims.PublicKey);
+        Assert.ThrowsExactly<AttestationException>(() => EnclaveHandshake.VerifySgx(measurement, evidence, endorsements, [], now));
+
+        NoisePattern pattern = hybrid ? NoisePattern.NkHfs : NoisePattern.Nk;
+        using var initiation = new EnclaveHandshake(claims, pattern);
+        using var responder = new NoiseHandshake(pattern, false, key);
+        Assert.HasCount(0, responder.Read(initiation.GetInitialRequest()));
+        using ClientConnection connection = initiation.Complete(responder.Write([]));
+        using ClientConnection server = responder.Complete();
+        CollectionAssert.AreEqual(connection.GetHandshakeHash(), server.GetHandshakeHash());
+        CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, server.Receive(connection.Send([1, 2, 3])));
+    }
+
+    /// <summary>Reads the same metric values as the upstream DCAP fixture test.</summary>
+    [TestMethod]
+    public void Metrics()
+    {
+        var metrics = SgxAttestation.ExtractMetrics(Read("dcap.evidence"), Read("dcap.endorsements"));
+        Assert.AreEqual(1676670969L, metrics["tcb_info_expiration_ts"]);
+        Assert.AreEqual(1526899810L, metrics["tcb_signer_not_before_ts"]);
+        Assert.AreEqual(1747824610L, metrics["tcb_signer_not_after_ts"]);
+    }
+
+    /// <summary>Parses both Intel TCB info layouts and checks the first level's values.</summary>
+    [TestMethod]
+    [DataRow(2)]
+    [DataRow(3)]
+    public void ParseTcbInfo(int version)
+    {
+        using JsonDocument document = JsonDocument.Parse(Read($"tcb_info_v{version}.json"));
+        TcbInfo tcb = SgxCollateral.ParseTcbInfo(document.RootElement);
+        CollectionAssert.AreEqual(Convert.FromHexString("00606A000000"), tcb.Fmspc);
+        var level = tcb.Levels[0];
+        Assert.AreEqual("SWHardeningNeeded", level.Status);
+        Assert.AreEqual(version == 3, level.Advisories.Contains("INTEL-SA-00657", StringComparer.Ordinal));
+        CollectionAssert.AreEqual(new byte[] { 7, 9, 3, 3, 255, 255, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, level.Components);
+    }
+
+    /// <summary>Checks PCK extension decoding against the upstream certificate extension fixture.</summary>
+    [TestMethod]
+    public void ParsePckExtension()
+    {
+        SgxPckExtension extension = SgxPckExtension.Parse(Read("sgx_x509_extension.der"));
+        CollectionAssert.AreEqual(new byte[2], extension.PceId);
+        Assert.AreEqual((ushort)11, extension.PceSvn);
+        Assert.AreEqual((byte)4, extension.Components[0]);
+    }
+
+    /// <summary>Rejects tampering to the quote, its signatures, and its custom claim payload.</summary>
+    [TestMethod]
+    [DataRow(12)]
+    [DataRow(112)]
+    [DataRow(436)]
+    [DataRow(948)]
+    [DataRow(-1)]
+    public void RejectsModifiedQuote(int offset)
+    {
+        byte[] measurement = Read("cdsi.mrenclave");
+        Cds.ClientHandshakeStart start = Cds.ClientHandshakeStart.Parser.ParseFrom(Read("cdsi.handshakestart"));
+        byte[] evidence = start.Evidence.ToByteArray();
+        evidence[offset < 0 ? evidence.Length - 1 : offset] ^= 0x40;
+        Assert.ThrowsExactly<AttestationException>(() => SgxAttestation.Verify(evidence, start.Endorsement.Memory,
+            measurement, Advisories("cdsi.advisories"), Time("cdsi.timestamp")));
+    }
+
+    internal static byte[] Read(string name)
+    {
+        using Stream stream = typeof(SgxAttestationTests).Assembly.GetManifestResourceStream($"Attest.Data.{name}")!;
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    private static DateTimeOffset Time(string file) => DateTimeOffset.FromUnixTimeSeconds(BinaryPrimitives.ReadInt64BigEndian(Read(file)));
+
+    private static string[] Advisories(string file) => Encoding.UTF8.GetString(Read(file)).Split('\n',
+        StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+}

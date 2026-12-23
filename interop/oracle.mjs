@@ -203,6 +203,11 @@ let provisioningRecipient;
 let hsmClient;
 
 const operations = {
+  sgxAttest({ service, measurement, attestation, timestamp }) {
+    const clientType = service === 'cdsi' ? signal.Cds2Client : signal.Svr2Client;
+    const client = clientType.new(decode(measurement), decode(attestation), new Date(timestamp * 1000));
+    return { requestLength: client.initialRequest().length };
+  },
   hsmOpen({ key, codeHash }) {
     hsmClient = signal.HsmEnclaveClient.new(decode(key), [decode(codeHash)]);
     return { request: encode(hsmClient.initialRequest()) };

@@ -35,6 +35,7 @@
     <EmbeddedResource Include="Spqr\Vectors\*.in" LogicalName="Spqr.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Provisioning\*.jsonl" LogicalName="Provisioning.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Attest\Vectors\*.json" LogicalName="Attest.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Attest\Data\*" LogicalName="Attest.Data.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
