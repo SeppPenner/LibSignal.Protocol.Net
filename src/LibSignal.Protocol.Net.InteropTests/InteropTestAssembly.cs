@@ -3,7 +3,7 @@
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace libsignal_interop_test
+namespace LibSignal.Protocol.Net.InteropTests
 {
     /// <summary>
     /// Manages the shared official libsignal process for the interop tests.

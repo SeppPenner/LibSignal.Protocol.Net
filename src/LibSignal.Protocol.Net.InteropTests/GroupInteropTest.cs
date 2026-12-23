@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using LibSignal.Protocol;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace libsignal_interop_test;
+namespace LibSignal.Protocol.Net.InteropTests;
 
 /// <summary>Exchanges sender key distributions and group ciphertext with official libsignal.</summary>
 [TestClass]

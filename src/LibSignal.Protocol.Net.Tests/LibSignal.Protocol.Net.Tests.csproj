@@ -3,7 +3,7 @@
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <TargetFramework>net11.0</TargetFramework>
-    <RootNamespace>libsignal</RootNamespace>
+    <RootNamespace>LibSignal.Protocol.Net.Tests</RootNamespace>
     <LangVersion>latest</LangVersion>
     <IsPackable>false</IsPackable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

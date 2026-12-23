@@ -8,7 +8,7 @@ using LibSignal.Protocol;
 using LibSignal.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace libsignal_interop_test
+namespace LibSignal.Protocol.Net.InteropTests
 {
     /// <summary>
     /// Compares identity keys, signed prekeys, and safety numbers with the official libsignal implementation.

@@ -9,7 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace libsignal_interop_test
+namespace LibSignal.Protocol.Net.InteropTests
 {
     internal sealed class Oracle : IDisposable
     {

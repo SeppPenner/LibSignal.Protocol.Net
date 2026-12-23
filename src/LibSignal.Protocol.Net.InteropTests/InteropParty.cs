@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using LibSignal.Core;
 using LibSignal.Protocol;
 
-namespace libsignal_interop_test;
+namespace LibSignal.Protocol.Net.InteropTests;
 
 // System.Text.Json represents byte arrays as base64 strings on the wire.
 internal sealed record InteropPreKeyBundle(
