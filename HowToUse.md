@@ -1,32 +1,88 @@
-## Basic usage
+# Use the Signal protocol API
 
-LibSignal.Protocol.Net implements the Signal protocol (X3DH key agreement and the Double Ratchet).
-The public API matches the upstream
-[libsignal-protocol-java](https://github.com/signalapp/libsignal-protocol-java) and the
-[signal-csharp](https://github.com/signal-csharp/libsignal-protocol-dotnet) port, in the `libsignal`
-namespace.
+Use `LibSignal.Core` for addresses and Curve25519 keys, and `LibSignal.Protocol` for sessions, sender keys and safety numbers. The protocol API takes asynchronous stores. `InMemoryProtocolStore` implements the store interfaces for local use and testing.
 
-The typical flow is:
+## Publish a prekey bundle and start a session
 
-1. Create and persist a `SignalProtocolStore` (an in-memory implementation,
-   `InMemorySignalProtocolStore`, ships with the library).
-2. Build a session with `SessionBuilder`, from a retrieved `PreKeyBundle`.
-3. Encrypt and decrypt messages with `SessionCipher`.
+A device keeps its identity key pair, registration ID, and private prekey records in its local store. A remote party receives the public `PreKeyBundle`. The two signatures in the bundle authenticate the serialized Curve25519 and KEM public keys with the publishing device's identity key.
 
 ```csharp
-using libsignal;
-using libsignal.state.impl;
+using System;
+using System.Text;
+using LibSignal.Core;
+using LibSignal.Protocol;
 
-// Alice builds a session towards Bob from his pre key bundle.
-var aliceStore = new InMemorySignalProtocolStore(aliceIdentityKeyPair, aliceRegistrationId);
-var sessionBuilder = new SessionBuilder(aliceStore, bobAddress);
-sessionBuilder.process(bobPreKeyBundle);
+var alice = new Aci(Guid.NewGuid()).ToServiceId().ToProtocolAddress(new DeviceId(1));
+var bob = new Aci(Guid.NewGuid()).ToServiceId().ToProtocolAddress(new DeviceId(1));
+var aliceIdentity = IdentityKeyPair.Generate();
+var bobIdentity = IdentityKeyPair.Generate();
+const uint bobRegistrationId = 2002;
+var aliceStore = new InMemoryProtocolStore(aliceIdentity, 1001);
+var bobStore = new InMemoryProtocolStore(bobIdentity, bobRegistrationId);
 
-var aliceCipher = new SessionCipher(aliceStore, bobAddress);
-CiphertextMessage encrypted = aliceCipher.encrypt(Encoding.UTF8.GetBytes("Hello"));
+var now = DateTimeOffset.UtcNow;
+var timestamp = Timestamp.FromDateTimeOffset(now);
+var oneTime = new PreKeyRecord(11, KeyPair.Generate());
+var signedPair = KeyPair.Generate();
+var signed = new SignedPreKeyRecord(21, timestamp, signedPair,
+    bobIdentity.PrivateKey.CalculateSignature(signedPair.PublicKey.Serialize()));
+var kyber = KyberPreKeyRecord.Generate(KemKeyType.Kyber1024, 31, bobIdentity.PrivateKey);
+
+await bobStore.SavePreKeyAsync(oneTime.Id, oneTime);
+await bobStore.SaveSignedPreKeyAsync(signed.Id, signed);
+await bobStore.SaveKyberPreKeyAsync(kyber.Id, kyber);
+
+var bundle = new PreKeyBundle(bobRegistrationId, bob.DeviceId, (oneTime.Id, oneTime.PublicKey),
+    signed.Id, signed.PublicKey, signed.Signature.Span,
+    kyber.Id, kyber.PublicKey, kyber.Signature.Span, bobIdentity.IdentityKey);
+
+await SessionCipher.InitiateSessionAsync(bob, alice, aliceStore, bundle, now);
 ```
 
-For complete, runnable examples see the test project in `src/LibSignal.Protocol.Net.Tests` and the
-upstream [signal-csharp](https://github.com/signal-csharp/libsignal-protocol-dotnet) documentation.
+## Exchange session messages
 
-The project can be found on [nuget](https://www.nuget.org/packages/LibSignal.Protocol.Net/).
+Send the `MessageType` value along with the serialized payload. The receiver supplies the known sender and local addresses. The first message carries a prekey envelope. The first valid reply acknowledges the session, and the sender then emits regular Signal messages.
+
+```csharp
+CiphertextMessage outgoing = await SessionCipher.EncryptAsync(
+    Encoding.UTF8.GetBytes("Hello, Bob"), bob, alice, aliceStore, DateTimeOffset.UtcNow);
+
+byte[] wireBytes = outgoing.Serialize();
+CiphertextMessage incoming = CiphertextMessage.Deserialize(outgoing.MessageType, wireBytes);
+byte[] recovered = await SessionCipher.DecryptAsync(incoming, alice, bob, bobStore);
+Console.WriteLine(Encoding.UTF8.GetString(recovered));
+```
+
+A client with durable storage can implement `IProtocolStore` or pass separate session, identity and prekey stores. Persist `SessionRecord.Serialize()` and load a detached record with `SessionRecord.Deserialize()`. Persist identity and prekey records using their corresponding serialization methods. The identity store controls trust for sending and receiving. The in-memory implementation trusts a key on first use and requires the stored key for subsequent messages.
+
+When a new inbound session succeeds, the protocol calls `MarkKyberPreKeyUsedAsync` before saving the session. A one-time KEM prekey can be deleted at that point. A last-resort prekey needs a persistent replay check keyed by the KEM prekey ID, signed Curve25519 prekey ID, and initiator base key. The in-memory KEM store treats its keys as last-resort keys. The protocol removes the consumed one-time Curve25519 prekey after authentication.
+
+## Exchange group messages
+
+Distribute the sender key message to the recipients through authenticated individual sessions. Each group message carries the distribution UUID and chain ID needed by the receiver.
+
+```csharp
+Guid distributionId = Guid.NewGuid();
+var distribution = await GroupCipher.CreateDistributionAsync(alice, distributionId, aliceStore);
+var receivedDistribution = SenderKeyDistributionMessage.Deserialize(distribution.Serialize());
+await GroupCipher.ProcessDistributionAsync(alice, receivedDistribution, bobStore);
+
+var groupMessage = await GroupCipher.EncryptAsync(
+    aliceStore, alice, distributionId, Encoding.UTF8.GetBytes("Hello, group"));
+byte[] groupPlaintext = await GroupCipher.DecryptAsync(groupMessage.Serialize(), bobStore, alice);
+```
+
+## Compare safety numbers
+
+Use the stable identifier bytes associated with each identity. For ACI-based v2 safety numbers, use the big-endian ACI UUID bytes.
+
+```csharp
+var aliceId = Aci.Parse(alice.Name)!.Value.ToBinary();
+var bobId = Aci.Parse(bob.Name)!.Value.ToBinary();
+var fingerprint = Fingerprint.Create(2, 5200, aliceId, aliceIdentity.IdentityKey,
+    bobId, bobIdentity.IdentityKey);
+Console.WriteLine(fingerprint.Display);
+byte[] qrPayload = fingerprint.Scannable.Serialize();
+```
+
+Use `fingerprint.Scannable.Compare(peerQrPayload)` to compare a scanned fingerprint with the local and remote roles reversed.

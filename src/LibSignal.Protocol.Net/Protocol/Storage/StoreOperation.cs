@@ -25,5 +25,6 @@ internal readonly struct StoreOperation : IDisposable
         return new StoreOperation(gate);
     }
 
+    /// <inheritdoc/>
     public void Dispose() => gate.Release();
 }

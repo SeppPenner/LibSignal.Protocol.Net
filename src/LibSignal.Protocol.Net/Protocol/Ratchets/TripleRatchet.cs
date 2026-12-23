@@ -89,6 +89,7 @@ internal static class TripleRatchet
 
     private sealed class SpqrRandom(RandomNumberGenerator random) : Spqr.ISpqrRandom
     {
+        /// <inheritdoc/>
         public void Fill(Span<byte> destination) => random.GetBytes(destination);
     }
 }
