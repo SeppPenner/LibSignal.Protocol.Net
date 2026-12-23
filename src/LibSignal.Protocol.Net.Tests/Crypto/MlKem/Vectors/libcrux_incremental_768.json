@@ -1,0 +1,42 @@
+[
+  {
+    "seedByte": 0,
+    "randomnessByte": 90,
+    "keyPair": "eb31b9751bac72894a2580ba6753472e32d6594b726b97fe62dbcdb39fb02357",
+    "compressedKeyPair": "a5e078867af0c0a9702149b3af1adf208dccf878bc9f9e32d4fb028473addd09",
+    "state": "7c427c80b796e28f66fa60d62f7517b1054e646415dc2af3c532a1972eb1a7f6",
+    "ciphertext1": "a38fa560be49fddf4a7725f1f824c7df970a2ec744580c69d407c9a583328040",
+    "ciphertext2": "d4085f21af02072eb1059272acb6217252ed810868389213d583b2dcbb1da714",
+    "sharedSecret": "22a8dd12ad5d1ac0fdda2e41eb3b75110787398a4772f0f2c5b4ad8ff90335fa"
+  },
+  {
+    "seedByte": 1,
+    "randomnessByte": 91,
+    "keyPair": "222171c12e653c1b6d861db73f3f903e443b4ffc375199aeb216d6221a0787f8",
+    "compressedKeyPair": "8f324ffc8b6ca7d213f8a62912863b0776a2a5c6a0548dbb9a229f5db1ba4225",
+    "state": "52feb87a343630ce05ec614f3f47c2978c9e1734a1ba8c53e9135f01321725a3",
+    "ciphertext1": "473bd72553e67811af17684626a72018a0a813704a44ef8d9a515615de345112",
+    "ciphertext2": "5cdf3e76103c7f5990260989b9324207f928307d352d98f922f0059a53548e72",
+    "sharedSecret": "15a408b294be6bf404a2abd22cc6aa64541cfa40e6423526cfebcad4f198dc8e"
+  },
+  {
+    "seedByte": 2,
+    "randomnessByte": 88,
+    "keyPair": "73dc1a855bd582248f5f6c55a45cda9f86c599f8f00b5ee002458427c4e10e21",
+    "compressedKeyPair": "2ff9cb107c350001d43e3d62a10e788ed3ed23fa8086f9b0da3a0e31044ecfd1",
+    "state": "f04d201ac0c67acef4feb41045d4ab6f7d9532bced6193be27928be039a28671",
+    "ciphertext1": "9c107cb742d4d00085bbe96347142a5cb5e6af44cd9d98481557b55fc0d1c0f0",
+    "ciphertext2": "1f6619e360d99e66c46d86be312abd326f445a170947f0c885849c600a3f1751",
+    "sharedSecret": "44e80e14198d5fe612896b0d66c342ba80143e0a0ee8ff6e8b44c1187f0cbf8d"
+  },
+  {
+    "seedByte": 3,
+    "randomnessByte": 89,
+    "keyPair": "748d944991e7e9cfe983e9025ba122dbaff87b8fe24879a6f2727864a603a7e6",
+    "compressedKeyPair": "7dd6335dc3d935c4b0d84dd6a37dd6e09abc5b3a18e675b9a29c050db10fa4e2",
+    "state": "1b7263960f985448db464ad3abff3e76740978351df8bd847928f88839eac080",
+    "ciphertext1": "d5e6ce2d801027de12c3ab3991f995d22d684a16d806281a692f82a4cd31ec85",
+    "ciphertext2": "cf403f90eeb2c640948c79dba43532a4064f03c2f5337ed3c66baaecbd81edc5",
+    "sharedSecret": "64b316e54456ae5f27fcbd6b57d33b2b8880f5a68c625b82ad9993fd42c71f2c"
+  }
+]

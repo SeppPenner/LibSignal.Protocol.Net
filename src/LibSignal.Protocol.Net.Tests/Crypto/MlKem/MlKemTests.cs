@@ -34,9 +34,12 @@ public sealed class MlKemTests
     public void KyberImplicitRejection()
     {
         PortableKem kem = PortableKem.Kyber1024;
-        byte[] seed = RandomNumberGenerator.GetBytes(PortableKem.KeyGenerationSeedSize);
+        byte[] seed = new byte[PortableKem.KeyGenerationSeedSize];
+        seed.AsSpan().Fill(0x22);
         (byte[] publicKey, byte[] privateKey) = kem.GenerateKeyPair(seed);
-        (byte[] ciphertext, byte[] sharedSecret) = kem.Encapsulate(publicKey);
+        byte[] randomness = new byte[PortableKem.EncapsulationSeedSize];
+        randomness.AsSpan().Fill(0x33);
+        (byte[] ciphertext, byte[] sharedSecret) = kem.Encapsulate(publicKey, randomness);
         ciphertext[^1] ^= 0x80;
 
         byte[] rejectionInput = new byte[32 + ciphertext.Length];
@@ -47,6 +50,7 @@ public sealed class MlKemTests
         SHA3_256.HashData(ciphertext, kdfInput.AsSpan(32));
         byte[] expected = Shake256.HashData(kdfInput, 32);
         byte[] actual = kem.Decapsulate(privateKey, ciphertext);
+        CollectionAssert.AreEqual(Convert.FromHexString("55123D47598265C0ACCD1F2F39B4DDDF64FFF8E870D22F0982FD2D414E545DE1"), actual);
         CollectionAssert.AreNotEqual(sharedSecret, actual);
         CollectionAssert.AreEqual(expected, actual);
     }

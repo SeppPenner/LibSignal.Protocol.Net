@@ -4,10 +4,11 @@ Goal: LibSignal.Protocol.Net becomes a complete C# library with which a full Sig
 built (library only, a UI can come later). License AGPL-3.0-only (decided by the owner on
 2026-12-23), the port follows the official Rust sources closely.
 
-Reference sources (read only, AGPL-3.0):
+Reference sources (read only):
 
 - libsignal v0.110.0: https://github.com/signalapp/libsignal (check out the tag next to this repository to read along)
 - SparsePostQuantumRatchet v1.7.1: https://github.com/signalapp/SparsePostQuantumRatchet 
+- [libcrux-ml-kem 0.0.13](https://github.com/cryspen/libcrux/tree/libcrux-ml-kem-v0.0.13/libcrux-ml-kem) (Apache-2.0)
 
 Test oracle: npm `@signalapp/libsignal-client` 0.110.0 (prebuilt win32-x64 binary), the same library
 Signal Desktop 8.39.3 uses (0.109.3). Testing is local only, no Signal servers, no account.
@@ -22,7 +23,7 @@ interop tests against the official library green, then commit and push to master
 | 0 | Zero warnings, TreatWarningsAsErrors | - | build, 41 tests | done |
 | 1 | Relicense to AGPL-3.0-only | - | build | done |
 | 2 | Interop test infrastructure (MSTest + Node.js oracle) | - | Keys, signed prekey signatures, and fingerprints pass | done |
-| 3a | ML-KEM-512/768/1024, Kyber1024 round 3, incremental ML-KEM-768 | libcrux-ml-kem 0.0.13 | known answers, .NET ML-KEM interop, SPQR incremental encodings | open |
+| 3a | ML-KEM-512/768/1024, Kyber1024 round 3, incremental ML-KEM-768 | libcrux-ml-kem 0.0.13 | known answers, .NET ML-KEM interop, SPQR incremental encodings | done |
 | 3 | KEM keys (Kyber1024, ML-KEM-1024), PQXDH, message version 4, Kyber prekey store | rust/protocol | interop sessions both directions | open |
 | 4 | SPQR triple ratchet | spqr crate + rust/protocol | interop multi step ratchet both ways | open |
 | 5 | Sender keys, current format (distribution id) | rust/protocol | interop group messages both ways | open |

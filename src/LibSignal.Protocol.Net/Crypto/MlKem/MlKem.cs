@@ -203,6 +203,11 @@ public sealed class MlKem
         if (!ValidatePrivateKey(privateKey))
             throw new CryptographicException("Invalid KEM private key.");
 
+        return DecapsulateUnchecked(privateKey, ciphertext);
+    }
+
+    internal byte[] DecapsulateUnchecked(ReadOnlySpan<byte> privateKey, ReadOnlySpan<byte> ciphertext)
+    {
         Span<int> secret = stackalloc int[MaxRank * Polynomial.Degree];
         secret = secret[..VectorSize];
         Polynomial.Decode(privateKey, 12, secret);

@@ -19,9 +19,9 @@ One solution `src/LibSignal.Protocol.Net.sln`:
   assembly name are `LibSignal.Protocol.Net`. Organised into `ecc`, `kdf`, `ratchet`, `groups`,
   `state`, `protocol`, `fingerprint`, `devices` and `util`, plus the exception types and the Protobuf
   `.proto` files and their generated `*Protos.cs` in the matching folders.
-- `src/LibSignal.Protocol.Net.Tests/`, an MSTest project targeting `net11.0`, with 41 tests
-  (Curve, Session, SimultaneousInitiate, Groups, Fingerprint, Ratchet, Kdf). These are the Signal
-  test vectors, the compatibility proof against the Java and dotnet originals.
+- `src/LibSignal.Protocol.Net.Tests/`, an MSTest project targeting `net11.0`. It includes 41 legacy
+  tests (Curve, Session, SimultaneousInitiate, Groups, Fingerprint, Ratchet, Kdf) and the unit tests
+  for the Rust ports.
 - `src/LibSignal.Protocol.Net.InteropTests/`, an MSTest project targeting `net11.0` that tests
   compatibility with official libsignal.
 
@@ -40,7 +40,7 @@ dotnet test src/LibSignal.Protocol.Net.sln
 - The library multi targets `net10.0` and `net11.0`. Keep both test projects on the newest framework
   the library targets, currently `net11.0`.
 - Versions come from `GitVersion.MsBuild` out of the git tags. Never edit a version by hand.
-- The unit test project runs 41 local tests. `Curve25519Test.TestDecodeSize` has no `[TestMethod]`
+- The legacy suite includes 41 local tests. `Curve25519Test.TestDecodeSize` has no `[TestMethod]`
   attribute and is not one of the 41. Never claim a test run that did not happen.
 - `TreatWarningsAsErrors` is enabled in every project file, so every warning breaks the build, NuGet
   warnings (`NU****`) from restore included. A clean build reports zero warnings for both target
