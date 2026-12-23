@@ -59,7 +59,7 @@ namespace libsignal.devices
             catch (Exception e)
             {
                 Debug.Assert(false, e.Message);
-                throw e;
+                throw;
             }
         }
 

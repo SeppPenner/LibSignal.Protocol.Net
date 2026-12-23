@@ -22,7 +22,6 @@ namespace libsignal.kdf
     [Obsolete("Use HKDFv3 over v2 for new work.")]
     public class HKDFv2 : HKDF
     {
-        [Obsolete("HKDFv2 should be upgraded to v3.")]
         protected override int getIterationStartOffset()
         {
             return 0;

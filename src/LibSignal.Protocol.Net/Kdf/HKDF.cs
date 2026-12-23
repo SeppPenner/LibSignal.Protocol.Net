@@ -30,7 +30,10 @@ namespace libsignal.kdf
         {
             switch (messageVersion)
             {
+                // HKDFv2 is obsolete for new work, but message version 2 sessions still derive their keys with it.
+#pragma warning disable CS0618
                 case 2: return new HKDFv2();
+#pragma warning restore CS0618
                 case 3: return new HKDFv3();
                 default: throw new Exception("Unknown version: " + messageVersion);
             }

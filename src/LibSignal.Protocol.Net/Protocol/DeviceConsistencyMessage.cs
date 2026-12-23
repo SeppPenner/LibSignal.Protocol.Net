@@ -44,15 +44,15 @@ namespace libsignal.protocol
                     Signature = ByteString.CopyFrom(signature.getSignature())
                 }.ToByteArray();
             }
-            catch (InvalidKeyException e)
+            catch (InvalidKeyException)
             {
                 Debug.Assert(false);
-                throw e;
+                throw;
             }
-            catch (VrfSignatureVerificationFailedException e)
+            catch (VrfSignatureVerificationFailedException)
             {
                 Debug.Assert(false);
-                throw e;
+                throw;
             }
         }
 

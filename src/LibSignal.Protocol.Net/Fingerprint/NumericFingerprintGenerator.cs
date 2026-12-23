@@ -122,7 +122,7 @@ namespace org.whispersystems.libsignal.fingerprint
             catch (Exception e)
             {
                 Debug.Assert(false, e.Message);
-                throw e;
+                throw;
             }
         }
 
