@@ -200,8 +200,18 @@ function usmcFields(content) {
 }
 
 let provisioningRecipient;
+let hsmClient;
 
 const operations = {
+  hsmOpen({ key, codeHash }) {
+    hsmClient = signal.HsmEnclaveClient.new(decode(key), [decode(codeHash)]);
+    return { request: encode(hsmClient.initialRequest()) };
+  },
+  hsmExchange({ response, packet }) {
+    hsmClient.completeHandshake(decode(response));
+    const message = hsmClient.establishedRecv(decode(packet));
+    return { message: encode(message), packet: encode(hsmClient.establishedSend(message)) };
+  },
   provisioningV1Encrypt({ key, message }) {
     return { envelope: encode(provisioning.encryptProvisionMessage(
       provisioning.ProvisioningPublicKey.deserialize(decode(key)), decode(message))) };

@@ -34,6 +34,7 @@
     <EmbeddedResource Include="Protocol\Vectors\*.dat" LogicalName="Protocol.Kem.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Spqr\Vectors\*.in" LogicalName="Spqr.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Provisioning\*.jsonl" LogicalName="Provisioning.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Attest\Vectors\*.json" LogicalName="Attest.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
