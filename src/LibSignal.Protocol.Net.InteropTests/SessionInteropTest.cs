@@ -1,116 +1,94 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+#nullable enable
+
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
-using libsignal.ecc;
-using libsignal.protocol;
+using LibSignal.Protocol;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace libsignal_interop_test
+namespace libsignal_interop_test;
+
+/// <summary>Exercises PQXDH and the post-quantum ratchet against official libsignal.</summary>
+[TestClass]
+public sealed class SessionInteropTest
 {
-    /// <summary>
-    /// Exercises PQXDH session establishment and the post-quantum ratchet against official libsignal.
-    /// </summary>
-    [TestClass]
-    public class SessionInteropTest
+    /// <summary>Checks that .NET can start a session using the official recipient's published bundle.</summary>
+    [TestMethod]
+    public async Task testDotNetInitiatesSession()
     {
-        /// <summary>
-        /// Checks that .NET can start a session using an official recipient's published bundle.
-        /// </summary>
-        // Official libsignal reports "invalid PreKey message: X3DH no longer supported" in Stage 2.
-        [TestMethod]
-        [Ignore("Stage 3: PQXDH not implemented yet")]
-        public async Task testDotNetInitiatesSession()
+        OfficialParty official = await OfficialParty.createAsync();
+        var dotnet = new NetParty();
+        InteropCiphertext first = await InitiateFromDotNetAsync(dotnet, official);
+        await AssertPreKeyAsync(first);
+    }
+
+    /// <summary>Checks that official libsignal can start a session using the .NET recipient's published bundle.</summary>
+    [TestMethod]
+    public async Task testOfficialInitiatesSession()
+    {
+        OfficialParty official = await OfficialParty.createAsync();
+        var dotnet = new NetParty();
+        await official.processPreKeyBundleAsync(dotnet.Address, await dotnet.createPreKeyBundleAsync());
+        byte[] plaintext = [0x00, 0x05, 0x80, 0xff];
+        InteropCiphertext first = await official.encryptAsync(dotnet.Address, plaintext);
+        CollectionAssert.AreEqual(plaintext, await dotnet.decryptAsync(official.Address, first));
+        await AssertPreKeyAsync(first);
+    }
+
+    /// <summary>Alternates ratchet steps and delivers multiple messages out of order in both directions.</summary>
+    [TestMethod]
+    public async Task testRatchetInBothDirections()
+    {
+        OfficialParty official = await OfficialParty.createAsync();
+        var dotnet = new NetParty();
+        await InitiateFromDotNetAsync(dotnet, official);
+        for (int round = 1; round <= 24; round++)
         {
-            OfficialParty official = await OfficialParty.createAsync();
-            var dotnet = new NetParty();
-            InteropCiphertext first = await initiateFromDotNetAsync(dotnet, official);
-            await assertPreKeyVersionAsync(first);
+            byte[] officialPlaintext = Encoding.UTF8.GetBytes($"Official ratchet message {round}");
+            byte[] officialDelayed = Encoding.UTF8.GetBytes($"Official delayed message {round}");
+            InteropCiphertext firstOfficial = await official.encryptAsync(dotnet.Address, officialDelayed);
+            InteropCiphertext secondOfficial = await official.encryptAsync(dotnet.Address, officialPlaintext);
+            CollectionAssert.AreEqual(officialPlaintext, await dotnet.decryptAsync(official.Address, secondOfficial));
+            CollectionAssert.AreEqual(officialDelayed, await dotnet.decryptAsync(official.Address, firstOfficial));
+            await AssertRatchetAsync(secondOfficial);
+
+            byte[] netPlaintext = Encoding.UTF8.GetBytes($".NET ratchet message {round}");
+            byte[] netDelayed = Encoding.UTF8.GetBytes($".NET delayed message {round}");
+            InteropCiphertext firstNet = await dotnet.encryptAsync(official.Address, netDelayed);
+            InteropCiphertext secondNet = await dotnet.encryptAsync(official.Address, netPlaintext);
+            CollectionAssert.AreEqual(netPlaintext, await official.decryptAsync(dotnet.Address, secondNet));
+            CollectionAssert.AreEqual(netDelayed, await official.decryptAsync(dotnet.Address, firstNet));
+            await AssertRatchetAsync(secondNet);
         }
+    }
 
-        /// <summary>
-        /// Checks that official libsignal can start a session using a .NET recipient's published bundle.
-        /// </summary>
-        // The .NET PreKeySignalMessage parser reports "Unknown version: 4" in Stage 2.
-        [TestMethod]
-        [Ignore("Stage 3: PQXDH not implemented yet")]
-        public async Task testOfficialInitiatesSession()
-        {
-            OfficialParty official = await OfficialParty.createAsync();
-            var dotnet = new NetParty();
-            InteropPreKeyBundle bundle = dotnet.createPreKeyBundle();
-            if (bundle.KyberPreKey == null)
-            {
-                // Stage 2 fixture to reach .NET's incoming v4 parser. Stage 3 must publish and store
-                // a .NET Kyber prekey so the recipient also has the matching private key.
-                InteropPreKeyBundle fixture = await official.createPreKeyBundleAsync();
-                bundle = bundle with
-                {
-                    KyberPreKeyId = fixture.KyberPreKeyId,
-                    KyberPreKey = fixture.KyberPreKey,
-                    KyberPreKeySignature = Curve.calculateSignature(dotnet.Identity.getPrivateKey(), fixture.KyberPreKey)
-                };
-            }
+    internal static async Task<InteropCiphertext> InitiateFromDotNetAsync(NetParty dotnet, OfficialParty official)
+    {
+        await dotnet.processPreKeyBundleAsync(official.Address, await official.createPreKeyBundleAsync());
+        byte[] plaintext = [0x00, 0x03, 0x81, 0xfe];
+        InteropCiphertext first = await dotnet.encryptAsync(official.Address, plaintext);
+        CollectionAssert.AreEqual(plaintext, await official.decryptAsync(dotnet.Address, first));
+        return first;
+    }
 
-            await official.processPreKeyBundleAsync(dotnet.Address, bundle);
-            byte[] plaintext = [0x00, 0x05, 0x80, 0xff];
-            InteropCiphertext first = await official.encryptAsync(dotnet.Address, plaintext);
-            Assert.AreEqual(CiphertextMessage.PREKEY_TYPE, first.Type);
-            CollectionAssert.AreEqual(plaintext, dotnet.decrypt(official.Address, first));
-            await assertPreKeyVersionAsync(first);
-        }
+    private static async Task AssertPreKeyAsync(InteropCiphertext first)
+    {
+        Assert.AreEqual((uint)CiphertextMessageType.PreKey, first.Type);
+        var parsed = (PreKeySignalMessage)first.Parse();
+        Assert.AreEqual((byte)4, parsed.MessageVersion);
+        Assert.IsNotNull(parsed.KyberPreKeyId);
+        Assert.IsTrue(parsed.KyberCiphertext.HasValue);
+        await MessageInteropTest.AssertRoundTripAsync("preKey", first.Ciphertext);
+    }
 
-        /// <summary>
-        /// Alternates multiple rounds of version 4 Signal messages between the two implementations.
-        /// </summary>
-        // In Stage 2, setup stops at "X3DH no longer supported" before the first ratchet step.
-        [TestMethod]
-        [Ignore("Stage 4: SPQR not implemented yet")]
-        public async Task testRatchetInBothDirections()
-        {
-            OfficialParty official = await OfficialParty.createAsync();
-            var dotnet = new NetParty();
-            await initiateFromDotNetAsync(dotnet, official);
-
-            for (int round = 1; round <= 12; round++)
-            {
-                byte[] officialPlaintext = Encoding.UTF8.GetBytes($"Official ratchet message {round}");
-                InteropCiphertext officialMessage = await official.encryptAsync(dotnet.Address, officialPlaintext);
-                CollectionAssert.AreEqual(officialPlaintext, dotnet.decrypt(official.Address, officialMessage));
-                await assertRatchetMessageAsync(officialMessage);
-
-                byte[] dotnetPlaintext = Encoding.UTF8.GetBytes($".NET ratchet message {round}");
-                InteropCiphertext dotnetMessage = dotnet.encrypt(official.Address, dotnetPlaintext);
-                CollectionAssert.AreEqual(dotnetPlaintext, await official.decryptAsync(dotnet.Address, dotnetMessage));
-                await assertRatchetMessageAsync(dotnetMessage);
-            }
-        }
-
-        private static async Task<InteropCiphertext> initiateFromDotNetAsync(NetParty dotnet, OfficialParty official)
-        {
-            dotnet.processPreKeyBundle(official.Address, await official.createPreKeyBundleAsync());
-            byte[] plaintext = [0x00, 0x03, 0x81, 0xfe];
-            InteropCiphertext first = dotnet.encrypt(official.Address, plaintext);
-            Assert.AreEqual(CiphertextMessage.PREKEY_TYPE, first.Type);
-            CollectionAssert.AreEqual(plaintext, await official.decryptAsync(dotnet.Address, first));
-            return first;
-        }
-
-        private static async Task assertPreKeyVersionAsync(InteropCiphertext first)
-        {
-            JsonElement parsed = await Oracle.Instance.callAsync("parseMessage",
-                new { kind = "preKey", message = first.Ciphertext });
-            Assert.AreEqual(4, parsed.GetProperty("messageVersion").GetInt32());
-        }
-
-        private static async Task assertRatchetMessageAsync(InteropCiphertext ciphertext)
-        {
-            Assert.AreEqual(CiphertextMessage.WHISPER_TYPE, ciphertext.Type);
-            JsonElement message = await Oracle.Instance.callAsync("parseMessage",
-                new { kind = "signal", message = ciphertext.Ciphertext });
-            Assert.AreEqual(4, message.GetProperty("messageVersion").GetInt32());
-            Assert.IsGreaterThan(0, message.GetProperty("pqRatchetLength").GetInt32());
-        }
+    private static async Task AssertRatchetAsync(InteropCiphertext ciphertext)
+    {
+        Assert.AreEqual((uint)CiphertextMessageType.Whisper, ciphertext.Type);
+        var parsed = (SignalMessage)ciphertext.Parse();
+        Assert.AreEqual((byte)4, parsed.MessageVersion);
+        Assert.IsGreaterThan(0, parsed.PqRatchet.Length);
+        await MessageInteropTest.AssertRoundTripAsync("signal", ciphertext.Ciphertext);
     }
 }

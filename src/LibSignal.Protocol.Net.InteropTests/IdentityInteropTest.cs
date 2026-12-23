@@ -4,10 +4,9 @@ using System;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
-using libsignal;
+using LibSignal.Protocol;
 using LibSignal.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using org.whispersystems.libsignal.fingerprint;
 
 namespace libsignal_interop_test
 {
@@ -95,34 +94,33 @@ namespace libsignal_interop_test
             byte[] dotnetId = version == 1
                 ? Encoding.UTF8.GetBytes("+12025550124")
                 : Guid.Parse(dotnet.Address.Name).ToByteArray(bigEndian: true);
-            IdentityKey officialIdentity = new(official.IdentityKey, 0);
-            IdentityKey dotnetIdentity = dotnet.Identity.getPublicKey();
+            IdentityKey officialIdentity = IdentityKey.Deserialize(official.IdentityKey);
+            IdentityKey dotnetIdentity = dotnet.Identity.IdentityKey;
 
-            var generator = new NumericFingerprintGenerator(iterations);
-            Fingerprint dotnetLocal = generator.createFor(version, dotnetId, dotnetIdentity, officialId, officialIdentity);
-            Fingerprint dotnetRemote = generator.createFor(version, officialId, officialIdentity, dotnetId, dotnetIdentity);
+            Fingerprint dotnetLocal = Fingerprint.Create((uint)version, iterations, dotnetId, dotnetIdentity, officialId, officialIdentity);
+            Fingerprint dotnetRemote = Fingerprint.Create((uint)version, iterations, officialId, officialIdentity, dotnetId, dotnetIdentity);
             JsonElement officialLocal = await Oracle.Instance.callAsync("fingerprint", new
             {
                 localName = official.Name, localId = officialId,
-                remoteKey = dotnetIdentity.serialize(), remoteId = dotnetId, iterations, version
+                remoteKey = dotnetIdentity.Serialize(), remoteId = dotnetId, iterations, version
             });
             JsonElement officialRemote = await Oracle.Instance.callAsync("fingerprint", new
             {
-                localKey = dotnetIdentity.serialize(), localId = dotnetId,
+                localKey = dotnetIdentity.Serialize(), localId = dotnetId,
                 remoteKey = official.IdentityKey, remoteId = officialId, iterations, version
             });
 
-            string displayable = dotnetLocal.getDisplayableFingerprint().getDisplayText();
+            string displayable = dotnetLocal.Display;
             Assert.AreEqual(60, displayable.Length);
-            Assert.AreEqual(displayable, dotnetRemote.getDisplayableFingerprint().getDisplayText());
+            Assert.AreEqual(displayable, dotnetRemote.Display);
             Assert.AreEqual(displayable, officialLocal.GetProperty("displayable").GetString());
             Assert.AreEqual(displayable, officialRemote.GetProperty("displayable").GetString());
 
             byte[] officialScannable = officialLocal.GetProperty("scannable").GetBytesFromBase64();
-            byte[] dotnetScannable = dotnetLocal.getScannableFingerprint().getSerialized();
-            CollectionAssert.AreEqual(officialScannable, dotnetRemote.getScannableFingerprint().getSerialized());
+            byte[] dotnetScannable = dotnetLocal.Scannable.Serialize();
+            CollectionAssert.AreEqual(officialScannable, dotnetRemote.Scannable.Serialize());
             CollectionAssert.AreEqual(dotnetScannable, officialRemote.GetProperty("scannable").GetBytesFromBase64());
-            Assert.IsTrue(dotnetLocal.getScannableFingerprint().compareTo(officialScannable));
+            Assert.IsTrue(dotnetLocal.Scannable.Compare(officialScannable));
             JsonElement compared = await Oracle.Instance.callAsync("compareScannable",
                 new { scannable = officialScannable, other = dotnetScannable });
             Assert.IsTrue(compared.GetProperty("matches").GetBoolean());

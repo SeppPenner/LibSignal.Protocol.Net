@@ -165,19 +165,22 @@ const parsers = new Map([
   ['preKey', (bytes) => {
     const message = signal.PreKeySignalMessage.deserialize(bytes);
     return { preKeyId: message.preKeyId(), signedPreKeyId: message.signedPreKeyId(),
-      registrationId: message.registrationId(), messageVersion: message.version() };
+      registrationId: message.registrationId(), messageVersion: message.version(), serialized: encode(message.serialize()) };
   }],
   ['signal', (bytes) => {
     const message = signal.SignalMessage.deserialize(bytes);
     return { counter: message.counter(), messageVersion: message.messageVersion(),
-      pqRatchetLength: message.pqRatchet().length };
+      pqRatchetLength: message.pqRatchet().length, serialized: encode(message.serialize()) };
   }],
   ['senderKeyDistribution', (bytes) => senderKeyFields(signal.SenderKeyDistributionMessage.deserialize(bytes))],
   ['senderKey', (bytes) => senderKeyFields(signal.SenderKeyMessage.deserialize(bytes))],
+  ['plaintext', (bytes) => ({ serialized: encode(signal.PlaintextContent.deserialize(bytes).serialize()) })],
+  ['decryptionError', (bytes) => ({ serialized: encode(signal.DecryptionErrorMessage.deserialize(bytes).serialize()) })],
 ]);
 
 function senderKeyFields(message) {
-  return { distributionId: message.distributionId(), chainId: message.chainId(), iteration: message.iteration() };
+  return { distributionId: message.distributionId(), chainId: message.chainId(), iteration: message.iteration(),
+    serialized: encode(message.serialize()) };
 }
 
 const operations = {
@@ -342,7 +345,15 @@ const operations = {
   parseMessage({ kind, message }) {
     const bytes = decode(message);
     const parse = requireRecord(parsers, kind, 'message parser');
+    if (kind === 'decryptionError') {
+      return parse(bytes);
+    }
     return { ...versionFields(bytes), ...parse(bytes) };
+  },
+
+  createDecryptionError({ original, type, timestamp, deviceId }) {
+    const error = signal.DecryptionErrorMessage.forOriginal(decode(original), type, timestamp, deviceId);
+    return { error: encode(error.serialize()), plaintext: encode(signal.PlaintextContent.from(error).serialize()) };
   },
 };
 

@@ -1,141 +1,111 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+#nullable enable
+
 using System;
-using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
-using libsignal;
-using libsignal.ecc;
-using libsignal.groups;
-using libsignal.groups.state;
-using libsignal.protocol;
-using libsignal.state;
-using libsignal.state.impl;
-using libsignal.util;
+using LibSignal.Core;
+using LibSignal.Protocol;
 
-namespace libsignal_interop_test
+namespace libsignal_interop_test;
+
+// System.Text.Json represents byte arrays as base64 strings on the wire.
+internal sealed record InteropPreKeyBundle(
+    byte[] IdentityKey, uint RegistrationId, uint DeviceId,
+    uint? PreKeyId, byte[]? PreKey,
+    uint SignedPreKeyId, byte[] SignedPreKey, byte[] SignedPreKeySignature,
+    uint KyberPreKeyId, byte[] KyberPreKey, byte[] KyberPreKeySignature);
+
+internal sealed record InteropCiphertext(uint Type, byte[] Ciphertext)
 {
-    // System.Text.Json represents byte arrays as base64 strings on the wire.
-    internal sealed record InteropPreKeyBundle(
-        byte[] IdentityKey, uint RegistrationId, uint DeviceId,
-        uint? PreKeyId, byte[] PreKey,
-        uint SignedPreKeyId, byte[] SignedPreKey, byte[] SignedPreKeySignature,
-        uint? KyberPreKeyId, byte[] KyberPreKey, byte[] KyberPreKeySignature);
+    internal static InteropCiphertext FromMessage(CiphertextMessage message) =>
+        new((uint)message.MessageType, message.Serialize());
 
-    internal sealed record InteropCiphertext(uint Type, byte[] Ciphertext);
+    internal CiphertextMessage Parse() => CiphertextMessage.Deserialize((CiphertextMessageType)Type, Ciphertext);
+}
 
-    internal sealed class OfficialParty
+internal sealed class OfficialParty
+{
+    private OfficialParty(ProtocolAddress address, byte[] identityKey)
     {
-        private OfficialParty(SignalProtocolAddress address, byte[] identityKey)
-        {
-            Address = address;
-            IdentityKey = identityKey;
-        }
-
-        internal SignalProtocolAddress Address { get; }
-        internal string Name => Address.Name;
-        internal byte[] IdentityKey { get; }
-
-        internal static async Task<OfficialParty> createAsync()
-        {
-            var address = new SignalProtocolAddress(Guid.NewGuid().ToString(), 1);
-            JsonElement result = await Oracle.Instance.callAsync("createParty",
-                new { address.Name, registrationId = 1001, address.DeviceId });
-            return new OfficialParty(address, result.GetProperty("identityKey").GetBytesFromBase64());
-        }
-
-        internal Task<InteropPreKeyBundle> createPreKeyBundleAsync(uint preKeyId = 11, uint signedPreKeyId = 21,
-            uint kyberPreKeyId = 31)
-        {
-            return Oracle.Instance.callAsync<InteropPreKeyBundle>("createPreKeyBundle",
-                new { Name, preKeyId, signedPreKeyId, kyberPreKeyId });
-        }
-
-        internal Task processPreKeyBundleAsync(SignalProtocolAddress remoteAddress, InteropPreKeyBundle bundle)
-        {
-            return Oracle.Instance.callAsync("processPreKeyBundle", new { Name, remoteAddress, bundle });
-        }
-
-        internal Task<InteropCiphertext> encryptAsync(SignalProtocolAddress remoteAddress, byte[] plaintext)
-        {
-            return Oracle.Instance.callAsync<InteropCiphertext>("encrypt", new { Name, remoteAddress, plaintext });
-        }
-
-        internal async Task<byte[]> decryptAsync(SignalProtocolAddress remoteAddress, InteropCiphertext message)
-        {
-            JsonElement result = await Oracle.Instance.callAsync("decrypt",
-                new { Name, remoteAddress, message.Type, message.Ciphertext });
-            return result.GetProperty("plaintext").GetBytesFromBase64();
-        }
+        Address = address;
+        IdentityKey = identityKey;
     }
 
-    internal sealed class NetParty
+    internal ProtocolAddress Address { get; }
+    internal string Name => Address.Name;
+    internal byte[] IdentityKey { get; }
+
+    internal static object EncodeAddress(ProtocolAddress address) => new { address.Name, DeviceId = address.DeviceId.Value };
+
+    internal static async Task<OfficialParty> createAsync()
     {
-        private const uint RegistrationId = 2002;
-        private readonly InMemorySignalProtocolStore store;
-
-        internal NetParty()
-        {
-            store = new InMemorySignalProtocolStore(Identity, RegistrationId);
-        }
-
-        internal IdentityKeyPair Identity { get; } = KeyHelper.generateIdentityKeyPair();
-        internal SignalProtocolAddress Address { get; } = new(Guid.NewGuid().ToString(), 2);
-        internal SenderKeyStore SenderKeys { get; } = new InMemorySenderKeyStore();
-
-        internal InteropPreKeyBundle createPreKeyBundle(uint preKeyId = 11, uint signedPreKeyId = 21)
-        {
-            var preKey = new PreKeyRecord(preKeyId, Curve.generateKeyPair());
-            SignedPreKeyRecord signedPreKey = KeyHelper.generateSignedPreKey(Identity, signedPreKeyId);
-            store.StorePreKey(preKeyId, preKey);
-            store.StoreSignedPreKey(signedPreKeyId, signedPreKey);
-            return new InteropPreKeyBundle(Identity.getPublicKey().serialize(), RegistrationId, Address.DeviceId,
-                preKeyId, preKey.getKeyPair().getPublicKey().serialize(),
-                signedPreKeyId, signedPreKey.getKeyPair().getPublicKey().serialize(), signedPreKey.getSignature(),
-                KyberPreKeyId: null, KyberPreKey: null, KyberPreKeySignature: null);
-        }
-
-        internal void processPreKeyBundle(SignalProtocolAddress remoteAddress, InteropPreKeyBundle bundle)
-        {
-            // Stage 3 will pass the Kyber fields to the PQXDH session builder.
-            var preKey = bundle.PreKey == null ? null : Curve.decodePoint(bundle.PreKey, 0);
-            var nativeBundle = new PreKeyBundle(bundle.RegistrationId, bundle.DeviceId, bundle.PreKeyId ?? 0, preKey,
-                bundle.SignedPreKeyId, Curve.decodePoint(bundle.SignedPreKey, 0),
-                bundle.SignedPreKeySignature, new IdentityKey(bundle.IdentityKey, 0));
-            new SessionBuilder(store, remoteAddress).process(nativeBundle);
-        }
-
-        internal InteropCiphertext encrypt(SignalProtocolAddress remoteAddress, byte[] plaintext)
-        {
-            CiphertextMessage message = new SessionCipher(store, remoteAddress).encrypt(plaintext);
-            return new InteropCiphertext(message.getType(), message.serialize());
-        }
-
-        internal byte[] decrypt(SignalProtocolAddress remoteAddress, InteropCiphertext message)
-        {
-            var cipher = new SessionCipher(store, remoteAddress);
-            return message.Type switch
-            {
-                CiphertextMessage.PREKEY_TYPE => cipher.decrypt(new PreKeySignalMessage(message.Ciphertext)),
-                CiphertextMessage.WHISPER_TYPE => cipher.decrypt(new SignalMessage(message.Ciphertext)),
-                _ => throw new ArgumentOutOfRangeException(nameof(message), $"Unexpected message type {message.Type}.")
-            };
-        }
-
-        private sealed class InMemorySenderKeyStore : SenderKeyStore
-        {
-            private readonly Dictionary<SenderKeyName, byte[]> records = new();
-
-            /// <inheritdoc/>
-            public void storeSenderKey(SenderKeyName name, SenderKeyRecord record) => records[name] = record.serialize();
-
-            /// <inheritdoc/>
-            public SenderKeyRecord loadSenderKey(SenderKeyName name)
-            {
-                return records.TryGetValue(name, out byte[] record)
-                    ? new SenderKeyRecord(record)
-                    : new SenderKeyRecord();
-            }
-        }
+        var address = new ProtocolAddress(Guid.NewGuid().ToString(), new DeviceId(1));
+        JsonElement result = await Oracle.Instance.callAsync("createParty",
+            new { address.Name, registrationId = 1001, deviceId = address.DeviceId.Value });
+        return new OfficialParty(address, result.GetProperty("identityKey").GetBytesFromBase64());
     }
+
+    internal Task<InteropPreKeyBundle> createPreKeyBundleAsync(uint preKeyId = 11, uint signedPreKeyId = 21,
+        uint kyberPreKeyId = 31) =>
+        Oracle.Instance.callAsync<InteropPreKeyBundle>("createPreKeyBundle", new { Name, preKeyId, signedPreKeyId, kyberPreKeyId });
+
+    internal Task processPreKeyBundleAsync(ProtocolAddress remoteAddress, InteropPreKeyBundle bundle) =>
+        Oracle.Instance.callAsync("processPreKeyBundle", new { Name, remoteAddress = EncodeAddress(remoteAddress), bundle });
+
+    internal Task<InteropCiphertext> encryptAsync(ProtocolAddress remoteAddress, byte[] plaintext) =>
+        Oracle.Instance.callAsync<InteropCiphertext>("encrypt", new { Name, remoteAddress = EncodeAddress(remoteAddress), plaintext });
+
+    internal async Task<byte[]> decryptAsync(ProtocolAddress remoteAddress, InteropCiphertext message)
+    {
+        JsonElement result = await Oracle.Instance.callAsync("decrypt",
+            new { Name, remoteAddress = EncodeAddress(remoteAddress), message.Type, message.Ciphertext });
+        return result.GetProperty("plaintext").GetBytesFromBase64();
+    }
+}
+
+internal sealed class NetParty
+{
+    private const uint RegistrationId = 2002;
+
+    internal NetParty() => Store = new InMemoryProtocolStore(Identity, RegistrationId);
+
+    internal IdentityKeyPair Identity { get; } = IdentityKeyPair.Generate();
+    internal ProtocolAddress Address { get; } = new(Guid.NewGuid().ToString(), new DeviceId(2));
+    internal InMemoryProtocolStore Store { get; }
+
+    internal async Task<InteropPreKeyBundle> createPreKeyBundleAsync(uint preKeyId = 11, uint signedPreKeyId = 21,
+        uint kyberPreKeyId = 31)
+    {
+        var preKey = new PreKeyRecord(preKeyId, KeyPair.Generate());
+        var signedKey = KeyPair.Generate();
+        var signed = new SignedPreKeyRecord(signedPreKeyId, Timestamp.FromDateTimeOffset(DateTimeOffset.UtcNow),
+            signedKey, Identity.PrivateKey.CalculateSignature(signedKey.PublicKey.Serialize()));
+        var kyber = KyberPreKeyRecord.Generate(KemKeyType.Kyber1024, kyberPreKeyId, Identity.PrivateKey);
+        await Store.SavePreKeyAsync(preKeyId, preKey);
+        await Store.SaveSignedPreKeyAsync(signedPreKeyId, signed);
+        await Store.SaveKyberPreKeyAsync(kyberPreKeyId, kyber);
+        return new InteropPreKeyBundle(Identity.IdentityKey.Serialize(), RegistrationId, Address.DeviceId.Value,
+            preKeyId, preKey.PublicKey.Serialize(), signedPreKeyId, signed.PublicKey.Serialize(),
+            signed.Signature.ToArray(), kyberPreKeyId, kyber.PublicKey.Serialize(), kyber.Signature.ToArray());
+    }
+
+    internal Task processPreKeyBundleAsync(ProtocolAddress remoteAddress, InteropPreKeyBundle bundle)
+    {
+        (uint, PublicKey)? preKey = bundle.PreKeyId is uint id && bundle.PreKey is { } bytes
+            ? (id, PublicKey.Deserialize(bytes)) : null;
+        var nativeBundle = new PreKeyBundle(bundle.RegistrationId, new DeviceId((int)bundle.DeviceId), preKey,
+            bundle.SignedPreKeyId, PublicKey.Deserialize(bundle.SignedPreKey), bundle.SignedPreKeySignature,
+            bundle.KyberPreKeyId, KemPublicKey.Deserialize(bundle.KyberPreKey), bundle.KyberPreKeySignature,
+            IdentityKey.Deserialize(bundle.IdentityKey));
+        return SessionCipher.InitiateSessionAsync(remoteAddress, Address, Store, nativeBundle, DateTimeOffset.UtcNow);
+    }
+
+    internal async Task<InteropCiphertext> encryptAsync(ProtocolAddress remoteAddress, byte[] plaintext) =>
+        InteropCiphertext.FromMessage(await SessionCipher.EncryptAsync(plaintext, remoteAddress, Address,
+            Store, DateTimeOffset.UtcNow));
+
+    internal Task<byte[]> decryptAsync(ProtocolAddress remoteAddress, InteropCiphertext message) =>
+        SessionCipher.DecryptAsync(message.Parse(), remoteAddress, Address, Store);
 }
