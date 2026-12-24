@@ -90,12 +90,16 @@ internal sealed class RouteHistory(TimeProvider clock, bool dns = false)
             failures.Remove(key);
     }
 
-    internal void Reset()
+    internal void Reset() => Reset(Now);
+
+    internal void Reset(TimeSpan cutoff)
     {
         lock (failures)
         {
-            lastReset = Now;
-            failures.Clear();
+            if (cutoff > lastReset)
+                lastReset = cutoff;
+            foreach (RouteKey key in failures.Where(entry => entry.Value.Started <= cutoff).Select(entry => entry.Key).ToArray())
+                failures.Remove(key);
             changed.SetResult();
             changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }

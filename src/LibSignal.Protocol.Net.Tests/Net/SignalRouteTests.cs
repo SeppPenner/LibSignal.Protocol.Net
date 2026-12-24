@@ -89,6 +89,153 @@ public sealed class SignalRouteTests
         Assert.AreEqual(TimeSpan.Zero, history.Delay(other, history.Now));
     }
 
+    /// <summary>Bounds cooldown by age and failure count under both route policies.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void CooldownDelayBounds(bool longTerm)
+    {
+        var clock = new FakeTimeProvider();
+        var history = new RouteHistory(clock);
+        var key = new RouteHistory.RouteKey("example", 443, "192.0.2.1");
+        var record = new RouteHistory.Outcome(key, TimeSpan.Zero, false, longTerm);
+        TimeSpan cutoff = longTerm ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(5);
+        var random = new Random(0x63ac);
+        Assert.AreEqual(TimeSpan.Zero, history.Delay(key, history.Now));
+        for (int failures = 1; failures <= 6; failures++)
+        {
+            history.Record([record]);
+            Assert.AreEqual(TimeSpan.Zero, history.Delay(key, cutoff));
+            for (int i = 0; i < 99; i++)
+            {
+                TimeSpan age = TimeSpan.FromTicks(random.NextInt64(1, cutoff.Ticks));
+                TimeSpan actual = history.Delay(key, age);
+                Assert.IsTrue(actual >= TimeSpan.Zero && actual <= TimeSpan.FromSeconds(30));
+                if (failures < 5)
+                    Assert.IsTrue(actual < TimeSpan.FromSeconds(30));
+            }
+            if (failures >= 5)
+                Assert.AreEqual(TimeSpan.FromSeconds(30), history.Delay(key, history.Now));
+        }
+    }
+
+    /// <summary>Preserves the most recent failure through a reset with an earlier cutoff.</summary>
+    [TestMethod]
+    public void CooldownResetCutoff()
+    {
+        var clock = new FakeTimeProvider();
+        var history = new RouteHistory(clock);
+        var key = new RouteHistory.RouteKey("example", 443, "192.0.2.1");
+        TimeSpan attempt = TimeSpan.FromSeconds(10);
+        for (int i = 0; i < 3; i++)
+        {
+            TimeSpan started = history.Now;
+            clock.Advance(attempt);
+            history.Record([new RouteHistory.Outcome(key, started, false)]);
+        }
+        TimeSpan before = history.Delay(key, history.Now);
+        Assert.IsTrue(before > TimeSpan.Zero);
+        history.Reset(attempt);
+        Assert.AreEqual(before, history.Delay(key, history.Now));
+        history.Reset(history.Now);
+        Assert.AreEqual(TimeSpan.Zero, history.Delay(key, history.Now));
+    }
+
+    /// <summary>Checks decay, expiration and promotion of short- and long-lived penalties.</summary>
+    [TestMethod]
+    public void CooldownDecayAndPromotion()
+    {
+        var history = new RouteHistory(new FakeTimeProvider());
+        var shortOnly = new RouteHistory.RouteKey("example", 443, "192.0.2.1");
+        var shortThenLong = new RouteHistory.RouteKey("example", 443, "192.0.2.2");
+        var longThenShort = new RouteHistory.RouteKey("example", 443, "192.0.2.3");
+        var shortFailure = new RouteHistory.Outcome(shortOnly, TimeSpan.Zero, false);
+        history.Record([shortFailure,
+            shortFailure with { Key = shortThenLong }, shortFailure with { Key = shortThenLong, LongTerm = true },
+            shortFailure with { Key = longThenShort, LongTerm = true }, shortFailure with { Key = longThenShort }]);
+        TimeSpan previousShort = history.Delay(shortOnly, TimeSpan.Zero);
+        TimeSpan previousLong = history.Delay(shortThenLong, TimeSpan.Zero);
+        Assert.AreEqual(previousLong, history.Delay(longThenShort, TimeSpan.Zero));
+        for (int i = 1; i <= 5; i++)
+        {
+            TimeSpan shortDelay = history.Delay(shortOnly, TimeSpan.FromMinutes(i));
+            TimeSpan longDelay = history.Delay(shortThenLong, TimeSpan.FromMinutes(72 * i));
+            Assert.IsTrue(shortDelay < previousShort);
+            Assert.IsTrue(longDelay < previousLong);
+            Assert.AreEqual(longDelay, history.Delay(longThenShort, TimeSpan.FromMinutes(72 * i)));
+            previousShort = shortDelay;
+            previousLong = longDelay;
+        }
+        Assert.AreEqual(TimeSpan.Zero, previousShort);
+        Assert.AreEqual(TimeSpan.Zero, previousLong);
+        Assert.IsTrue(history.Delay(shortThenLong, TimeSpan.FromMinutes(5)) > TimeSpan.Zero);
+    }
+
+    /// <summary>Clears stale route failures when wall time advances during a system suspension.</summary>
+    [TestMethod]
+    public void CooldownExpiresAcrossSystemSleep()
+    {
+        var clock = new WallClockOnly();
+        var history = new RouteHistory(clock);
+        var key = new RouteHistory.RouteKey("example", 443, "192.0.2.1");
+        history.Record([new RouteHistory.Outcome(key, history.Now, false, LongTerm: true)]);
+        TimeSpan initial = history.Delay(key, history.Now);
+        Assert.IsTrue(initial > TimeSpan.Zero);
+        clock.WallTime += TimeSpan.FromHours(3);
+        history.RemoveExpired();
+        Assert.AreEqual(initial, history.Delay(key, history.Now));
+        clock.WallTime += TimeSpan.FromHours(3);
+        history.RemoveExpired();
+        Assert.AreEqual(TimeSpan.Zero, history.Delay(key, history.Now));
+    }
+
+    /// <summary>Starts the first address of each resolved group before the second address wave.</summary>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    public async Task ScheduleResolvedRouteGroups(int groups)
+    {
+        var clock = new FakeTimeProvider();
+        var history = new RouteHistory(clock);
+        var starts = new List<(IPAddress Address, TimeSpan At)>();
+        IPAddress[] first = Enumerable.Range(1, groups).Select(i => IPAddress.Parse($"3fff::{i}")).ToArray();
+        IPAddress[] second = Enumerable.Range(1, groups).Select(i => IPAddress.Parse($"192.0.2.{i}")).ToArray();
+        var providers = Enumerable.Range(0, groups).Select<int, Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>>(i =>
+            _ => Task.FromResult(RouteConnector.Interleave([second[i], first[i]], useIpv6: true)
+                .Select(ip => new RouteConnector.Candidate<Stream>(new($"host{i}", 443, ip.ToString()), _ =>
+                {
+                    starts.Add((ip, history.Now));
+                    return Task.FromException<Stream>(new IOException("Route failed."));
+                })).ToArray())).ToArray();
+
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Task<Stream> race = RouteConnector.RaceAsync(providers, clock, history, stop.Token);
+        CollectionAssert.AreEqual(first.Select(ip => (ip, TimeSpan.Zero)).ToArray(), starts);
+        clock.Advance(TimeSpan.FromMilliseconds(299));
+        Assert.HasCount(groups, starts);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await Assert.ThrowsExactlyAsync<IOException>(async () => await race.WaitAsync(stop.Token));
+        CollectionAssert.AreEqual(first.Select(ip => (ip, TimeSpan.Zero))
+            .Concat(second.Select(ip => (ip, TimeSpan.FromMilliseconds(300)))).ToArray(), starts);
+    }
+
+    /// <summary>Starts no work without resolved routes and releases the first group when it arrives.</summary>
+    [TestMethod]
+    public async Task ScheduleWaitsForResolvedInput()
+    {
+        var clock = new FakeTimeProvider();
+        var history = new RouteHistory(clock);
+        var routes = new TaskCompletionSource<RouteConnector.Candidate<Stream>[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Task<Stream> race = RouteConnector.RaceAsync<Stream>([token => routes.Task.WaitAsync(token)], clock, history, stop.Token);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.IsFalse(race.IsCompleted);
+        using var expected = new MemoryStream();
+        routes.SetResult([new(new("host", 443, "192.0.2.1"), _ => Task.FromResult<Stream>(expected))]);
+        Assert.AreSame(expected, await race.WaitAsync(stop.Token));
+    }
+
     /// <summary>Debounces a resolved lower-priority group for five seconds while earlier DNS is outstanding.</summary>
     [TestMethod]
     public async Task OutOfOrderResolutionDebounce()
@@ -780,5 +927,16 @@ public sealed class SignalRouteTests
                 registered.TrySetResult();
             return timer;
         }
+    }
+
+    private sealed class WallClockOnly : TimeProvider
+    {
+        internal DateTimeOffset WallTime { get; set; } = DateTimeOffset.UnixEpoch;
+
+        /// <inheritdoc/>
+        public override DateTimeOffset GetUtcNow() => WallTime;
+
+        /// <inheritdoc/>
+        public override long GetTimestamp() => 0;
     }
 }

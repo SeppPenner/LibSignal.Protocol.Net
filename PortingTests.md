@@ -615,8 +615,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `network_change_timeout` | open | Body comparison pending. |
-| `connection_can_still_finish_normally` | open | Body comparison pending. |
+| `network_change_timeout` | covered | `SignalRouteTests.InterfaceChangeAbortsConnection` checks the same timeout outcome for detected source-address changes with and without a network event. |
+| `connection_can_still_finish_normally` | covered | `SignalRouteTests.InterfaceMonitorPreservesCompletedResult` checks the twelve combinations of event, success or failure, and completion time, including the original error instance. |
 
 ### `rust/net/infra/src/route/connect/logging.rs`
 
@@ -682,18 +682,18 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `single_resolved_route_e2e` | open | Body comparison pending. |
-| `multiple_resolved_routes_e2e` | open | Body comparison pending. |
-| `connection_outcome_delay_bounds` | open | Body comparison pending. |
-| `connection_outcomes_delays_failing_route` | open | Body comparison pending. |
-| `connection_outcomes_reset_by_cutoff` | open | Body comparison pending. |
-| `connection_outcomes_delays_decrease_over_time` | open | Body comparison pending. |
-| `connection_outcomes_delays_distinguish_short_and_long_term` | open | Body comparison pending. |
-| `connection_outcomes_prefers_long_term` | open | Body comparison pending. |
-| `connection_outcomes_resets_after_sleep` | open | Body comparison pending. |
-| `min_kvq_stream_debounce` | open | Body comparison pending. |
-| `schedule_waits_for_first` | open | Body comparison pending. |
-| `schedule_respects_order_of_routes_in_groups` | open | Body comparison pending. |
+| `single_resolved_route_e2e` | ported | `SignalRouteTests.ScheduleResolvedRouteGroups` starts a single group's IPv6 address immediately and its IPv4 address after 300 ms. |
+| `multiple_resolved_routes_e2e` | ported | `SignalRouteTests.ScheduleResolvedRouteGroups` starts each first address immediately and each second address on the next wave. |
+| `connection_outcome_delay_bounds` | ported | `SignalRouteTests.CooldownDelayBounds` checks zero at expiry, seeded ages under the cap, and saturation at five consecutive failures for each managed age cutoff. |
+| `connection_outcomes_delays_failing_route` | covered | `SignalRouteTests.CooldownRemembersAndClearsOutcomes` compares each of the five consecutive failure delays with the managed service backoff parameters. `CooldownDelayBounds` also checks the sixth failure remains saturated. |
+| `connection_outcomes_reset_by_cutoff` | ported | `SignalRouteTests.CooldownResetCutoff` records three failures, retains the newest through an earlier cutoff and clears the penalty at the current cutoff. |
+| `connection_outcomes_delays_decrease_over_time` | ported | `SignalRouteTests.CooldownDecayAndPromotion` checks strictly decreasing delays at five ages and zero at expiry. |
+| `connection_outcomes_delays_distinguish_short_and_long_term` | ported | `SignalRouteTests.CooldownDecayAndPromotion` verifies short-term expiry at five minutes and a remaining long-term delay. |
+| `connection_outcomes_prefers_long_term` | ported | `SignalRouteTests.CooldownDecayAndPromotion` compares each delay for short-then-long and long-then-short failure sequences. |
+| `connection_outcomes_resets_after_sleep` | ported | `SignalRouteTests.CooldownExpiresAcrossSystemSleep` moves wall time independently of monotonic time and verifies the halfway and expiration outcomes. |
+| `min_kvq_stream_debounce` | open | `SignalRouteTests.OutOfOrderResolutionDebounce` checks the first timeout while higher-priority resolution is pending. Repeated out-of-order emissions and resumed debounce need comparison. |
+| `schedule_waits_for_first` | ported | `SignalRouteTests.ScheduleWaitsForResolvedInput` verifies the pending race completes only after the first resolved group arrives. |
+| `schedule_respects_order_of_routes_in_groups` | ported | `SignalRouteTests.ScheduleResolvedRouteGroups` checks the three-group order of the immediate and delayed address waves. |
 
 ### `rust/net/infra/src/route.rs`
 
