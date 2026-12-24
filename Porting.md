@@ -638,6 +638,9 @@ The group state and storage follow-up passes 2,589 unit cases and 84 interop
 cases in each configuration, with zero warnings or skips.
 The forced prekey rotation follow-up passes 2,598 unit cases and 84 interop
 cases in each configuration, with zero warnings or skips.
+The number-change verification, including the group parity fixtures in progress,
+passes 2,621 unit cases and 84 interop cases in each configuration, with zero
+warnings or skips.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
@@ -752,7 +755,9 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `lib/network/.../api/LinkDeviceApi.kt` | ported | Stage 9b endpoints reused to provision legacy and post-quantum devices and wait for confirmation. |
 | `app/.../registration/data/RegistrationRepository.kt` | partially ported | Prepares device keys and drives verification and registration. The app's UI, backup selection and post-registration database effects remain app responsibilities. |
 | `app/.../linkdevice/LinkDeviceRepository.kt` | partially ported | Primary provisioning, secondary claim, device naming and in-memory setup. App-managed archive restoration is outside this workflow. |
-| `app/.../components/settings/app/changenumber/ChangeNumberRepository.kt` | partially ported | Prepares per-device keys and encrypted PNI changes. Confirmation and installation are separate operations and app-managed reconciliation remains open. |
+| `app/.../components/settings/app/changenumber/ChangeNumberRepository.kt` | ported | Prepares distinct per-device registrations, persists the attempt before sending, repairs linked sessions and installs the confirmed number and PNI through a replaceable store. Apps own database updates and scheduling after commit. |
+| `app/.../migrations/FixChangeNumberErrorMigrationJob.kt` | ported | Reconciles a saved attempt against the account number and the reported PNI public identity. Apps decide when to run reconciliation. |
+| `app/.../messages/SyncMessageProcessor.kt` (PNI change) | ported | Accepts a fresh authenticated update from the primary, validates the serializations and signatures, and installs the new PNI without replacing ACI sessions. Tests use actual ciphertext exchanged between two in-process devices. |
 | `app/.../profiles/manage/UsernameRepository.kt` | partially ported | Reserves candidates, confirms with a ZK proof, manages encrypted links. Android persistence and UI are app responsibilities. |
 | `app/.../crypto/PreKeyUtil.java` | ported | Generates batches with distinct IDs, persists private records, retains historical keys and prunes stale records. |
 | `app/.../crypto/storage/PreKeyMetadataStore.kt` | ported | Replaceable refresh metadata with an in-memory implementation. |

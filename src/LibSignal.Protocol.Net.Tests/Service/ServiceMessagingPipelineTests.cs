@@ -13,6 +13,7 @@ using Google.Protobuf;
 using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Service;
+using LibSignal.Service.Account;
 using LibSignal.Service.Crypto;
 using LibSignal.Service.GroupsV2;
 using LibSignal.Service.Keys;
@@ -20,6 +21,7 @@ using LibSignal.Service.Message;
 using LibSignal.Service.Messages;
 using LibSignal.Service.Proto;
 using LibSignal.Service.Proto.Groups.Local;
+using LibSignal.Service.Registration;
 using LibSignal.ZkGroup;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -73,6 +75,60 @@ public sealed class ServiceMessagingPipelineTests
         Assert.AreEqual(bob.Id, ServiceId.ParseBinary(received.Content.SyncMessage.Sent.DestinationServiceIdBinary.Span));
         Assert.IsTrue(received.Content.SyncMessage.HasPadding);
         Assert.IsEmpty(alice.Inbox);
+    }
+
+    /// <summary>Installs a primary-generated PNI sync after authenticated session delivery to a linked device.</summary>
+    [TestMethod]
+    [DataRow(true, true)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    public async Task ReceivesNumberChangeSync(bool binary, bool hasKem)
+    {
+        var network = new Network();
+        var primary = network.Add();
+        var linked = network.Add(primary.Identity, device: 2);
+        var phone = new Pni(Guid.NewGuid());
+        var prepared = PreparedDeviceIdentity.Generate();
+        var init = new SyncMessage.Types.PniChangeNumber
+        {
+            IdentityKeyPair = ByteString.CopyFrom(prepared.Identity.Serialize()),
+            SignedPreKey = ByteString.CopyFrom(prepared.SignedPreKey.Serialize()),
+            RegistrationId = prepared.RegistrationId,
+            NewE164 = "+12025550124"
+        };
+        if (hasKem)
+            init.LastResortKyberPreKey = ByteString.CopyFrom(prepared.LastResortPreKey.Serialize());
+        var encrypted = await primary.Sender.EncryptPniInitializationAsync(linked.Device, init);
+        var envelope = new Envelope
+        {
+            Type = (Envelope.Types.Type)encrypted.Type, ClientTimestamp = Timestamp, ServerTimestamp = Timestamp + 1,
+            SourceServiceIdBinary = ByteString.CopyFrom(primary.Id.ToBinary()), SourceDeviceId = primary.Device.Value,
+            DestinationServiceIdBinary = ByteString.CopyFrom(linked.Id.ToBinary()), Content = ByteString.CopyFrom(encrypted.Content.Span)
+        };
+        if (binary)
+            envelope.UpdatedPniBinary = ByteString.CopyFrom(phone.Uuid.ToByteArray(bigEndian: true));
+        else
+            envelope.UpdatedPni = phone.ToString();
+
+        var received = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(
+            await linked.Receiver.ReceiveAsync(envelope, Timestamp + 2));
+        var aci = linked.Identity.Aci;
+        var change = LinkedNumberChange.Read(received, aci, linked.Device);
+        Assert.IsNotNull(change);
+        Assert.AreEqual(phone, change.Pni);
+        Assert.AreEqual(prepared.RegistrationId, change.RegistrationId);
+        Assert.AreEqual(hasKem, change.LastResortPreKey is not null);
+        Assert.IsNull(LinkedNumberChange.Read(received, aci, linked.Device, Timestamp + 1));
+        Assert.IsNull(LinkedNumberChange.Read(received, aci, primary.Device));
+        Assert.IsNull(LinkedNumberChange.Read(received, new Aci(Guid.NewGuid()), linked.Device));
+        envelope.UpdatedPni = phone.ToString();
+        envelope.UpdatedPniBinary = ByteString.CopyFrom([1]);
+        var invalid = received.Message.Clone();
+        invalid.Envelope = envelope.ToByteString();
+        Assert.ThrowsExactly<System.IO.InvalidDataException>(() => LinkedNumberChange.Read(received with { Message = invalid },
+            aci, linked.Device));
+        var stores = await change.CreateInMemoryStoresAsync(new InMemorySignalServiceDataStore(aci, linked.Store));
+        Assert.AreEqual(prepared.Identity.IdentityKey, (await stores.PniStore!.GetIdentityKeyPairAsync()).IdentityKey);
     }
 
     /// <summary>Tries an alternative anonymous authorization before using the identified route.</summary>

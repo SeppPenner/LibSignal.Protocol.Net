@@ -13,6 +13,8 @@ Change history
 
   Complete forced prekey rotation and persist pending PNI maintenance across partial uploads. Support the separate gRPC key uploads through the existing keys API.
 
+  Confirm primary number changes, retry mismatched linked devices, reconcile interrupted attempts, and apply authenticated number updates on linked devices.
+
   Extend messaging with story recipient transcripts, PNI routing and signatures, and sealed sender authorization fallback.
 
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.

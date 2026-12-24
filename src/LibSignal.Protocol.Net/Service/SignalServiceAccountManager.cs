@@ -8,9 +8,9 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -140,18 +140,24 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
         var last = new Dictionary<string, KyberPreKeyRecord>();
         var registrations = new Dictionary<string, uint>();
         var messages = new List<ChatDeviceMessage>();
-        var devices = await linkedDevices.GetDevicesAsync(cancellationToken).ConfigureAwait(false);
-        if (!devices.Any(device => device.Id == localDevice))
-            throw new InvalidDataException("The account device list does not include the local device.");
+        var devices = await sender.GetNumberChangeDevicesAsync(localDevice, cancellationToken).ConfigureAwait(false);
+        var usedRegistrations = new HashSet<uint> { local.RegistrationId };
 
         foreach (var device in devices)
         {
-            string key = device.Id.Value.ToString(CultureInfo.InvariantCulture);
-            var prepared = device.Id == localDevice ? local : PreparedDeviceIdentity.Generate(identity);
+            string key = device.ToString();
+            var prepared = device == localDevice ? local : PreparedDeviceIdentity.Generate(identity);
+            if (device != localDevice)
+            {
+                uint registration = prepared.RegistrationId;
+                while (!usedRegistrations.Add(registration))
+                    registration = (uint)RandomNumberGenerator.GetInt32(1, 16_384);
+                prepared = prepared with { RegistrationId = registration };
+            }
             signed.Add(key, prepared.SignedPreKey);
             last.Add(key, prepared.LastResortPreKey);
             registrations.Add(key, prepared.RegistrationId);
-            if (device.Id != localDevice)
+            if (device != localDevice)
             {
                 var initialization = new SyncMessage.Types.PniChangeNumber
                 {
@@ -161,7 +167,7 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
                     RegistrationId = prepared.RegistrationId,
                     NewE164 = number.ToString()
                 };
-                messages.Add(await sender.EncryptPniInitializationAsync(device.Id, initialization, cancellationToken).ConfigureAwait(false));
+                messages.Add(await sender.EncryptPniInitializationAsync(device, initialization, cancellationToken).ConfigureAwait(false));
             }
         }
 
@@ -172,6 +178,43 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
     /// <summary>Submits the prepared number change and returns the service-confirmed identifiers.</summary>
     public Task<VerifyAccountResponse> ChangeNumberAsync(PreparedNumberChange prepared, CancellationToken cancellationToken = default) =>
         account.ChangeNumberAsync(prepared.Request, cancellationToken);
+
+    /// <summary>Persists and submits a primary-device number change, repairs linked sessions and installs confirmed keys.</summary>
+    public Task<ConfirmedNumberChange> ChangeNumberAsync(E164 number, E164 previousNumber, ISignalServiceDataStore stores,
+        SignalServiceMessageSender sender, INumberChangeStore changes, string? verificationSession = null,
+        string? recoveryPassword = null, string? registrationLock = null, CancellationToken cancellationToken = default)
+    {
+        if (!sender.IsPrimaryFor(stores.Aci) || stores.Pni is not { } previousPni)
+            throw new ArgumentException("Number changes require the primary device's account and phone-number identities.", nameof(stores));
+        if (number == previousNumber)
+            throw new ArgumentException("The requested number must differ from the current number.", nameof(number));
+
+        return new NumberChangeWorkflow(changes, account.WhoAmIAsync, GetPhoneIdentityAsync).ChangeAsync(
+            stores.Aci, previousPni, previousNumber, number,
+            token => PrepareNumberChangeAsync(number, new DeviceId(1), sender, verificationSession,
+                recoveryPassword, registrationLock, token), account.ChangeNumberAsync, sender.RepairNumberChangeDevicesAsync,
+            cancellationToken);
+    }
+
+    /// <summary>Reconciles a saved attempt after a restart or an ambiguous delivery outcome.</summary>
+    public Task<ConfirmedNumberChange?> ReconcileNumberChangeAsync(INumberChangeStore changes,
+        CancellationToken cancellationToken = default) =>
+        new NumberChangeWorkflow(changes, account.WhoAmIAsync, GetPhoneIdentityAsync).ReconcileAsync(cancellationToken);
+
+    private async Task<IdentityKey> GetPhoneIdentityAsync(Pni pni, CancellationToken token)
+    {
+        var profile = await profiles.GetProfileAsync(pni.ToServiceId(), cancellationToken: token).ConfigureAwait(false);
+        if (profile.Profile.IdentityKey is not { } identity)
+            throw new MalformedServiceResponseException("The PNI profile did not include its public identity key.");
+        try
+        {
+            return IdentityKey.Deserialize(ServiceResponseMapper.DecodeBase64(identity));
+        }
+        catch (Exception error) when (error is CurveException or FormatException or SignalProtocolException)
+        {
+            throw new MalformedServiceResponseException("Invalid PNI identity key in the profile response.", error);
+        }
+    }
 
     /// <summary>Generates username candidates and returns the candidate reserved by the service.</summary>
     public async Task<Username> ReserveUsernameAsync(string nickname, NicknameLimits? limits = null,

@@ -269,6 +269,21 @@ public sealed class SignalServiceMessageSender
         return await cipher.EncryptLockedAsync(address, content, now, null).ConfigureAwait(false);
     }
 
+    internal async Task<DeviceId[]> GetNumberChangeDevicesAsync(DeviceId primary, CancellationToken token)
+    {
+        if (primary != Primary || device != primary)
+            throw new InvalidOperationException("Only the primary device can prepare a number change.");
+        using var lease = await sessionLock.AcquireAsync(token).ConfigureAwait(false);
+        var sessions = await account.LoadActiveSessionsAsync([local], clock.GetUtcNow()).ConfigureAwait(false);
+        return sessions.Keys.Select(address => address.DeviceId).Append(primary).Distinct().Order().ToArray();
+    }
+
+    internal Task RepairNumberChangeDevicesAsync(Account.AccountStatusException error, CancellationToken token) =>
+        RepairDevicesAsync(local, DeviceIds(error.MismatchedDevices?.ExtraDevices), DeviceIds(error.MismatchedDevices?.MissingDevices),
+            DeviceIds(error.StaleDevices?.StaleDevices), token);
+
+    internal bool IsPrimaryFor(Aci aci) => local == aci.ToServiceId() && device == Primary;
+
     /// <summary>Sends a sender-key group envelope after distributing keys to every eligible device.</summary>
     public async Task<IReadOnlyList<SendMessageResult>> SendGroupAsync(Guid distributionId, IReadOnlyCollection<ServiceId> recipients,
         ulong timestamp, Content content, Func<IReadOnlyCollection<ServiceId>, SealedSenderAccess> groupAccess,

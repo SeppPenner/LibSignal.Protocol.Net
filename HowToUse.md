@@ -253,6 +253,18 @@ any requested challenge, then call `RequestCodeAsync` and `VerifyCodeAsync`.
 Save the output of `PreparedPhoneRegistration.Generate` before calling
 `RegisterAsync`. A successful response supplies the service-assigned ACI and PNI.
 
+For a number change, call the primary device's
+`SignalServiceAccountManager.ChangeNumberAsync` with a verification session ID or
+registration recovery password and an `INumberChangeStore`. Save the pending
+private identity and prekeys before sending the request. In `CommitAsync`, install
+the replacement PNI store and registered prekeys, save the number, and clear the
+pending attempt in the same transaction. On restart, call
+`ReconcileNumberChangeAsync` to verify any saved attempt with the service.
+
+On linked devices, pass authenticated receive results to `LinkedNumberChange.Read`
+with the most recent applied sync server timestamp. Persist the returned timestamp
+with the new PNI and request PNI rotation through `RefreshPreKeysAsync`.
+
 The secondary uploads its v2 public key and puts the key hash and preshared key in its QR code. The primary checks the downloaded public key against that QR code hash before encrypting its serialized provisioning message.
 
 ```csharp
