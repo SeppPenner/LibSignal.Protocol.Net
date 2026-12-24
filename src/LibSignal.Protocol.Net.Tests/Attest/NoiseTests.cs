@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using LibSignal.Attest;
@@ -87,11 +88,12 @@ public sealed class NoiseTests
     public void HsmMeasurement(bool trusted)
     {
         PrivateKey key = PrivateKey.Generate();
-        byte[] code = RandomNumberGenerator.GetBytes(32);
+        byte[] code = Enumerable.Repeat((byte)1, 32).ToArray();
         using var client = new HsmEnclaveClient(key.GetPublicKey().GetPublicKeyBytes(), [code]);
         using var responder = new NoiseHandshake(NoisePattern.Nk, false, key.Serialize());
         CollectionAssert.AreEqual(code, responder.Read(client.GetInitialRequest()));
-        byte[] response = responder.Write(trusted ? code : new byte[32]);
+        byte[] response = responder.Write(trusted ? code : Enumerable.Repeat((byte)2, 32).ToArray());
+        Assert.HasCount(80, response);
         if (!trusted)
         {
             Assert.ThrowsExactly<CryptographicException>(() => client.Complete(response));
@@ -100,8 +102,12 @@ public sealed class NoiseTests
 
         using ClientConnection server = responder.Complete();
         using ClientConnection connection = client.Complete(response);
-        CollectionAssert.AreEqual(new byte[] { 7, 8, 9 }, connection.Receive(server.Send([7, 8, 9])));
-        CollectionAssert.AreEqual(new byte[] { 10, 11, 12 }, server.Receive(connection.Send([10, 11, 12])));
+        byte[] serverPacket = server.Send([7, 8, 9]);
+        byte[] clientPacket = connection.Send([10, 11, 12]);
+        Assert.HasCount(19, serverPacket);
+        Assert.HasCount(19, clientPacket);
+        CollectionAssert.AreEqual(new byte[] { 7, 8, 9 }, connection.Receive(serverPacket));
+        CollectionAssert.AreEqual(new byte[] { 10, 11, 12 }, server.Receive(clientPacket));
     }
 
     private static void CheckHandshake(NoiseHandshake sender, NoiseHandshake receiver, JsonElement message)

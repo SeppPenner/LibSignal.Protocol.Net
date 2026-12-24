@@ -64,6 +64,42 @@ public sealed class SgxAttestationTests
             Svr2Attestation.Start(measurement, message, now, config with { GroupId = 0 }, advisories));
     }
 
+    /// <summary>Checks each attested Raft field against the expected configuration.</summary>
+    [TestMethod]
+    [DataRow(3u, 4u, 1u, 12345UL, 2, 604800u, false, true)]
+    [DataRow(2u, 4u, 1u, 12345UL, 2, 604800u, false, false)]
+    [DataRow(3u, 3u, 1u, 12345UL, 2, 604800u, false, false)]
+    [DataRow(3u, 4u, 0u, 12345UL, 2, 604800u, false, false)]
+    [DataRow(3u, 4u, 1u, 54321UL, 2, 604800u, false, false)]
+    [DataRow(3u, 4u, 1u, 12345UL, 4, 604800u, false, false)]
+    [DataRow(3u, 4u, 1u, 12345UL, 2, 604801u, false, false)]
+    [DataRow(3u, 4u, 1u, 12345UL, 2, 604800u, true, false)]
+    public void RaftConfigFields(uint min, uint max, uint superMajority, ulong groupId, int databaseVersion,
+        uint attestationTimeout, bool simulated, bool valid)
+    {
+        var expected = new RaftConfig(3, 4, 1, 12345, 2, 604800, false);
+        var attested = new Svr.RaftGroupConfig
+        {
+            MinVotingReplicas = min,
+            MaxVotingReplicas = max,
+            SuperMajority = superMajority,
+            GroupId = groupId,
+            DbVersion = (Svr.DatabaseVersion)databaseVersion,
+            AttestationTimeout = attestationTimeout,
+            Simulated = simulated,
+        };
+        var claims = new EnclaveClaims(new byte[32], attested, null);
+        if (valid)
+        {
+            claims.Validate(expected, enforceSgxMinimum: false);
+            Assert.AreEqual(attested, expected.ToProtobuf());
+        }
+        else
+        {
+            Assert.ThrowsExactly<AttestationException>(() => claims.Validate(expected, enforceSgxMinimum: false));
+        }
+    }
+
     /// <summary>Completes both Noise variants with the private key for the 2022 CDS2 SGX fixture.</summary>
     [TestMethod]
     [DataRow(false)]
@@ -215,6 +251,9 @@ public sealed class SgxAttestationTests
         byte[] key = Read($"{fixture}.pubkey");
         CollectionAssert.AreEqual(key.Length == 32 ? key : Convert.FromHexString(Encoding.ASCII.GetString(key).Trim()),
             quote.Claims["pk"]);
+        if (fixture == "dcap")
+            Assert.IsTrue(quote.EnclaveMeasurement.SequenceEqual(
+                Convert.FromHexString("337ac97ce088a132daeb1308ea3159f807de4a827e875b2c90ce21bf4751196f")));
         Assert.ThrowsExactly<AttestationException>(() => SgxAttestation.Verify(Read($"{fixture}.evidence"),
             Read($"{fixture}.endorsements"), quote.EnclaveMeasurement, [], DateTimeOffset.FromUnixTimeSeconds(1798020000)));
     }

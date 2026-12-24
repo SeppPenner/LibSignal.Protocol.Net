@@ -88,11 +88,35 @@ public sealed class SgxCollateralTests
         };
         using CertChain chain = CertChain.FromPem(Pem(provided));
         Assert.IsTrue(CertChain.SameCertificate(leaf, chain.Leaf));
+        Assert.IsTrue(CertChain.SameCertificate(issuer, chain.Certificates[1]));
         Assert.IsTrue(CertChain.SameCertificate(root, chain.Root));
         chain.Validate(root, Now);
         Assert.ThrowsExactly<AttestationException>(() => chain.Validate(issuer, Now));
         Assert.ThrowsExactly<AttestationException>(() => chain.Validate(root, Now.AddDays(7)));
         Assert.ThrowsExactly<AttestationException>(() => CertChain.FromPem(Pem([leaf, root])));
+    }
+
+    /// <summary>Orders a five-certificate chain and rejects a missing intermediate after trust validation.</summary>
+    [TestMethod]
+    public void SortsLongCertificateChain()
+    {
+        using ECDsa rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa firstKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa secondKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa thirdKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa leafKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2 root = Issue("root", rootKey, 1, true);
+        using X509Certificate2 first = Issue("first issuer", firstKey, 2, true, root);
+        using X509Certificate2 second = Issue("second issuer", secondKey, 3, true, first);
+        using X509Certificate2 third = Issue("third issuer", thirdKey, 4, true, second);
+        using X509Certificate2 leaf = Issue("leaf", leafKey, 5, false, third);
+        using var sorted = CertChain.FromPem(Pem([first, third, root, leaf, second]));
+        CollectionAssert.AreEqual(new[] { leaf.Subject, third.Subject, second.Subject, first.Subject, root.Subject },
+            sorted.Certificates.Select(certificate => certificate.Subject).ToArray());
+        sorted.Validate(root, Now);
+        using var shorter = CertChain.FromPem(Pem([third, second, first, root]));
+        shorter.Validate(root, Now);
+        Assert.ThrowsExactly<AttestationException>(() => CertChain.FromPem(Pem([third, second, root])));
     }
 
     /// <summary>Validates a root alone and a leaf issued directly by the root.</summary>

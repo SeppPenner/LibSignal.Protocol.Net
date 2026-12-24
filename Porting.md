@@ -34,8 +34,8 @@ interop tests against the official library green, then commit and push to master
 | 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | ported with gaps below |
 | 8 | Message backup | rust/message-backup | Upstream fixtures and official Node interop | ported with gaps below |
 | 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
-| 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | partially complete |
-| 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | ported with coverage gaps listed below |
+| 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | dedicated chat fixtures complete, broader audit open |
+| 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/keytrans, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | case reconciliation in progress |
 | 9a | Service protobufs, cryptography, message models, and attachment sanitization | Signal-Android lib/libsignal-service, rust/media, mp4san 0.5.4 and webpsan 0.5.4 | Managed ports of Android and Rust test scenarios | done |
 | 9b | Service APIs on `LibSignal.Net` for account, prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration, linking, CDSI, SVR and archives | Signal-Android lib/libsignal-service and lib/network | Endpoint fixtures generated from public API methods, local TLS and gRPC services, and ported lifecycle and chunking scenarios | done |
 | 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | 2,649 unit cases and 84 interop cases per configuration against local fakes and the native oracle | done |
@@ -441,6 +441,39 @@ connect-state table above tracks individual cases.
 | `src/sgx_session.rs` | The four `test_clock_skew` inputs run in `RecordedSessionClockSkew` with the recorded PCK CRL. `RecordedSession` verifies the 48-byte NK response and both 19-byte transport messages from `test_happy_path`, and also runs the hybrid handshake. `RecordedSessionRejectsWrongPrivateKey` checks the clamped and unclamped inputs from `test_mismatched_keys` and `test_invalid_private_key` for authentication failure. |
 | `src/util.rs` | `SgxAttestationTests` and `SgxCollateralTests` exercise byte layouts through the managed parsers. |
 | `tests/hsm_enclave.rs` | `NoiseTests`, `NoiseInteropTests` |
+
+#### Attestation cases
+
+| Rust case | Managed coverage or reason |
+|---|---|
+| `src/cds2.rs::attest_cds2` and `src/svr2.rs::attest_svr2` | `SgxAttestationTests.RecordedCds2` and `RecordedSvr2` use the recorded measurements, evidence and timestamps to start the post-quantum handshakes. |
+| `src/svr2.rs::attest_svr2_bad_config` and `raft_config_matches` | `RecordedSvr2` rejects a changed group ID with a valid quote. `RaftConfigFields` checks the successful value and each of the seven upstream single-field differences against the managed attestation comparison. |
+| `src/dcap.rs::test_verify_remote_attestation` and `test_verify_remote_attestation_accepted_sw_advisories_not_present` | `RecordedCds2` checks the recorded public key with the exact accepted advisory list and with the additional advisory. |
+| `src/dcap.rs::test_verify_remote_attestation_expired_attestation` and `test_attestation_metrics` | `RecordedCds2` rejects verification two years after the recorded timestamp. `Metrics` checks the three recorded Unix second values. |
+| `src/dcap.rs::debug_flag`, `tcb_fmspc_mismatch`, `tcb_pceid_mismatch`, `bad_vendor_id` and `bad_mrsigner` | Individually signed local report or collateral variations run in `SgxCollateralTests.AttestationPolicy`. |
+| `src/dcap.rs::check_attributes` and `check_miscselct` | The 11 attribute and eight distinct miscellaneous mask permutations run in `QuotingEnclaveAttributeMask` and `QuotingEnclaveMiscMask`. The latter combines the identical accepted assertion appearing twice in Rust. |
+| `src/dcap.rs::qe_id_valid_tcb_level`, `qe_id_unknown`, `qe_id_outdated_tcb_level` and `qe_id_revoked_tcb_level` | `QuotingEnclaveTcbLevel` and `AttestationPolicy` check a matching current version, no eligible level, and matches at outdated and revoked levels. |
+| `src/dcap.rs::revoked_pck`, `revoked_other_pck`, `revoked_other_root`, `revoked_tcb_signer` and `revoked_qe_id_signer` | Each matching or unrelated certificate revocation is injected in `CertificateRolesAndRevocation` and checked against the locally issued chain. |
+| `src/dcap.rs::v2_tcb_level`, `tcb_level_too_low_tcb_info`, `tcb_level_too_low_enclave_identity`, `unsupported_tcb_level` and `sw_hardening_needed` | `AttestationPolicy` verifies the v2 TCB layout, both evaluation minima, unsupported TCB requirements and acceptance or rejection of the declared advisory. The public verifier applies the advisory allowlist at verification time. |
+| `src/dcap.rs::tcb_signed_with_pck_should_fail`, `qe_id_signed_with_pck_should_fail`, `pck_crl_signed_with_nonsgx_cert_should_fail` and `pck_signed_with_nonsgx_cert_should_fail` | The local collateral matrix checks incorrect signer names and rejects JSON signed with the PCK key. The PCK and CRL issuer cases validate the separate platform roles. |
+| `src/dcap.rs::tcb_signed_with_pck_extra_certs_before_root_should_fail`, `tcb_signed_with_pck_extra_certs_after_root_should_fail` and `qe_id_signed_with_pck_extra_certs_after_root_should_fail` | Open. `RejectsSuperfluousCertificates` checks generic path matching and the collateral matrix checks signer roles. The three combined upstream path and signer cases need a managed fixture. |
+| `src/dcap/evidence.rs::from_bytes`, `custom_claims`, `null_terminated_claims`, `underflow_claims` and `empty_claims` | `RecordedQuoteSignatures` checks the encoded measurement and recorded claims key. `CustomClaims` checks terminated and unterminated UTF-8 names, truncated claims and an empty collection. |
+| `src/dcap/endorsements.rs::verify_signature_chain_integrity` | The Rust test loads the bytes and leaves its parser call commented. There is no assertion to port. |
+| `src/dcap/endorsements.rs::make_endorsements`, `make_endorsements_header`, `parse_tcb_info_v2` and `parse_tcb_info_v3` | `RecordedEndorsementsHeader` and `ParseTcbInfo` check the recorded header and both TCB layouts, including the matching FMSPC, status, component versions and advisory presence. |
+| `src/dcap/sgx_x509.rs::test_deserialization` | `ParsePckExtension` checks the recorded PCE ID, PCE SVN and first component. |
+| `src/dcap/sgx_quote.rs::valid_quote_from_disk` | `RecordedQuoteSignatures` parses the recorded quote and verifies its signatures. |
+| `src/dcap/sgx_quote.rs::isv_sig_bad_body`, `isv_sig_bad_mrenclave`, `isv_sig_bad_sig`, `qe_sig_bad_report`, `qe_sig_bad_sig`, `qe_sig_bad_signer`, `qe_report_bad_attest_key`, `qe_report_bad_report` and `qe_report_bad_auth_data` | `QuoteVerificationLayers` checks each mutated layer and distinguishes signature rejection from report data binding rejection. |
+| `src/dcap/sgx_quote.rs::deserialize_bad_version`, `deserialize_underflow` and `deserialize_unsupported_key_type` | `BadQuoteEncoding` checks bad quote version, truncation and the unsupported signing key or certification type. |
+| `src/cert_chain.rs::sort_reversed`, `sort_ordered`, `sort_unordered`, `sort_small`, `sort_singleton` and `new_chain_from_unsorted_certs` | `SortCertificateChain`, `ShortCertificateChains` and `SortsLongCertificateChain` check the ordering of all the supplied certificates, including the five-certificate permutation. |
+| `src/cert_chain.rs::validate_valid_chain`, `validate_invalid_chain`, `validate_checks_chains_match` and `validate_checks_chain_lengths_match` | The chain fixtures check a complete trusted path, missing intermediates, unrelated certificates and redundant trusted roots. The platform engine verifies the path and the managed parser can reject malformed paths earlier. |
+| `src/cert_chain.rs::validate_revoked_from_root`, `validate_revoked_from_intermediate`, `validate_other_revoked` and `validate_no_revoked` | `CertificateRolesAndRevocation` checks root revocation of the platform CA, platform revocation of the PCK leaf, unrelated serials and empty revocation lists at the managed DCAP boundary. |
+| `src/nitro.rs::test_extract_attestation_doc`, `test_attestation` and `test_canonical_serialization` | `NitroAttestationTests.RecordedEvidence` verifies both COSE signatures at their recorded timestamps and checks PCR values for the second document. `CanonicalStructure` matches the upstream signature input bytes. |
+| `src/nitro.rs::test_expired_cert`, `test_not_yet_valid_cert` and `test_invalid_signature` | `InvalidCertificateTime` checks past and future certificate failures. `InvalidCose` changes the first signature byte and verifies rejection at the signature validation step. |
+| `src/nitro.rs::test_invalid_cose_sign1_signature_len`, `test_invalid_cose_sign1_empty_payload`, `test_invalid_cose_sign1_payload_too_large` and `test_invalid_cose_sign1_invalid_header` | Separate `InvalidCose` rows check malformed envelope fields with the original verifier. |
+| `src/nitro.rs::test_non_string_keys`, `test_empty_module_id`, `test_invalid_digest`, `test_zero_timestamp`, `test_empty_pcrs`, `test_too_many_pcrs`, `test_invalid_pcr_index`, `test_invalid_pcr_length`, `test_empty_certificate`, `test_certificate_too_long`, `test_public_key_too_long`, `test_user_data_too_long` and `test_nonce_too_long` | Each has a document mutation and expected validation error in `InvalidDocument`. |
+| `src/error.rs::test_basic`, `test_propagation`, `test_propagation_across_domains` and `test_propagate_std_error` | These assert Rust's contextual error formatting and trait conversion. Managed exceptions use .NET message and inner exception semantics through the specific validators. |
+| `src/util.rs::test_strip_trailing_null_byte`, `test_read_from_bytes` and `test_read_bytes` | Rust has independent slice mutation and zerocopy endian helpers. The managed validators use spans and `BinaryPrimitives`; `CustomClaims` and `RecordedEndorsementsHeader` exercise the decoded wire values. |
+| `tests/hsm_enclave.rs::test_hsm_enclave_happy_path` and `test_hsm_enclave_codehash_mismatch` | `NoiseTests.HsmMeasurement` checks the original code hash, 80-byte handshake response, rejection of the untrusted hash and both 19-byte transport messages. |
 
 #### Key transparency cases
 
@@ -933,9 +966,9 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 2,808 unit and 84 interop
-cases with zero skips. The production inventory lists 231 ported files, 140 intentional replacements,
-eight inapplicable files and three open rows. The test inventory lists 51 ported
+Debug and Release each build with zero warnings and pass 2,817 unit and 84 interop
+cases with zero skips. The production inventory lists 231 ported files, 141 intentional replacements,
+eight inapplicable files and two open rows. The test inventory lists 51 ported
 files, three intentional replacements and six inapplicable files. Ported rows identify
 the current managed counterpart, including the mappings carried forward from Stages
 9a through 9c. The notes describe known differences. The Rust
@@ -1134,7 +1167,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/push/exceptions/RemoteAttestationResponseExpiredException.java` | not applicable | The pinned tree has no construction site for this HTTP exception. Quote validity is checked by the managed attestation verifier. |
 | `api/push/exceptions/RequestVerificationCodeRateLimitException.kt` | intentionally replaced | `RegistrationStatusException` carries the 429 response, Retry-After and decoded session state for code request and submission. |
 | `api/push/exceptions/ResumeLocationInvalidException.java` | intentionally replaced | `CdnUploadException`, `CdnRangeException` and resumable upload code preserve the endpoint's failure and retry information. |
-| `api/push/exceptions/RetryNetworkException.kt` | open | Legacy multi-recipient sending attaches a positive delay to certain retryable I/O failures. Managed status errors expose Retry-After. Compare retryable gRPC and WebSocket transport outcomes separately. |
+| `api/push/exceptions/RetryNetworkException.kt` | intentionally replaced | Managed WebSocket and gRPC errors retain their own retry delay and failure classification. `SignalGrpcStatus` rounds the server RetryInfo up before creating a retryable exception, and `ChatResponseException` reads the WebSocket Retry-After header. |
 | `api/push/exceptions/ServerRejectedException.java` | intentionally replaced | Endpoint-specific status classifiers and `LegacyServiceStatusException` preserve the status and response data. |
 | `api/push/exceptions/SubmitVerificationCodeRateLimitException.kt` | intentionally replaced | `RegistrationStatusException` carries the 429 response, Retry-After and decoded session state for code request and submission. |
 | `api/push/exceptions/TokenNotAcceptedException.kt` | intentionally replaced | `RegistrationStatusException` distinguishes this condition through `RegistrationFailure` and retains any session metadata. |
