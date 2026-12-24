@@ -35,7 +35,7 @@ The same package includes the Signal-Android v8.40.2 service schemas under `LibS
 dotnet add package LibSignal.Protocol.Net
 ```
 
-[HowToUse.md](HowToUse.md) shows how to connect to chat, acknowledge deliveries, register an account, and open an attested enclave connection. It also covers protocol sessions, provisioning, groups, credentials and username links. [Porting.md](Porting.md) tracks verification and the remaining differences from official libsignal.
+[HowToUse.md](HowToUse.md) shows how to connect to chat, acknowledge deliveries, register an account, and open an attested enclave connection. It also covers protocol sessions, provisioning, groups, credentials and username links. Verification and open differences are listed in [Porting.md](Porting.md) and its [upstream test ledger](PortingTests.md).
 
 ## Build and test
 

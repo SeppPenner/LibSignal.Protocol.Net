@@ -700,7 +700,7 @@ enclave tests in `EnclaveClientTests`.
 
 | Android tests | Managed coverage |
 |---|---|
-| `ContentRange_parse_Test`, `ContentRange_parse_withInvalidStrings_Test`, `GroupMismatchedDevicesTest`, `GroupStaleDevicesTest` | `ServiceTransportTests` checks the same valid range, six invalid inputs, and group device error payloads. |
+| `ContentRange_parse_Test`, `ContentRange_parse_withInvalidStrings_Test`, `GroupMismatchedDevicesTest`, `GroupStaleDevicesTest` | `ServiceTransportTests` checks both valid ranges, the six invalid inputs, and the UUIDs and device lists in both group error payloads. |
 | `CredentialsProviderTest` | The managed tests cover primary and linked usernames and the absence of an ACI. `Username` is nullable in C#. The REST helper falls back to the phone number for registration. |
 | `NetworkResultTest` | The managed tests cover the four result cases, propagation, success-only mapping and chaining, and cancellation. The Android error observer tests exercise its Kotlin callback API. |
 | `SignalWebSocketTest`, `LibSignalChatConnectionTest` | `ServiceTransportTests` and `ServiceWebSocketLifecycleTests` cover state listener order, precondition and timeout for reads, cancellation and late connection results, shared connection success and failure with queued sends, reverse-order replies, upgrade errors, health callbacks, leases, idle deferral during delivery, and acknowledgements after interruption and replacement. RxJava subscription and JVM logger stack-trace assertions exercise Android runtime behavior. |
@@ -1286,7 +1286,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `internal/push/CdsiAuthResponse.kt` | intentionally replaced | `CdsiV2Service` obtains the enclave username and password as `EnclaveAuth`. |
 | `internal/push/ConfirmUsernameRequest.kt` | intentionally replaced | `AccountApi` serializes reserved hash, proof and encrypted link and returns the link handle. |
 | `internal/push/ConfirmUsernameResponse.kt` | intentionally replaced | `AccountApi` serializes reserved hash, proof and encrypted link and returns the link handle. |
-| `internal/push/ContentRange.java` | ported | `ContentRange` checks range syntax and `CdnUploads` checks returned offsets and object length. |
+| `internal/push/ContentRange.java` | ported | `ContentRange.Parse` reads the three decimal components of a `versions` header. The managed method returns null for overflow and malformed input. `GroupsV2Api` calls it when a history response is partial. |
 | `internal/push/CreateCallLinkAuthRequest.kt` | ported | `LegacyPushModels.cs` wraps the primitive credential request and deserializes the response. `PushServiceSocket` sends the JSON endpoint. |
 | `internal/push/CreateCallLinkAuthResponse.kt` | ported | `LegacyPushModels.cs` wraps the primitive credential request and deserializes the response. `PushServiceSocket` sends the JSON endpoint. |
 | `internal/push/DeviceInfoList.kt` | ported | `LegacyPushModels.cs` carries these pinned JSON models, including explicit renamed fields. |
@@ -1434,8 +1434,8 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/websocket/SignalWebSocketTest.kt` | ported | `ServiceTransportTests` and `ServiceWebSocketLifecycleTests` check state and request ordering, failure and cancellation, shared attempts, lease and idle behavior, and original-connection acknowledgements. RxJava subscription and JVM log assertions apply to the Android adapter. |
 | `internal/crypto/PaddingInputStreamTest.kt` | ported | `ServicePaddingTests` sweeps 0 through 2048 and exercises the large positive length and budget cases. |
 | `internal/crypto/SecondaryProvisioningCipherTest.kt` | ported | `ServiceProvisioningTests` verifies link and registration envelopes and key validation. `ServiceApiTests` covers the legacy provisional socket. |
-| `internal/push/ContentRange_parse_Test.kt` | ported | `ServiceTransportTests` checks the valid range and the six invalid strings. |
-| `internal/push/ContentRange_parse_withInvalidStrings_Test.kt` | ported | `ServiceTransportTests` checks the valid range and the six invalid strings. |
+| `internal/push/ContentRange_parse_Test.kt` | ported | `ServiceTransportTests.ParseVersionRange` checks all three components from both original headers. |
+| `internal/push/ContentRange_parse_withInvalidStrings_Test.kt` | ported | `ServiceTransportTests.InvalidVersionRange` checks all six original invalid strings. |
 | `internal/push/exceptions/InAppPaymentProcessorErrorTest.kt` | ported | `DonationsServiceTests.ReadsProcessorFailure` checks the synthetic Stripe failure over the socket and preserves the 440 response. |
 | `internal/push/GroupMismatchedDevicesTest.kt` | ported | `ServiceTransportTests` parses the group mismatch and stale device reports with the original ID lists. |
 | `internal/push/GroupStaleDevicesTest.kt` | ported | `ServiceTransportTests` parses the group mismatch and stale device reports with the original ID lists. |
@@ -1462,5 +1462,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 0 | 0 | 0 | 239 |
-| `Android src/test` | 727 | 0 | 0 | 0 | 727 |
+| `Android src/test` | 727 | 33 | 21 | 0 | 673 |
 <!-- /upstream-test-totals -->

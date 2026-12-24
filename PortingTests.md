@@ -1794,17 +1794,17 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `empty message has zero encoded size` | open | Body comparison pending. |
-| `string field shows utf8 byte size` | open | Body comparison pending. |
-| `multi-byte utf8 string shows correct byte size` | open | Body comparison pending. |
-| `ByteString field shows raw byte size` | open | Body comparison pending. |
-| `null and empty fields are omitted` | open | Body comparison pending. |
-| `nested message field shows indented sub-tree` | open | Body comparison pending. |
-| `repeated message field shows count and total size with elements` | open | Body comparison pending. |
-| `deeply nested structure shows correct indentation` | open | Body comparison pending. |
-| `encoded sizes match wire adapter` | open | Body comparison pending. |
-| `multiple top-level fields are all included` | open | Body comparison pending. |
-| `custom root name is used` | open | Body comparison pending. |
+| `empty message has zero encoded size` | covered | `ProtobufSizeTreeTests.EmptyAndAbsentFields` compares the empty message to `DataMessage(0)`. |
+| `string field shows utf8 byte size` | covered | `ProtobufSizeTreeTests.Utf8Bytes` checks `hello` with `DataMessage` as root and a five-byte body. |
+| `multi-byte utf8 string shows correct byte size` | covered | `ProtobufSizeTreeTests.Utf8Bytes` checks the same emoji is four UTF-8 bytes. |
+| `ByteString field shows raw byte size` | covered | `ProtobufSizeTreeTests.BytesField` checks the 100-byte profile key size. |
+| `null and empty fields are omitted` | covered | `ProtobufSizeTreeTests.EmptyAndAbsentFields` requires the entire `hi` diagnostic to contain only the root and body. |
+| `nested message field shows indented sub-tree` | covered | `ProtobufSizeTreeTests.NestedContentFields` checks the four-byte `test` body inside `Content` with the expected indentation. |
+| `repeated message field shows count and total size with elements` | covered | `ProtobufSizeTreeTests.RepeatedMessageFields` checks both original body ranges, their payload sizes and list indices. |
+| `deeply nested structure shows correct indentation` | ported | `ProtobufSizeTreeTests.NestedContentFields` checks the `hi` variant and depth of its 32-byte master key and 50-byte group change. |
+| `encoded sizes match wire adapter` | ported | `ProtobufSizeTreeTests.NestedContentFields` checks `hello world` against the generated protobuf size at both message levels. |
+| `multiple top-level fields are all included` | covered | `ProtobufSizeTreeTests.NestedContentFields` checks both `dataMessage` and the empty `pniSignatureMessage`. |
+| `custom root name is used` | covered | `ProtobufSizeTreeTests.Utf8Bytes` checks `x` under the requested `MyCustomName` root. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/crypto/AttachmentCipherStreamUtilTest.kt`
 
@@ -1862,27 +1862,27 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `success - read byte by byte` | open | Body comparison pending. |
-| `success - read byte array` | open | Body comparison pending. |
-| `success - read byte array with offset and length` | open | Body comparison pending. |
-| `success - empty data` | open | Body comparison pending. |
-| `success - alternative digest, md5` | open | Body comparison pending. |
-| `success - multiple reads after close` | open | Body comparison pending. |
-| `failure - read byte by byte` | open | Body comparison pending. |
-| `failure - read byte array` | open | Body comparison pending. |
+| `success - read byte by byte` | ported | `ValidatingStreamTests.DigestFixtures` reads the original greeting byte by byte and validates at EOF. |
+| `success - read byte array` | ported | `ValidatingStreamTests.DigestFixtures` copies the complete original long greeting and checks the digest and EOF. |
+| `success - read byte array with offset and length` | ported | `ValidatingStreamTests.DigestIncreasingOffsets` uses the original text, 1024-byte buffer and ten-byte reads into advancing offsets. |
+| `success - empty data` | ported | `ValidatingStreamTests.DigestFixtures` verifies the empty input digest at its first EOF. |
+| `success - alternative digest, md5` | ported | `ValidatingStreamTests.DigestFixtures` checks the same MD5 input and plaintext. |
+| `success - multiple reads after close` | ported | `ValidatingStreamTests.DigestFixtures` checks the original repeated-read input and three single-byte EOF results before closing. |
+| `failure - read byte by byte` | ported | `ValidatingStreamTests.DigestFixtures` rejects an all-zero SHA-256 digest on the EOF read in byte-by-byte mode. |
+| `failure - read byte array` | ported | `ValidatingStreamTests.DigestFixtures` rejects the all-zero digest over the original bulk-read input. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/crypto/MacValidatingInputStreamTest.kt`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `success - simple byte array read` | open | Body comparison pending. |
-| `success - byte by byte` | open | Body comparison pending. |
-| `success - many different sizes` | open | Body comparison pending. |
-| `success - empty data` | open | Body comparison pending. |
-| `success - data exactly MAC length` | open | Body comparison pending. |
-| `success - multiple reads after end of stream` | open | Body comparison pending. |
-| `failure - invalid MAC` | open | Body comparison pending. |
-| `failure - insufficient data for MAC` | open | Body comparison pending. |
+| `success - simple byte array read` | ported | `ValidatingStreamTests.MacFixtures` reads the original greeting and trailing MAC in bulk. |
+| `success - byte by byte` | ported | `ValidatingStreamTests.MacFixtures` returns the complete original greeting and trailer byte by byte. |
+| `success - many different sizes` | ported | `ValidatingStreamTests.MacLargePayloadSweep` reads one hundred seeded inputs from the original 256 KiB to 2 MiB range. |
+| `success - empty data` | ported | `ValidatingStreamTests.MacFixtures` verifies an input containing only the trailer for an empty payload. |
+| `success - data exactly MAC length` | ported | `ValidatingStreamTests.MacPayloadMatchesTagLength` reads the original sequential 32-byte payload and its 32-byte tag. |
+| `success - multiple reads after end of stream` | ported | `ValidatingStreamTests.MacFixtures` checks the original text and three repeated EOF reads. |
+| `failure - invalid MAC` | ported | `ValidatingStreamTests.MacFailureDetails` verifies the original wrong-key diagnostic. |
+| `failure - insufficient data for MAC` | ported | `ValidatingStreamTests.MacFailureDetails` checks the original 31-byte input and reports the expected and actual tag lengths. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/crypto/ProfileCipherTest.java`
 
@@ -1900,15 +1900,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `givenZeroToSkip_whenIWriteInt_thenIGetIntInOutput` | open | Body comparison pending. |
-| `givenOneToSkip_whenIWriteIntTwice_thenIGetSecondIntInOutput` | open | Body comparison pending. |
-| `givenZeroToSkip_whenIWriteArray_thenIGetArrayInOutput` | open | Body comparison pending. |
-| `givenNonZeroToSkip_whenIWriteArray_thenIGetEndOfArrayInOutput` | open | Body comparison pending. |
-| `givenSkipGreaterThanByteArray_whenIWriteArray_thenIGetNoOutput` | open | Body comparison pending. |
-| `givenZeroToSkip_whenIWriteArrayRange_thenIGetArrayRangeInOutput` | open | Body comparison pending. |
-| `givenNonZeroToSkip_whenIWriteArrayRange_thenIGetEndOfArrayRangeInOutput` | open | Body comparison pending. |
-| `givenSkipGreaterThanByteArrayRange_whenIWriteArrayRange_thenIGetNoOutput` | open | Body comparison pending. |
-| `givenSkipGreaterThanByteArrayRange_whenIWriteArrayRangeTwice_thenIGetExpectedOutput` | open | Body comparison pending. |
+| `givenZeroToSkip_whenIWriteInt_thenIGetIntInOutput` | ported | `ValidatingStreamTests.SkippingWrites` writes byte 0 with no skip and requires output `00`. |
+| `givenOneToSkip_whenIWriteIntTwice_thenIGetSecondIntInOutput` | ported | `ValidatingStreamTests.SkippingWrites` writes 0 and 1 while skipping one byte and requires output `01`. |
+| `givenZeroToSkip_whenIWriteArray_thenIGetArrayInOutput` | ported | `ValidatingStreamTests.SkippingWrites` verifies all five bytes of the upstream array are returned. |
+| `givenNonZeroToSkip_whenIWriteArray_thenIGetEndOfArrayInOutput` | ported | `ValidatingStreamTests.SkippingWrites` skips three of the five bytes and checks output `0405`. |
+| `givenSkipGreaterThanByteArray_whenIWriteArray_thenIGetNoOutput` | ported | `ValidatingStreamTests.SkippingWrites` skips ten bytes against a five-byte write and requires empty output. |
+| `givenZeroToSkip_whenIWriteArrayRange_thenIGetArrayRangeInOutput` | ported | `ValidatingStreamTests.SkippingWrites` checks offset 1 and length 3, with output `020304`. |
+| `givenNonZeroToSkip_whenIWriteArrayRange_thenIGetEndOfArrayRangeInOutput` | ported | `ValidatingStreamTests.SkippingWrites` checks offset 3 and length 2 with one byte skipped. |
+| `givenSkipGreaterThanByteArrayRange_whenIWriteArrayRange_thenIGetNoOutput` | ported | `ValidatingStreamTests.SkippingWrites` skips ten bytes against a two-byte ranged write and checks empty output. |
+| `givenSkipGreaterThanByteArrayRange_whenIWriteArrayRangeTwice_thenIGetExpectedOutput` | ported | `ValidatingStreamTests.SkippingWrites` writes the two-byte range twice, skips three and checks output `05`. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/donations/DonationsApiTest.kt`
 
@@ -2288,11 +2288,11 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `wrong_length_too_short` | open | Body comparison pending. |
-| `wrong_length_too_long` | open | Body comparison pending. |
-| `invalid_input_null` | open | Body comparison pending. |
-| `equality` | open | Body comparison pending. |
-| `in_equality` | open | Body comparison pending. |
+| `wrong_length_too_short` | covered | `SignalStorageTests.MasterKeyValueSemantics` rejects a 31-byte `SvrKey`. |
+| `wrong_length_too_long` | covered | `SignalStorageTests.MasterKeyValueSemantics` rejects a 33-byte `SvrKey`. |
+| `invalid_input_null` | covered | `SignalStorageTests.MasterKeyValueSemantics` rejects a null key using the managed argument error. |
+| `equality` | covered | `SignalStorageTests.MasterKeyValueSemantics` checks equality and matching hashes for independent 32-byte arrays. |
+| `in_equality` | ported | `SignalStorageTests.MasterKeyValueSemantics` checks inequality and distinct hashes after changing the first byte to one. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/messages/EnvelopeContentValidatorTest.kt`
 
@@ -2599,15 +2599,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `contacts_with_same_identity_key_contents_are_equal` | open | Body comparison pending. |
-| `contacts_with_different_identity_key_contents_are_not_equal` | open | Body comparison pending. |
+| `contacts_with_same_identity_key_contents_are_equal` | covered | `SignalStorageTests.ContactEquality` checks equal contacts and hashes using separate identity key buffers. |
+| `contacts_with_different_identity_key_contents_are_not_equal` | covered | `SignalStorageTests.ContactEquality` changes byte zero to one and checks contact and hash inequality. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/storage/SignalStorageCipherTest.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `symmetry` | open | Body comparison pending. |
-| `badKeyOnDecrypt` | open | Body comparison pending. |
+| `symmetry` | covered | `SignalStorageTests.CipherRoundTrip` encrypts and decrypts 1,337 bytes with one key and compares plaintext. |
+| `badKeyOnDecrypt` | covered | `SignalStorageTests.RejectsInvalidCiphertext` increments the first byte of a cloned key and checks authentication failure on the 1,337-byte ciphertext. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/subscriptions/ActiveSubscriptionTest.kt`
 
@@ -2621,9 +2621,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `usernameWithDefaultDeviceId` | open | Body comparison pending. |
-| `usernameWithDeviceId` | open | Body comparison pending. |
-| `usernameWithNullAci` | open | Body comparison pending. |
+| `usernameWithDefaultDeviceId` | covered | `ServiceTransportTests.DeviceCredentials` checks the default device username contains only the UUID. |
+| `usernameWithDeviceId` | covered | `ServiceTransportTests.DeviceCredentials` checks the linked-device username appends `.42`. |
+| `usernameWithNullAci` | covered | `ServiceTransportTests.RegistrationCredentials` checks missing ACI produces no managed WebSocket username or credentials and preserves the REST phone-number fallback. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/util/OptionalUtilTest.java`
 
@@ -2675,15 +2675,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `rangeStart` | open | Body comparison pending. |
-| `rangeEnd` | open | Body comparison pending. |
-| `totalSize` | open | Body comparison pending. |
+| `rangeStart` | ported | `ServiceTransportTests.ParseVersionRange` checks start in both original version headers. |
+| `rangeEnd` | ported | `ServiceTransportTests.ParseVersionRange` checks end in both original version headers. |
+| `totalSize` | ported | `ServiceTransportTests.ParseVersionRange` checks total in both original version headers. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/push/ContentRange_parse_withInvalidStrings_Test.kt`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `parse_should_be_absent` | open | Body comparison pending. |
+| `parse_should_be_absent` | covered | `ServiceTransportTests.InvalidVersionRange` checks null and the other five original malformed strings. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/push/exceptions/InAppPaymentProcessorErrorTest.kt`
 
@@ -2695,13 +2695,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `testSimpleParse` | open | Body comparison pending. |
+| `testSimpleParse` | ported | `ServiceTransportTests.GroupDeviceErrors` checks both UUIDs and the original missing and extra device lists. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/push/GroupStaleDevicesTest.kt`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `testSimpleParse` | open | Body comparison pending. |
+| `testSimpleParse` | ported | `ServiceTransportTests.GroupDeviceErrors` checks both UUIDs and the original stale device lists. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/push/http/DigestingRequestBodyTest.kt`
 

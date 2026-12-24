@@ -35,7 +35,10 @@ public sealed class ServiceTransportTests
 {
     /// <summary>Reads revision ranges in the same header format as Android.</summary>
     [TestMethod]
-    public void ParseVersionRange() => Assert.AreEqual(new ContentRange(23, 45, 67), ContentRange.Parse("versions 23-45/67"));
+    [DataRow("versions 1-2/3", 1, 2, 3)]
+    [DataRow("versions 23-45/67", 23, 45, 67)]
+    public void ParseVersionRange(string header, int start, int end, int total) =>
+        Assert.AreEqual(new ContentRange(start, end, total), ContentRange.Parse(header));
 
     /// <summary>Rejects malformed version range headers.</summary>
     [TestMethod]
@@ -92,10 +95,13 @@ public sealed class ServiceTransportTests
         Assert.HasCount(2, mismatch);
         Assert.HasCount(2, stale);
         Assert.AreEqual("12345678-1234-1234-1234-123456789012", mismatch[0].Uuid);
+        Assert.AreEqual("22345678-1234-1234-1234-123456789012", mismatch[1].Uuid);
+        Assert.AreEqual("12345678-1234-1234-1234-123456789012", stale[0].Uuid);
         Assert.AreEqual("22345678-1234-1234-1234-123456789012", stale[1].Uuid);
         CollectionAssert.AreEqual(new[] { 1, 2 }, mismatch[0].Devices.MissingDevices!.ToArray());
         CollectionAssert.AreEqual(new[] { 3 }, mismatch[0].Devices.ExtraDevices!.ToArray());
         CollectionAssert.AreEqual(new[] { 2 }, mismatch[1].Devices.ExtraDevices!.ToArray());
+        Assert.IsEmpty(mismatch[1].Devices.MissingDevices!);
         CollectionAssert.AreEqual(new[] { 3 }, stale[0].Devices.StaleDevices!.ToArray());
         CollectionAssert.AreEqual(new[] { 2 }, stale[1].Devices.StaleDevices!.ToArray());
     }

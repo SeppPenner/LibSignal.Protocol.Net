@@ -25,13 +25,13 @@ public sealed class ProtobufSizeTreeTests
 
     /// <summary>Counts UTF-8 bytes and supports a caller-supplied root name.</summary>
     [TestMethod]
-    [DataRow("hello", 5)]
-    [DataRow("\U0001F600", 4)]
-    [DataRow("x", 1)]
-    public void Utf8Bytes(string body, int size)
+    [DataRow("hello", 5, "DataMessage")]
+    [DataRow("\U0001F600", 4, "DataMessage")]
+    [DataRow("x", 1, "MyCustomName")]
+    public void Utf8Bytes(string body, int size, string root)
     {
-        string tree = ProtobufSizeTree.Describe(new DataMessage { Body = body }, "MyCustomName");
-        StringAssert.StartsWith(tree, "MyCustomName(");
+        string tree = ProtobufSizeTree.Describe(new DataMessage { Body = body }, root);
+        StringAssert.StartsWith(tree, $"{root}(");
         StringAssert.Contains(tree, $"\n  body({size})");
         Assert.DoesNotContain(body, tree);
     }
@@ -59,13 +59,16 @@ public sealed class ProtobufSizeTreeTests
 
     /// <summary>Reports nested protobuf size, multiple top-level fields and each depth.</summary>
     [TestMethod]
-    public void NestedContentFields()
+    [DataRow("test", 4)]
+    [DataRow("hi", 2)]
+    [DataRow("hello world", 11)]
+    public void NestedContentFields(string body, int size)
     {
         var message = new Content
         {
             DataMessage = new DataMessage
             {
-                Body = "test",
+                Body = body,
                 GroupV2 = new GroupContextV2
                 {
                     MasterKey = ByteString.CopyFrom(new byte[32]),
@@ -78,7 +81,7 @@ public sealed class ProtobufSizeTreeTests
         string tree = ProtobufSizeTree.Describe(message, "Content");
         StringAssert.StartsWith(tree, $"Content({message.CalculateSize()})");
         StringAssert.Contains(tree, $"\n  dataMessage({message.DataMessage.CalculateSize()})");
-        StringAssert.Contains(tree, "\n    body(4)");
+        StringAssert.Contains(tree, $"\n    body({size})");
         StringAssert.Contains(tree, "\n    groupV2(");
         StringAssert.Contains(tree, "\n      masterKey(32)");
         StringAssert.Contains(tree, "\n      groupChange(50)");

@@ -164,8 +164,10 @@ public sealed class MacValidatingInputStream : ValidatingInputStream
     /// <inheritdoc/>
     protected override void Validate()
     {
-        if (tailCount != tail.Length || !CryptographicOperations.FixedTimeEquals(mac.GetHashAndReset(), tail))
-            throw new CryptographicException("Stream MAC is missing or does not match.");
+        if (tailCount != tail.Length)
+            throw new CryptographicException($"Stream ended before MAC could be read. Expected {tail.Length} bytes, got {tailCount}");
+        if (!CryptographicOperations.FixedTimeEquals(mac.GetHashAndReset(), tail))
+            throw new CryptographicException("MAC validation failed!");
     }
 
     /// <inheritdoc/>

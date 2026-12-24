@@ -353,6 +353,8 @@ Use `ChatKeyTransparency` with an unauthenticated connection and the same enviro
 
 Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.
 
+A server-streaming call can yield successful replies before throwing for a final gRPC status. Handle `SignalGrpcException` around the enumeration and use `RetryAfterSeconds` when the service includes a retry delay. A constraint failure may list the affected protobuf fields in the exception message.
+
 ## Look up contacts over an enclave connection
 
 The selected environment supplies the SGX measurements and Raft policies. The live transport verifies the first server message and completes the hybrid Noise handshake. Pass the credentials issued for the enclave service.

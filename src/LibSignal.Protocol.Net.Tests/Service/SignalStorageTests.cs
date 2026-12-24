@@ -160,7 +160,9 @@ public sealed class SignalStorageTests
         Assert.ThrowsExactly<ArgumentException>(() => new SvrKey((byte[]?)null));
         var a = new SvrKey(new byte[32]);
         var b = new SvrKey(new byte[32]);
-        var c = new SvrKey(KeyBytes);
+        var unequal = new byte[32];
+        unequal[0] = 1;
+        var c = new SvrKey(unequal);
         Assert.AreEqual(a, b);
         Assert.AreEqual(a.GetHashCode(), b.GetHashCode());
         Assert.AreNotEqual(a, c);

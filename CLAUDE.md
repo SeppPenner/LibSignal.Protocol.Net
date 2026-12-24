@@ -35,6 +35,7 @@ dotnet test src/LibSignal.Protocol.Net.sln
 - Package versions come from GitVersion and git tags. Keep version changes in the normal release workflow.
 - If a registered private feed causes `NU1301`, restore with `dotnet restore src/LibSignal.Protocol.Net.sln --source https://api.nuget.org/v3/index.json`.
 - Report actual test results. Keep the official acceptance tests enabled.
+- Run `python tools/audit_upstream_tests.py <reference directory> --check` after reviewing the upstream function ledger. Update evidence only after comparing test bodies and checking all parameters.
 - Keep network tests local. Use loopback servers with a test root supplied through `SignalTlsPolicy`, or replay recorded data at its recorded verification time.
 - Drive DNS, connection scheduling and backup timing tests with `TimeProvider`. Seed property test inputs explicitly and use the operating system CSPRNG in production.
 
