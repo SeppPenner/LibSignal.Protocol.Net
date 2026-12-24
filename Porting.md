@@ -636,6 +636,8 @@ The messaging follow-up passes 2,521 unit cases and 84 interop cases in
 each configuration, with zero warnings or skips.
 The group state and storage follow-up passes 2,589 unit cases and 84 interop
 cases in each configuration, with zero warnings or skips.
+The forced prekey rotation follow-up passes 2,598 unit cases and 84 interop
+cases in each configuration, with zero warnings or skips.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
@@ -754,5 +756,5 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `app/.../profiles/manage/UsernameRepository.kt` | partially ported | Reserves candidates, confirms with a ZK proof, manages encrypted links. Android persistence and UI are app responsibilities. |
 | `app/.../crypto/PreKeyUtil.java` | ported | Generates batches with distinct IDs, persists private records, retains historical keys and prunes stale records. |
 | `app/.../crypto/storage/PreKeyMetadataStore.kt` | ported | Replaceable refresh metadata with an in-memory implementation. |
-| `app/.../jobs/PreKeysSyncJob.kt` | partially ported | Replenishes one-time keys, rotates repeated-use keys, checks consistency for forced refresh and retains keys after upload failures. The Android job scheduler remains app-specific. |
-| `app/.../jobs/PreKeysSyncJobTest.kt` | partially ported | Checks count and age boundaries and failed uploads with a virtual clock and fake server. The remaining forced-refresh cases are open. |
+| `app/.../jobs/PreKeysSyncJob.kt` | ported | Replenishes one-time keys, rotates repeated-use keys and checks consistency for forced refresh. Stores the PNI override across failures and exposes the refresh-due predicate. Apps provide scheduling and job persistence. |
+| `app/.../jobs/PreKeysSyncJobTest.kt` | ported | Covers all eight upstream forced-refresh cases with a virtual clock and in-process fake, plus count and age boundaries. The fixture injects upload results directly in place of Android's jobs and application dependency graph. |

@@ -186,12 +186,11 @@ public sealed class AccountWorkflowTests
         clock.Advance(TimeSpan.FromDays(2));
         transport.Counts = new PreKeyCounts(10, 10);
         await refresh.RefreshAsync(stores);
-        var rotation = transport.Uploads.Last();
-        Assert.IsNotNull(rotation.SignedPreKey);
-        Assert.IsNotNull(rotation.LastResortKyberPreKey);
-        Assert.IsNull(rotation.OneTimeEcPreKeys);
-        Assert.IsNull(rotation.OneTimeKyberPreKeys);
-        Assert.AreEqual(clock.GetUtcNow(), rotation.LastResortKyberPreKey.Timestamp.ToDateTimeOffset());
+        Assert.HasCount(3, transport.Uploads);
+        Assert.IsNotNull(transport.Uploads[1].SignedPreKey);
+        var lastResort = transport.Uploads[2].LastResortKyberPreKey;
+        Assert.IsNotNull(lastResort);
+        Assert.AreEqual(clock.GetUtcNow(), lastResort.Timestamp.ToDateTimeOffset());
         clock.Advance(TimeSpan.FromDays(14));
         Assert.IsTrue(await refresh.IsRotationRequiredBeforeSendingAsync(Aci.ToServiceId()));
     }
@@ -204,19 +203,122 @@ public sealed class AccountWorkflowTests
         var account = new InMemorySignalServiceAccountDataStore(identity, 23);
         var stores = new InMemorySignalServiceDataStore(Aci, account);
         var metadata = new InMemoryPreKeyRefreshStateStore();
-        var transport = new PreKeyTransport { RejectUpload = true };
+        var transport = new PreKeyTransport { RejectUpload = value => value.SignedPreKey is not null };
         var refresh = new PreKeyRefreshService(transport, metadata, new FakeTimeProvider(Now));
         await Assert.ThrowsExactlyAsync<IOException>(() => refresh.RefreshAsync(stores));
-        var rejected = transport.Uploads.Single();
+        var rejected = transport.Uploads.Last();
         Assert.IsNotNull(await account.GetSignedPreKeyAsync(rejected.SignedPreKey!.Id));
         Assert.IsNull((await metadata.LoadAsync(Aci.ToServiceId()))!.ActiveSignedEc);
-        transport.RejectUpload = false;
+        transport.Uploads.Clear();
+        transport.RejectUpload = null;
         await refresh.RefreshAsync(stores);
-        var accepted = transport.Uploads.Last();
+        var accepted = transport.Uploads.Single(value => value.SignedPreKey is not null);
         Assert.AreNotEqual(rejected.SignedPreKey.Id, accepted.SignedPreKey!.Id);
-        Assert.AreNotEqual(rejected.LastResortKyberPreKey!.Id, accepted.LastResortKyberPreKey!.Id);
+        Assert.HasCount(2, await account.LoadLastResortKyberPreKeysAsync());
         Assert.AreEqual(accepted.SignedPreKey.Id, (await metadata.LoadAsync(Aci.ToServiceId()))!.ActiveSignedEc);
     }
+
+    /// <summary>Exercises the upstream force flag, recent refresh gate, consistency mismatch and partial upload cases.</summary>
+    [TestMethod]
+    [DataRow("force-pni", false, true)]
+    [DataRow("signed-failure", false, true)]
+    [DataRow("count-failure", false, true)]
+    [DataRow("kem-failure", false, true)]
+    [DataRow("last-resort-failure", false, true)]
+    [DataRow("aci-mismatch", true, false)]
+    [DataRow("no-force", false, false)]
+    [DataRow("pni-override", true, true)]
+    [DataRow("consistent-recent", true, false)]
+    public async Task ForcedPreKeyRefresh(string scenario, bool force, bool forcePni)
+    {
+        var clock = new FakeTimeProvider(Now);
+        var aci = PreparedDeviceIdentity.Generate(timeProvider: clock);
+        var pni = PreparedDeviceIdentity.Generate(timeProvider: clock);
+        var aciStore = new InMemorySignalServiceAccountDataStore(aci.Identity, aci.RegistrationId);
+        var pniStore = new InMemorySignalServiceAccountDataStore(pni.Identity, pni.RegistrationId);
+        await aci.InstallAsync(aciStore);
+        await pni.InstallAsync(pniStore);
+        var stores = new InMemorySignalServiceDataStore(Aci, aciStore, Pni, pniStore);
+        var metadata = new InMemoryPreKeyRefreshStateStore();
+        var aciId = Aci.ToServiceId();
+        var pniId = Pni.ToServiceId();
+        var aciState = aci.CreateRegisteredPreKeyState() with { LastForcedRotation = Now.AddMinutes(-1) };
+        var pniState = pni.CreateRegisteredPreKeyState();
+        await metadata.SaveAsync(aciId, aciState);
+        await metadata.SaveAsync(pniId, pniState);
+        var transport = new PreKeyTransport
+        {
+            Counts = new PreKeyCounts(100, 100),
+            CountsFailure = scenario == "count-failure" ? ServiceIdKind.Pni : null,
+            Mismatch = scenario == "aci-mismatch" ? ServiceIdKind.Aci : null,
+            RejectUpload = scenario switch
+            {
+                "kem-failure" => value => value.OneTimeKyberPreKeys is not null,
+                "signed-failure" => value => value.SignedPreKey is not null,
+                "last-resort-failure" => value => value.LastResortKyberPreKey is not null,
+                _ => null
+            }
+        };
+        var refresh = new PreKeyRefreshService(transport, metadata, clock);
+        bool fails = scenario.EndsWith("-failure", StringComparison.Ordinal);
+        if (fails)
+            await Assert.ThrowsExactlyAsync<IOException>(() => refresh.RefreshAsync(stores, force, forcePni));
+        else
+            await refresh.RefreshAsync(stores, force, forcePni);
+
+        var finalAci = (await metadata.LoadAsync(aciId))!;
+        var finalPni = (await metadata.LoadAsync(pniId))!;
+        Assert.AreEqual(fails && forcePni, finalAci.PendingPniRotation);
+        Assert.AreEqual(fails ? (DateTimeOffset?)null : Now, finalAci.LastFullRefresh);
+        Assert.AreEqual(!fails && (forcePni || scenario == "aci-mismatch") ? Now : aciState.LastForcedRotation,
+            finalAci.LastForcedRotation);
+        Assert.AreEqual(scenario != "aci-mismatch", finalAci.ActiveSignedEc == aciState.ActiveSignedEc);
+        Assert.AreEqual(scenario is not ("force-pni" or "aci-mismatch" or "pni-override" or "last-resort-failure"),
+            finalPni.ActiveSignedEc == pniState.ActiveSignedEc);
+        Assert.AreEqual(scenario is not ("force-pni" or "aci-mismatch" or "pni-override"),
+            finalPni.ActiveLastResort == pniState.ActiveLastResort);
+
+        var uploaded = transport.Uploads.Select(value => $"{value.Identity}:{UploadKind(value)}").ToArray();
+        string[] fullPni = ["Pni:ec", "Pni:kem", "Pni:signed", "Pni:last"];
+        string[] expected = scenario switch
+        {
+            "force-pni" or "pni-override" or "last-resort-failure" => fullPni,
+            "signed-failure" => fullPni[..3],
+            "kem-failure" => fullPni[..2],
+            "aci-mismatch" => ["Aci:ec", "Aci:kem", "Aci:signed", "Aci:last", .. fullPni],
+            _ => []
+        };
+        CollectionAssert.AreEqual(expected, uploaded);
+        ServiceIdKind[] checks = scenario switch
+        {
+            "aci-mismatch" => [ServiceIdKind.Aci],
+            "pni-override" or "consistent-recent" => [ServiceIdKind.Aci, ServiceIdKind.Pni],
+            _ => []
+        };
+        CollectionAssert.AreEqual(checks, transport.ConsistencyChecks.ToArray());
+        if (scenario == "count-failure")
+        {
+            Assert.AreEqual(aciState with { PendingPniRotation = true }, finalAci);
+            Assert.AreEqual(pniState, finalPni);
+        }
+        if (scenario == "last-resort-failure")
+        {
+            transport.RejectUpload = null;
+            transport.Uploads.Clear();
+            await refresh.RefreshAsync(stores);
+            CollectionAssert.AreEqual(fullPni, transport.Uploads.Select(value => $"{value.Identity}:{UploadKind(value)}").ToArray());
+            Assert.IsFalse((await metadata.LoadAsync(aciId))!.PendingPniRotation);
+        }
+    }
+
+    private static string UploadKind(PreKeyUpload value) => value switch
+    {
+        { OneTimeEcPreKeys: not null } => "ec",
+        { OneTimeKyberPreKeys: not null } => "kem",
+        { SignedPreKey: not null } => "signed",
+        { LastResortKyberPreKey: not null } => "last",
+        _ => throw new AssertFailedException("Expected a prekey set.")
+    };
 
     private static RegistrationApiV2 LocalRegistration(HttpClient client) => new(
         new PushServiceSocket(client, client, new Dictionary<uint, HttpClient>()), new FakeTimeProvider(Now));
@@ -225,18 +327,27 @@ public sealed class AccountWorkflowTests
     {
         internal List<PreKeyUpload> Uploads { get; } = [];
         internal PreKeyCounts Counts { get; set; } = new(0, 0);
-        internal bool RejectUpload { get; set; }
+        internal Func<PreKeyUpload, bool>? RejectUpload { get; set; }
+        internal ServiceIdKind? CountsFailure { get; init; }
+        internal ServiceIdKind? Mismatch { get; init; }
+        internal List<ServiceIdKind> ConsistencyChecks { get; } = [];
 
         public Task SetPreKeysAsync(PreKeyUpload upload, CancellationToken cancellationToken = default)
         {
             Uploads.Add(upload);
-            return RejectUpload ? Task.FromException(new IOException("Simulated upload failure.")) : Task.CompletedTask;
+            return RejectUpload?.Invoke(upload) == true ? Task.FromException(new IOException("Simulated upload failure.")) : Task.CompletedTask;
         }
 
         public Task<PreKeyCounts> GetPreKeyCountsAsync(ServiceIdKind identity, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Counts);
+            identity == CountsFailure ? Task.FromException<PreKeyCounts>(new IOException("Simulated count failure.")) : Task.FromResult(Counts);
 
         public Task CheckRepeatedUseKeysConsistencyAsync(ServiceIdKind identityType, IdentityKey identity, SignedPreKeyRecord signedPreKey,
-            KyberPreKeyRecord lastResortPreKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
+            KyberPreKeyRecord lastResortPreKey, CancellationToken cancellationToken = default)
+        {
+            ConsistencyChecks.Add(identityType);
+            return identityType == Mismatch
+                ? Task.FromException(new RepeatedUseKeysMismatchException(new ChatResponse(409, null, [], null)))
+                : Task.CompletedTask;
+        }
     }
 }

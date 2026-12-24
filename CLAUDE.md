@@ -56,6 +56,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Share the session lock across sender and receiver operations for each account store. After a successful distribution send, mark only the devices whose session base key and registration ID still match.
 - Verify group changes over their original action bytes and check the signed group identifier before decrypting. Apply changes to a detached snapshot and enforce the next revision when processing a live change.
 - Persist reserved prekey IDs and the private records before uploading prekeys. Advance active-key metadata after the upload succeeds and retain older keys long enough to decrypt outstanding messages.
+- Read prekey counts before uploading and submit the one-time batches before the repeated-use keys. Keep a pending PNI rotation through partial failures until the PNI maintenance succeeds.
 - Keep account, storage, groups and CDN authorization scoped to their intended requests. Route signed upload locations through the configured CDN authority, and validate both acknowledged upload offsets and resumed download ranges.
 - Preserve the status, headers and body when converting endpoint-specific service errors. Keep storage manifest conflicts in their original binary form and keep backup credential tokens out of diagnostics.
 - Preserve unknown storage identifier numbers and legacy Group v1 entries when rewriting manifests. Derive record keys from the manifest's record IKM when present and use the legacy storage root key derivation otherwise.

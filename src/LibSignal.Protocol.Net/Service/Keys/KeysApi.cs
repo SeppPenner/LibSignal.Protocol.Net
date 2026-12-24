@@ -57,6 +57,15 @@ public interface IServicePreKeyUpload
     /// <summary>Reads available one-time key counts for a single identity.</summary>
     Task<PreKeyCounts> GetPreKeyCountsAsync(ServiceIdKind identity, CancellationToken cancellationToken = default);
 
+    /// <summary>Reads the available one-time key counts for the account's registered identities.</summary>
+    async Task<(PreKeyCounts Aci, PreKeyCounts? Pni)> GetAccountPreKeyCountsAsync(bool hasPni,
+        CancellationToken cancellationToken = default)
+    {
+        var aci = await GetPreKeyCountsAsync(ServiceIdKind.Aci, cancellationToken).ConfigureAwait(false);
+        var pni = hasPni ? await GetPreKeyCountsAsync(ServiceIdKind.Pni, cancellationToken).ConfigureAwait(false) : null;
+        return (aci, pni);
+    }
+
     /// <summary>Checks that both server-side repeated-use keys match the supplied keys.</summary>
     Task CheckRepeatedUseKeysConsistencyAsync(ServiceIdKind identityType, IdentityKey identity,
         SignedPreKeyRecord signedPreKey, KyberPreKeyRecord lastResortPreKey, CancellationToken cancellationToken = default);
@@ -65,10 +74,18 @@ public interface IServicePreKeyUpload
 /// <summary>Uploads prekeys and fetches available bundles for remote devices.</summary>
 public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated) : IServicePreKeySource, IServicePreKeyUpload
 {
+    private readonly SignalGrpcClient? grpc;
+
+    /// <summary>Uses the existing gRPC key endpoints for one-time key counts and uploads.</summary>
+    public KeysApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated, SignalGrpcClient grpc)
+        : this(authenticated, unauthenticated) => this.grpc = grpc ?? throw new ArgumentNullException(nameof(grpc));
+
     /// <inheritdoc/>
     public Task SetPreKeysAsync(PreKeyUpload upload, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(upload);
+        if (grpc is not null)
+            return SetGrpcPreKeysAsync(upload, cancellationToken);
         var body = new
         {
             signedPreKey = upload.SignedPreKey is { } signed
@@ -85,6 +102,35 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
     public Task<PreKeyCounts> GetPreKeyCountsAsync(ServiceIdKind identity, CancellationToken cancellationToken = default) =>
         authenticated.RequestJsonAsync<PreKeyCounts>(HttpMethod.Get, "/v2/keys?identity=" + IdentityQuery(identity),
             cancellationToken: cancellationToken);
+
+    /// <inheritdoc/>
+    async Task<(PreKeyCounts Aci, PreKeyCounts? Pni)> IServicePreKeyUpload.GetAccountPreKeyCountsAsync(bool hasPni,
+        CancellationToken cancellationToken)
+    {
+        if (grpc is not null)
+        {
+            var counts = await grpc.GetPreKeyCountAsync(cancellationToken).ConfigureAwait(false);
+            return (new(counts.AciEcPreKeyCount, counts.AciKemPreKeyCount),
+                hasPni ? new(counts.PniEcPreKeyCount, counts.PniKemPreKeyCount) : null);
+        }
+
+        var aci = await GetPreKeyCountsAsync(ServiceIdKind.Aci, cancellationToken).ConfigureAwait(false);
+        var pni = hasPni ? await GetPreKeyCountsAsync(ServiceIdKind.Pni, cancellationToken).ConfigureAwait(false) : null;
+        return (aci, pni);
+    }
+
+    private async Task SetGrpcPreKeysAsync(PreKeyUpload upload, CancellationToken cancellationToken)
+    {
+        if (upload.OneTimeEcPreKeys is { Count: > 0 } ec)
+            await grpc!.SetOneTimeEcPreKeysAsync(upload.Identity, ec.Select(key => (key.Id, key.PublicKey)), cancellationToken)
+                .ConfigureAwait(false);
+        if (upload.OneTimeKyberPreKeys is { Count: > 0 } kem)
+            await grpc!.SetOneTimeKemPreKeysAsync(upload.Identity, kem, cancellationToken).ConfigureAwait(false);
+        if (upload.SignedPreKey is { } signed)
+            await grpc!.SetSignedEcPreKeyAsync(upload.Identity, signed, cancellationToken).ConfigureAwait(false);
+        if (upload.LastResortKyberPreKey is { } last)
+            await grpc!.SetLastResortKemPreKeyAsync(upload.Identity, last, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc/>
     public Task<IReadOnlyList<PreKeyBundle>> GetPreKeysAsync(ServiceId destination, DeviceId device,

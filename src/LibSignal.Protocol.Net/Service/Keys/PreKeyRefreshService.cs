@@ -27,9 +27,12 @@ namespace LibSignal.Service.Keys;
 /// <param name="SignedRotation">The last successful signed EC rotation.</param>
 /// <param name="LastResortRotation">The last successful last-resort KEM rotation.</param>
 /// <param name="LastForcedRotation">The last successful forced refresh.</param>
+/// <param name="LastFullRefresh">The last successful refresh of all local identities, stored on the ACI.</param>
+/// <param name="PendingPniRotation">Whether a number change requires forced PNI rotation, stored on the ACI.</param>
 public sealed record PreKeyRefreshState(uint NextOneTimeEc, uint NextSignedEc, uint NextKyber,
     uint? ActiveSignedEc = null, uint? ActiveLastResort = null, DateTimeOffset? SignedRotation = null,
-    DateTimeOffset? LastResortRotation = null, DateTimeOffset? LastForcedRotation = null)
+    DateTimeOffset? LastResortRotation = null, DateTimeOffset? LastForcedRotation = null,
+    DateTimeOffset? LastFullRefresh = null, bool PendingPniRotation = false)
 {
     /// <summary>Creates random starting IDs for a freshly generated local identity.</summary>
     public static PreKeyRefreshState Create() => new(PreKeyRefreshService.RandomKeyId(),
@@ -83,15 +86,46 @@ public sealed class PreKeyRefreshService(IServicePreKeyUpload upload, IPreKeyRef
         var aci = stores.Aci.ToServiceId();
         var aciState = await LoadStateAsync(aci).ConfigureAwait(false);
         var phone = stores.Pni?.ToServiceId();
+        var phoneStore = stores.PniStore;
         var pniState = phone is { } pniId ? await LoadStateAsync(pniId).ConfigureAwait(false) : null;
+        if (forcePni && !aciState.PendingPniRotation)
+        {
+            aciState = aciState with { PendingPniRotation = true };
+            await state.SaveAsync(aci, aciState).ConfigureAwait(false);
+        }
+
         var now = clock.GetUtcNow();
         bool rotate = force && (!await IsConsistentAsync(aci, stores.AciStore, aciState, cancellationToken).ConfigureAwait(false) ||
-            phone is { } id && stores.PniStore is { } store &&
-            !await IsConsistentAsync(id, store, pniState!, cancellationToken).ConfigureAwait(false) ||
-            IsDue(aciState.LastForcedRotation, now, forceRefreshInterval ?? TimeSpan.FromHours(1)));
-        await RefreshIdentityAsync(aci, stores.AciStore, aciState, rotate, cancellationToken).ConfigureAwait(false);
-        if (stores.Pni is { } pni && stores.PniStore is { } pniStore)
-            await RefreshIdentityAsync(pni.ToServiceId(), pniStore, pniState!, rotate || forcePni, cancellationToken).ConfigureAwait(false);
+            phone is { } id && phoneStore is not null &&
+            !await IsConsistentAsync(id, phoneStore, pniState!, cancellationToken).ConfigureAwait(false) ||
+            aciState.LastForcedRotation is not { } lastForce || lastForce > now ||
+            now - lastForce > (forceRefreshInterval ?? TimeSpan.FromHours(1)));
+        var (aciCounts, pniCounts) = await upload.GetAccountPreKeyCountsAsync(phone is not null, cancellationToken).ConfigureAwait(false);
+        aciState = await RefreshIdentityAsync(aci, stores.AciStore, aciState, aciCounts, rotate, cancellationToken).ConfigureAwait(false);
+        bool rotatePni = rotate || aciState.PendingPniRotation;
+        if (phone is { } pni && phoneStore is not null)
+            await RefreshIdentityAsync(pni, phoneStore, pniState!, pniCounts!, rotatePni, cancellationToken).ConfigureAwait(false);
+
+        var completed = clock.GetUtcNow();
+        await state.SaveAsync(aci, aciState with
+        {
+            LastFullRefresh = completed,
+            LastForcedRotation = rotate || rotatePni && phone is not null ? completed : aciState.LastForcedRotation,
+            PendingPniRotation = phone is null && aciState.PendingPniRotation
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>Determines whether an application should schedule regular prekey maintenance.</summary>
+    public async Task<bool> IsRefreshDueAsync(ISignalServiceDataStore stores)
+    {
+        var aci = await state.LoadAsync(stores.Aci.ToServiceId()).ConfigureAwait(false);
+        if (aci?.ActiveSignedEc is null || aci.ActiveLastResort is null || aci.PendingPniRotation ||
+            IsDue(aci.LastFullRefresh, clock.GetUtcNow(), RotationInterval))
+            return true;
+        if (stores.Pni is not { } pni)
+            return false;
+        var phone = await state.LoadAsync(pni.ToServiceId()).ConfigureAwait(false);
+        return phone?.ActiveSignedEc is null || phone.ActiveLastResort is null;
     }
 
     /// <summary>Checks whether the confirmed repeated-use keys require refresh before sending.</summary>
@@ -122,12 +156,11 @@ public sealed class PreKeyRefreshService(IServicePreKeyUpload upload, IPreKeyRef
     private async Task<PreKeyRefreshState> LoadStateAsync(ServiceId id) =>
         await state.LoadAsync(id).ConfigureAwait(false) ?? PreKeyRefreshState.Create();
 
-    private async Task RefreshIdentityAsync(ServiceId id, ISignalServiceAccountDataStore store, PreKeyRefreshState saved,
-        bool rotate, CancellationToken token)
+    private async Task<PreKeyRefreshState> RefreshIdentityAsync(ServiceId id, ISignalServiceAccountDataStore store,
+        PreKeyRefreshState saved, PreKeyCounts counts, bool rotate, CancellationToken token)
     {
         var identity = await store.GetIdentityKeyPairAsync().ConfigureAwait(false);
         var now = clock.GetUtcNow();
-        var counts = await upload.GetPreKeyCountsAsync(id.Kind, token).ConfigureAwait(false);
         bool rotateSigned = rotate || saved.ActiveSignedEc is null || IsDue(saved.SignedRotation, now, RotationInterval);
         bool rotateLastResort = rotate || saved.ActiveLastResort is null || IsDue(saved.LastResortRotation, now, RotationInterval);
         bool addEc = rotate || counts.Count < MinimumAvailable;
@@ -165,16 +198,23 @@ public sealed class PreKeyRefreshService(IServicePreKeyUpload upload, IPreKeyRef
                     await store.SaveKyberPreKeyAsync(key.Id, key).ConfigureAwait(false);
             }
 
-            await upload.SetPreKeysAsync(new PreKeyUpload(id.Kind, signed, ec, last, pq), token).ConfigureAwait(false);
-            saved = reserved with
+            saved = reserved;
+            if (ec is not null)
+                await upload.SetPreKeysAsync(new PreKeyUpload(id.Kind, OneTimeEcPreKeys: ec), token).ConfigureAwait(false);
+            if (pq is not null)
+                await upload.SetPreKeysAsync(new PreKeyUpload(id.Kind, OneTimeKyberPreKeys: pq), token).ConfigureAwait(false);
+            if (signed is not null)
             {
-                ActiveSignedEc = signed?.Id ?? saved.ActiveSignedEc,
-                ActiveLastResort = last?.Id ?? saved.ActiveLastResort,
-                SignedRotation = signed is not null ? now : saved.SignedRotation,
-                LastResortRotation = last is not null ? now : saved.LastResortRotation,
-                LastForcedRotation = rotate ? now : saved.LastForcedRotation
-            };
-            await state.SaveAsync(id, saved).ConfigureAwait(false);
+                await upload.SetPreKeysAsync(new PreKeyUpload(id.Kind, SignedPreKey: signed), token).ConfigureAwait(false);
+                saved = saved with { ActiveSignedEc = signed.Id, SignedRotation = clock.GetUtcNow() };
+                await state.SaveAsync(id, saved).ConfigureAwait(false);
+            }
+            if (last is not null)
+            {
+                await upload.SetPreKeysAsync(new PreKeyUpload(id.Kind, LastResortKyberPreKey: last), token).ConfigureAwait(false);
+                saved = saved with { ActiveLastResort = last.Id, LastResortRotation = clock.GetUtcNow() };
+                await state.SaveAsync(id, saved).ConfigureAwait(false);
+            }
         }
 
         var cutoff = Timestamp.FromDateTimeOffset(now.AddDays(-30));
@@ -188,6 +228,7 @@ public sealed class PreKeyRefreshService(IServicePreKeyUpload upload, IPreKeyRef
             await store.RemoveKyberPreKeyAsync(key.Id).ConfigureAwait(false);
         await store.DeleteStaleOneTimeEcPreKeysAsync(now.AddDays(-90), 200).ConfigureAwait(false);
         await store.DeleteStaleOneTimeKyberPreKeysAsync(now.AddDays(-90), 200).ConfigureAwait(false);
+        return saved;
     }
 
     private async Task<bool> IsConsistentAsync(ServiceId id, ISignalServiceAccountDataStore store,
