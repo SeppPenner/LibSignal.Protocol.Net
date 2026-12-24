@@ -42,10 +42,25 @@ public sealed record GroupMismatchedDevices(string Uuid, MismatchedDevices Devic
 /// <param name="Devices">The devices requiring refreshed sessions.</param>
 public sealed record GroupStaleDevices(string Uuid, StaleDeviceList Devices);
 
-/// <summary>Sends encrypted individual and group messages or reports a received message as spam.</summary>
-public sealed class MessageApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated)
+/// <summary>Transports already encrypted service messages.</summary>
+public interface IServiceMessageTransport
 {
     /// <summary>Sends device ciphertexts, using the supplied fallback ciphertexts if sealed authorization is rejected.</summary>
+    Task<SendMessageResponse> SendMessageAsync(ServiceId destination, ulong timestamp,
+        IReadOnlyList<ChatDeviceMessage> messages, bool story, SealedSendAuthorization? authorization = null,
+        IReadOnlyList<ChatDeviceMessage>? authenticatedFallback = null, bool online = false, bool urgent = true,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Sends one sealed envelope to multiple recipients and returns any unregistered recipients.</summary>
+    Task<IReadOnlyList<ServiceId>> SendGroupMessageAsync(ReadOnlyMemory<byte> body, ulong timestamp,
+        SealedSendAuthorization authorization, bool online = false, bool urgent = true,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>Sends encrypted individual and group messages or reports a received message as spam.</summary>
+public sealed class MessageApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated) : IServiceMessageTransport
+{
+    /// <inheritdoc/>
     public async Task<SendMessageResponse> SendMessageAsync(ServiceId destination, ulong timestamp,
         IReadOnlyList<ChatDeviceMessage> messages, bool story, SealedSendAuthorization? authorization = null,
         IReadOnlyList<ChatDeviceMessage>? authenticatedFallback = null, bool online = false, bool urgent = true,
@@ -86,7 +101,7 @@ public sealed class MessageApi(SignalWebSocket authenticated, SignalWebSocket un
             }).ToArray()
         };
 
-    /// <summary>Sends one sealed envelope to multiple recipients and returns any unregistered recipients.</summary>
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<ServiceId>> SendGroupMessageAsync(ReadOnlyMemory<byte> body, ulong timestamp,
         SealedSendAuthorization authorization, bool online = false, bool urgent = true,
         CancellationToken cancellationToken = default)

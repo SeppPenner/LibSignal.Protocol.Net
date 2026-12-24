@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Exercises the Signal-Android v8.40.2 SignalServiceMessageSender.java and SignalServiceMessageReceiver.java ports.
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Google.Protobuf;
+using LibSignal.Core;
+using LibSignal.Net;
+using LibSignal.Service;
+using LibSignal.Service.Crypto;
+using LibSignal.Service.Keys;
+using LibSignal.Service.Message;
+using LibSignal.Service.Messages;
+using LibSignal.Service.Proto;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace LibSignal.Protocol.Net.Tests.Service;
+
+/// <summary>Exchanges service messages between in-process clients without contacting a Signal server.</summary>
+[TestClass]
+public sealed class ServiceMessagingPipelineTests
+{
+    private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
+    private const ulong Timestamp = 1_750_000_000_000;
+
+    /// <summary>Exchanges a direct message and a receipt using identified or sealed sender.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ExchangesDirectMessages(bool sealedSender)
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        var access = sealedSender ? SealedSenderAccess.Unrestricted(alice.Certificate) : null;
+        var first = await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "hello" }, new(Access: access));
+        Assert.IsInstanceOfType<SendMessageResult.Success>(first);
+        var received = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox.Single());
+        Assert.AreEqual("hello", received.Content.DataMessage.Body);
+        Assert.AreEqual(CiphertextMessageType.PreKey, received.Metadata.EnvelopeMetadata.CiphertextMessageType);
+        Assert.AreEqual(alice.Id, received.Metadata.EnvelopeMetadata.SourceServiceId);
+        Assert.AreEqual(sealedSender, received.Metadata.EnvelopeMetadata.SealedSender);
+        Assert.AreEqual(received.Content, Content.Parser.ParseFrom(received.Message.Content));
+
+        await bob.Sender.SendReceiptAsync(alice.Id, new(ReceiptMessage.Types.Type.Delivery, [Timestamp], Timestamp + 1));
+        var reply = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(alice.Inbox.Single());
+        Assert.AreEqual(Timestamp, reply.Content.ReceiptMessage.Timestamp.Single());
+        Assert.AreEqual(CiphertextMessageType.Whisper, reply.Metadata.EnvelopeMetadata.CiphertextMessageType);
+    }
+
+    /// <summary>Discovers a linked device and sends it the same message in a padded transcript.</summary>
+    [TestMethod]
+    public async Task SendsLinkedDeviceTranscript()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        alice.Store.IsMultiDevice = true;
+        var linked = network.Add(alice.Identity, device: 2);
+        var bob = network.Add();
+        var result = await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "transcript", IsViewOnce = true });
+        Assert.IsTrue(Assert.IsInstanceOfType<SendMessageResult.Success>(result).NeedsSync);
+        var received = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox.Single());
+        Assert.AreEqual("transcript", received.Content.SyncMessage.Sent.Message.Body);
+        Assert.AreEqual(bob.Id, ServiceId.ParseBinary(received.Content.SyncMessage.Sent.DestinationServiceIdBinary.Span));
+        Assert.IsTrue(received.Content.SyncMessage.HasPadding);
+        Assert.IsEmpty(alice.Inbox);
+    }
+
+    /// <summary>Repairs both missing devices and changed registrations before resending.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RetriesDeviceChanges(bool stale)
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "first" });
+        var target = stale ? network.Add(bob.Identity, registration: 124) : network.Add(bob.Identity, device: 2);
+        var result = Assert.IsInstanceOfType<SendMessageResult.Success>(await alice.Sender.SendDataAsync(bob.Id,
+            new() { Timestamp = Timestamp + 1, Body = "second" }));
+        Assert.AreEqual(stale ? 1 : 2, result.Devices.Count);
+        Assert.AreEqual(1, network.DeviceErrors);
+        var received = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(target.Inbox.Single());
+        Assert.AreEqual("second", received.Content.DataMessage.Body);
+        Assert.AreEqual(CiphertextMessageType.PreKey, received.Metadata.EnvelopeMetadata.CiphertextMessageType);
+    }
+
+    /// <summary>Distributes a sender key and exchanges multiple sealed messages with two other accounts.</summary>
+    [TestMethod]
+    public async Task ExchangesSenderKeyMessages()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        var carol = network.Add();
+        var distribution = Guid.NewGuid();
+        var access = SealedSenderAccess.ForStory(alice.Certificate);
+        for (ulong i = 0; i < 2; i++)
+        {
+            ulong timestamp = Timestamp + i;
+            var results = await alice.Sender.SendGroupAsync(distribution, [bob.Id, carol.Id], timestamp,
+                new Content { DataMessage = new() { Timestamp = timestamp, Body = "group" } }, _ => access);
+            Assert.HasCount(2, results);
+            Assert.IsTrue(results.All(result => result is SendMessageResult.Success { Unidentified: true }));
+        }
+        foreach (var target in new[] { bob, carol })
+        {
+            Assert.HasCount(3, target.Inbox);
+            var key = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(target.Inbox[0]);
+            Assert.IsTrue(key.Content.HasSenderKeyDistributionMessage);
+            foreach (var result in target.Inbox.Skip(1))
+            {
+                var delivered = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(result);
+                Assert.AreEqual("group", delivered.Content.DataMessage.Body);
+                Assert.AreEqual(CiphertextMessageType.SenderKey, delivered.Metadata.EnvelopeMetadata.CiphertextMessageType);
+            }
+        }
+    }
+
+    /// <summary>Distributes an existing sender key to a new device before retrying a group send.</summary>
+    [TestMethod]
+    public async Task RetriesGroupDeviceMismatch()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        var distribution = Guid.NewGuid();
+        var authorization = SealedSenderAccess.ForStory(alice.Certificate);
+        var body = new Content { DataMessage = new() { Timestamp = Timestamp, Body = "group" } };
+        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp, body, _ => authorization);
+        var linked = network.Add(bob.Identity, device: 2);
+        body.DataMessage.Timestamp++;
+        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp + 1, body, _ => authorization);
+        Assert.AreEqual(1, network.DeviceErrors);
+        Assert.HasCount(2, linked.Inbox);
+        Assert.IsTrue(Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox[0]).Content.HasSenderKeyDistributionMessage);
+        Assert.AreEqual("group", Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox[1]).Content.DataMessage.Body);
+    }
+
+    /// <summary>Generates a retry receipt for a lost session and recovers after the sender archives it.</summary>
+    [TestMethod]
+    public async Task RetriesAfterDecryptionFailure()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "init" });
+        await bob.Sender.SendDataAsync(alice.Id, new() { Timestamp = Timestamp + 1, Body = "ack" });
+        bob = network.Add(bob.Identity);
+        await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp + 2, Body = "lost" });
+        var failure = Assert.IsInstanceOfType<ReceivedServiceMessage.Undecryptable>(bob.Inbox.Single());
+        Assert.AreEqual(SignalProtocolError.SessionNotFound, failure.Error.Error);
+        Assert.IsNotNull(failure.RetryReceipt);
+        await bob.Sender.SendRetryReceiptAsync(alice.Id, Timestamp + 3, failure.RetryReceipt);
+        var report = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(alice.Inbox.Last());
+        Assert.IsNotNull(report.DecryptionError);
+        Assert.IsTrue(await alice.Sender.ApplyRetryReceiptAsync(bob.Id, bob.Device, report.DecryptionError));
+        await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp + 2, Body = "recovered" });
+        var recovered = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox.Last());
+        Assert.AreEqual("recovered", recovered.Content.DataMessage.Body);
+    }
+
+    /// <summary>Returns the original proof or rate-limit status so the app can decide when to retry.</summary>
+    [TestMethod]
+    [DataRow(428, SendMessageResult.FailureKind.ProofRequired)]
+    [DataRow(429, SendMessageResult.FailureKind.RateLimited)]
+    public async Task KeepsRateLimitAndProofResponses(int status, SendMessageResult.FailureKind reason)
+    {
+        var network = new Network { RejectedStatus = status };
+        var alice = network.Add();
+        var bob = network.Add();
+        var result = Assert.IsInstanceOfType<SendMessageResult.Failure>(await alice.Sender.SendDataAsync(bob.Id,
+            new() { Timestamp = Timestamp, Body = "hello" }));
+        Assert.AreEqual(reason, result.Reason);
+        var error = Assert.IsInstanceOfType<MessageStatusException>(result.Error);
+        Assert.AreEqual(status, error.StatusCode);
+        if (status == 428)
+            Assert.AreEqual("challenge", error.ProofRequired?.Token);
+        Assert.IsEmpty(bob.Inbox);
+    }
+
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed record ClientIdentity(Aci Aci, IdentityKeyPair Key)
+    {
+        internal static ClientIdentity Create() => new(new Aci(Guid.NewGuid()), IdentityKeyPair.Generate());
+    }
+
+    private sealed class Client(ClientIdentity identity, DeviceId device, uint registration, Network network)
+    {
+        internal ClientIdentity Identity { get; } = identity;
+        internal DeviceId Device { get; } = device;
+        internal uint Registration { get; } = registration;
+        internal ServiceId Id => Identity.Aci.ToServiceId();
+        internal InMemorySignalServiceAccountDataStore Store { get; } = new(identity.Key, registration);
+        internal List<ReceivedServiceMessage> Inbox { get; } = [];
+        internal SignalServiceMessageSender Sender { get; set; } = null!;
+        internal SenderCertificate Certificate { get; set; } = null!;
+        internal SignalServiceMessageReceiver Receiver { get; set; } = null!;
+        private uint keyId;
+
+        internal void Initialize(PublicKey root, ServerCertificate signer, PrivateKey signerKey)
+        {
+            var stores = new InMemorySignalServiceDataStore(Identity.Aci, Store);
+            Certificate = SenderCertificate.Create(Id.ToString(), null, Identity.Key.PublicKey, Device,
+                new Timestamp(Timestamp + 600_000), signer, signerKey);
+            Receiver = new SignalServiceMessageReceiver(stores, Device, [root]);
+            Sender = new SignalServiceMessageSender(stores, Device, new Transport(network, this), network,
+                timeProvider: new FixedClock());
+        }
+
+        internal async Task<PreKeyBundle> BundleAsync()
+        {
+            uint id = ++keyId;
+            var key = KeyPair.Generate();
+            var signed = new SignedPreKeyRecord(id, new Timestamp(Timestamp), key,
+                Identity.Key.PrivateKey.CalculateSignature(key.PublicKey.Serialize()));
+            var pq = KyberPreKeyRecord.Generate(KemKeyType.Kyber1024, id, Identity.Key.PrivateKey);
+            await Store.SaveSignedPreKeyAsync(id, signed);
+            await Store.SaveLastResortKyberPreKeyAsync(id, pq);
+            return new PreKeyBundle(Registration, Device, null, id, key.PublicKey, signed.Signature.Span,
+                id, pq.PublicKey, pq.Signature.Span, Identity.Key.IdentityKey);
+        }
+    }
+
+    private sealed class Network : IServicePreKeySource
+    {
+        private readonly KeyPair root = KeyPair.Generate();
+        private readonly KeyPair signer = KeyPair.Generate();
+        internal Dictionary<(ServiceId Id, DeviceId Device), Client> Clients { get; } = [];
+        internal int DeviceErrors { get; set; }
+        internal int? RejectedStatus { get; init; }
+
+        internal Client Add(ClientIdentity? identity = null, int device = 1, uint registration = 113)
+        {
+            var client = new Client(identity ?? ClientIdentity.Create(), new DeviceId(device), registration, this);
+            client.Initialize(root.PublicKey, ServerCertificate.Create(1, signer.PublicKey, root.PrivateKey), signer.PrivateKey);
+            Clients[(client.Id, client.Device)] = client;
+            return client;
+        }
+
+        public async Task<IReadOnlyList<PreKeyBundle>> GetPreKeysAsync(ServiceId destination, DeviceId device,
+            SealedSendAuthorization? authorization = null, CancellationToken cancellationToken = default)
+        {
+            var bundles = new List<PreKeyBundle>();
+            foreach (var client in Clients.Values.Where(client => client.Id == destination && (device.Value == 1 || client.Device == device)))
+                bundles.Add(await client.BundleAsync());
+            return bundles;
+        }
+
+        public Task<PreKeyBundle> GetPreKeyAsync(ServiceId destination, DeviceId device, CancellationToken cancellationToken = default) =>
+            Clients[(destination, device)].BundleAsync();
+    }
+
+    private sealed class Transport(Network network, Client sender) : IServiceMessageTransport
+    {
+        public async Task<SendMessageResponse> SendMessageAsync(ServiceId destination, ulong timestamp,
+            IReadOnlyList<ChatDeviceMessage> messages, bool story, SealedSendAuthorization? authorization = null,
+            IReadOnlyList<ChatDeviceMessage>? authenticatedFallback = null, bool online = false, bool urgent = true,
+            CancellationToken cancellationToken = default)
+        {
+            if (network.RejectedStatus is { } rejection)
+                throw Status(destination, rejection, """{"token":"challenge","options":["captcha"]}""");
+            var targets = network.Clients.Values.Where(client => client.Id == destination && client != sender).ToArray();
+            byte[] missing = targets.Where(target => !messages.Any(message => message.DeviceId == target.Device))
+                .Select(client => client.Device.Value).ToArray();
+            if (missing.Length > 0)
+            {
+                network.DeviceErrors++;
+                throw Status(destination, 409, $$"""{"missingDevices":[{{string.Join(',', missing)}}],"extraDevices":[]}""");
+            }
+            byte[] stale = messages.Where(message => network.Clients[(destination, message.DeviceId)].Registration != message.RegistrationId)
+                .Select(message => message.DeviceId.Value).ToArray();
+            if (stale.Length > 0)
+            {
+                network.DeviceErrors++;
+                throw Status(destination, 410, $$"""{"staleDevices":[{{string.Join(',', stale)}}]}""");
+            }
+            foreach (var message in messages)
+            {
+                var target = network.Clients[(destination, message.DeviceId)];
+                await DeliverAsync(target, message.Type, message.Content, timestamp, story, cancellationToken);
+            }
+            return new SendMessageResponse(false, authorization is not null);
+        }
+
+        public async Task<IReadOnlyList<ServiceId>> SendGroupMessageAsync(ReadOnlyMemory<byte> body, ulong timestamp,
+            SealedSendAuthorization authorization, bool online = false, bool urgent = true,
+            CancellationToken cancellationToken = default)
+        {
+            var payload = SealedSenderV2SentMessage.Parse(body.Span);
+            var mismatches = new List<ChatDeviceMismatch>();
+            foreach (var (id, recipient) in payload.Recipients)
+            {
+                var missing = network.Clients.Values.Where(client => client.Id == id &&
+                    !recipient.Devices.Any(target => target.DeviceId == client.Device)).Select(client => client.Device).ToArray();
+                if (missing.Length != 0)
+                    mismatches.Add(new ChatDeviceMismatch(id, missing, [], []));
+            }
+            if (mismatches.Count != 0)
+            {
+                network.DeviceErrors++;
+                throw new ChatDeviceMismatchException(mismatches);
+            }
+            foreach (var (id, recipient) in payload.Recipients)
+            {
+                var ciphertext = payload.GetReceivedMessage(recipient);
+                foreach (var target in recipient.Devices)
+                    await DeliverAsync(network.Clients[(id, target.DeviceId)], ChatEnvelopeType.UnidentifiedSender, ciphertext,
+                        timestamp, false, cancellationToken);
+            }
+            return [];
+        }
+
+        private async Task DeliverAsync(Client target, ChatEnvelopeType type, ReadOnlyMemory<byte> ciphertext, ulong timestamp,
+            bool story, CancellationToken token)
+        {
+            var env = new Envelope
+            {
+                Type = (Envelope.Types.Type)type,
+                DestinationServiceIdBinary = ByteString.CopyFrom(target.Id.ToBinary()),
+                Content = ByteString.CopyFrom(ciphertext.Span),
+                ClientTimestamp = timestamp,
+                ServerTimestamp = timestamp + 1,
+                Story = story
+            };
+            if (type != ChatEnvelopeType.UnidentifiedSender)
+            {
+                env.SourceServiceIdBinary = ByteString.CopyFrom(sender.Id.ToBinary());
+                env.SourceDeviceId = (uint)sender.Device.Value;
+            }
+            target.Inbox.Add(await target.Receiver.ReceiveAsync(env, timestamp + 2, token));
+        }
+
+        private static ServiceStatusException Status(ServiceId recipient, int status, string body) =>
+            MessageStatusException.Create(new ChatResponse(status, null, ["retry-after: 10"], Encoding.UTF8.GetBytes(body)), recipient);
+    }
+}

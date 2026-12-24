@@ -1,0 +1,523 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/SignalServiceMessageSender.java
+// (Signal-Android v8.40.2).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Google.Protobuf;
+using LibSignal.Core;
+using LibSignal.Net;
+using LibSignal.Protocol;
+using LibSignal.Service.Crypto;
+using LibSignal.Service.Keys;
+using LibSignal.Service.Message;
+using LibSignal.Service.Messages;
+using LibSignal.Service.Messages.Multidevice;
+using LibSignal.Service.Proto;
+using RetryReceipt = LibSignal.Protocol.DecryptionErrorMessage;
+using Sent = LibSignal.Service.Proto.SyncMessage.Types.Sent;
+
+namespace LibSignal.Service;
+
+/// <summary>Controls delivery and sealed sender behavior for an individual service message.</summary>
+/// <param name="Access">The optional anonymous authorization and sender certificate.</param>
+/// <param name="Hint">The hint included in sealed content.</param>
+/// <param name="GroupId">The optional group or distribution identifier in the sealed content.</param>
+/// <param name="Online">Whether to deliver only to online devices.</param>
+/// <param name="Urgent">Whether to request urgent delivery.</param>
+/// <param name="Story">Whether the service should treat the envelope as story traffic.</param>
+public sealed record ServiceSendOptions(SealedSenderAccess? Access = null, ContentHint Hint = ContentHint.Default,
+    ByteString? GroupId = null, bool Online = false, bool Urgent = true, bool Story = false);
+
+/// <summary>Encrypts and sends individual and sender-key messages using the local account stores.</summary>
+public sealed class SignalServiceMessageSender
+{
+    private const int Attempts = 4;
+    private static readonly DeviceId Primary = new(1);
+    private readonly ServiceId local;
+    private readonly DeviceId device;
+    private readonly ISignalServiceAccountDataStore account;
+    private readonly IServiceMessageTransport transport;
+    private readonly IServicePreKeySource keys;
+    private readonly AttachmentUploader? uploader;
+    private readonly ISignalSessionLock sessionLock;
+    private readonly SignalServiceCipher cipher;
+    private readonly TimeProvider clock;
+    private readonly int maxEnvelopeSize;
+
+    /// <summary>Creates a sender over the message API, key service and optional attachment uploader.</summary>
+    public SignalServiceMessageSender(ISignalServiceDataStore stores, DeviceId device, IServiceMessageTransport transport,
+        IServicePreKeySource keys, AttachmentUploader? uploader = null, ISignalSessionLock? sessionLock = null,
+        TimeProvider? timeProvider = null, int maxEnvelopeSize = 0)
+    {
+        local = stores.Aci.ToServiceId();
+        account = stores.AciStore;
+        this.device = device;
+        this.transport = transport;
+        this.keys = keys;
+        this.uploader = uploader;
+        this.sessionLock = sessionLock ?? SignalSessionLock.ForStore(account);
+        clock = timeProvider ?? TimeProvider.System;
+        this.maxEnvelopeSize = maxEnvelopeSize;
+        cipher = new SignalServiceCipher(local, device, account, sessionLock: this.sessionLock);
+    }
+
+    /// <summary>Sends a data message and propagates the sent transcript to linked devices if required.</summary>
+    public async Task<SendMessageResult> SendDataAsync(ServiceId recipient, SignalServiceDataMessage message,
+        ServiceSendOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new();
+        var wire = await BuildDataAsync(message, cancellationToken).ConfigureAwait(false);
+        return await SendWithTranscriptAsync(recipient, message.Timestamp, new Content { DataMessage = wire },
+            options with { GroupId = options.GroupId ?? message.GroupId }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends an edit with its original target timestamp and syncs the edit to linked devices.</summary>
+    public async Task<SendMessageResult> SendEditAsync(ServiceId recipient, SignalServiceEditMessage edit,
+        ServiceSendOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new();
+        var wire = await BuildDataAsync(edit.DataMessage, cancellationToken).ConfigureAwait(false);
+        var content = new Content { EditMessage = new EditMessage { DataMessage = wire, TargetSentTimestamp = edit.TargetSentTimestamp } };
+        return await SendWithTranscriptAsync(recipient, edit.DataMessage.Timestamp, content,
+            options with { GroupId = options.GroupId ?? edit.DataMessage.GroupId }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends a story and syncs it to linked devices.</summary>
+    public async Task<SendMessageResult> SendStoryAsync(ServiceId recipient, ulong timestamp, SignalServiceStoryMessage story,
+        ServiceSendOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new();
+        var uploads = await UploadAttachmentsAsync([story.FileAttachment, story.TextAttachment?.Preview?.Image], cancellationToken)
+            .ConfigureAwait(false);
+        return await SendWithTranscriptAsync(recipient, timestamp, new Content { StoryMessage = story.ToProto(attachment => uploads[attachment]) },
+            options with { Story = true, GroupId = options.GroupId ?? story.GroupContext?.GroupId }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends an application delivery, read or viewed receipt.</summary>
+    public Task<SendMessageResult> SendReceiptAsync(ServiceId recipient, SignalServiceReceiptMessage receipt,
+        SealedSenderAccess? access = null, CancellationToken cancellationToken = default) =>
+        SendContentAsync(recipient, receipt.When, new Content { ReceiptMessage = receipt.ToProto() },
+            new(Access: access, Hint: ContentHint.Implicit, Urgent: false), cancellationToken);
+
+    /// <summary>Sends an online-only typing notification.</summary>
+    public Task<SendMessageResult> SendTypingAsync(ServiceId recipient, SignalServiceTypingMessage message,
+        SealedSenderAccess? access = null, CancellationToken cancellationToken = default) =>
+        SendContentAsync(recipient, message.Timestamp, new Content { TypingMessage = message.ToProto() },
+            new(Access: access, Hint: ContentHint.Implicit, GroupId: message.GroupId, Online: true, Urgent: false), cancellationToken);
+
+    /// <summary>Sends a calling payload, optionally scoped to a sealed sender recipient.</summary>
+    public Task<SendMessageResult> SendCallAsync(ServiceId recipient, ulong timestamp, SignalServiceCallMessage call,
+        ServiceSendOptions? options = null, CancellationToken cancellationToken = default) =>
+        SendContentAsync(recipient, timestamp, new Content { CallMessage = call.ToProto() },
+            options ?? new(Hint: ContentHint.Implicit), cancellationToken);
+
+    /// <summary>Sends a padded sync message to the local account's other devices.</summary>
+    public Task<SendMessageResult> SendSyncAsync(SignalServiceSyncMessage sync, ulong timestamp, bool urgent = true,
+        CancellationToken cancellationToken = default) =>
+        SendSyncAsync(sync.ToProto(), timestamp, urgent, cancellationToken);
+
+    /// <summary>Sends a retry receipt using the plaintext protocol format, optionally inside sealed sender.</summary>
+    public Task<SendMessageResult> SendRetryReceiptAsync(ServiceId recipient, ulong timestamp, RetryReceipt receipt,
+        SealedSenderAccess? access = null, ByteString? groupId = null, CancellationToken cancellationToken = default) =>
+        SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Plaintext(PlaintextContent.FromDecryptionError(receipt), groupId),
+            new(Access: access, Urgent: false), cancellationToken);
+
+    /// <summary>Archives a session after a retry receipt-identified ratchet key matches the active sending chain.</summary>
+    public async Task<bool> ApplyRetryReceiptAsync(ServiceId recipient, DeviceId recipientDevice, RetryReceipt receipt,
+        CancellationToken cancellationToken = default)
+    {
+        if (receipt.DeviceId != (uint)device.Value || receipt.RatchetKey is not { } ratchetKey)
+            return false;
+        var address = recipient.ToProtocolAddress(recipientDevice);
+        using var lease = await sessionLock.AcquireAsync(cancellationToken).ConfigureAwait(false);
+        var record = await account.LoadSessionAsync(address).ConfigureAwait(false);
+        if (record is null || !record.CurrentRatchetKeyMatches(ratchetKey))
+            return false;
+        await account.ArchiveSessionAsync(address).ConfigureAwait(false);
+        await account.ClearSenderKeySharedWithAsync([address]).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Sends an already assembled wire content message through session encryption and device reconciliation.</summary>
+    public Task<SendMessageResult> SendContentAsync(ServiceId recipient, ulong timestamp, Content content,
+        ServiceSendOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new();
+        return SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Encrypted(content, options.Hint, options.GroupId),
+            options, cancellationToken);
+    }
+
+    /// <summary>Sends a sender-key group envelope after distributing keys to every eligible device.</summary>
+    public async Task<IReadOnlyList<SendMessageResult>> SendGroupAsync(Guid distributionId, IReadOnlyCollection<ServiceId> recipients,
+        ulong timestamp, Content content, Func<IReadOnlyCollection<ServiceId>, SealedSenderAccess> groupAccess,
+        Func<ServiceId, SealedSenderAccess?>? individualAccess = null, ServiceSendOptions? options = null,
+        IReadOnlyList<ServiceId>? excluded = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new();
+        CheckSize(content.CalculateSize());
+        var working = recipients.Where(recipient => recipient != local).Distinct().ToList();
+        var results = new List<SendMessageResult>(working.Count);
+        long start = clock.GetTimestamp();
+        for (int attempt = 0; working.Count > 0 && attempt < Attempts; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var distributions = await ShareSenderKeyAsync(distributionId, working, timestamp, options,
+                    individualAccess, cancellationToken).ConfigureAwait(false);
+                foreach (var failure in distributions.OfType<SendMessageResult.Failure>())
+                {
+                    working.Remove(failure.Destination);
+                    results.Add(failure);
+                }
+                if (working.Count == 0)
+                    return results;
+
+                var access = groupAccess(working);
+                IReadOnlyDictionary<ProtocolAddress, SessionRecord> sessions;
+                byte[] encrypted;
+                using (await sessionLock.AcquireAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    sessions = await account.LoadActiveSessionsAsync(working, clock.GetUtcNow()).ConfigureAwait(false);
+                    var destinations = sessions.Keys.Order().ToArray();
+                    var shared = await account.GetSenderKeySharedWithAsync(distributionId).ConfigureAwait(false);
+                    if (working.Any(recipient => !destinations.Any(address => address.Name == recipient.ToString())) ||
+                        destinations.Any(address => !shared.Contains(address)))
+                        continue;
+                    encrypted = await cipher.EncryptForGroupLockedAsync(distributionId, destinations,
+                        destinations.Select(address => sessions[address]).ToArray(), access.SenderCertificate,
+                        content, options.Hint, options.GroupId, excluded).ConfigureAwait(false);
+                }
+
+                var unregistered = await transport.SendGroupMessageAsync(encrypted, timestamp, access.Authorization,
+                    options.Online, options.Urgent, cancellationToken).ConfigureAwait(false);
+                foreach (var recipient in working)
+                {
+                    results.Add(unregistered.Contains(recipient)
+                        ? new SendMessageResult.Failure(recipient, SendMessageResult.FailureKind.Unregistered)
+                        : new SendMessageResult.Success(recipient,
+                            sessions.Keys.Where(address => address.Name == recipient.ToString()).Select(address => address.DeviceId).ToArray(),
+                            true, account.IsMultiDevice, clock.GetElapsedTime(start), content.Clone()));
+                }
+                if (account.IsMultiDevice && (content.DataMessage is not null || content.EditMessage is not null || content.StoryMessage is not null))
+                    await SendTranscriptAsync(null, timestamp, content, results.OfType<SendMessageResult.Success>().ToArray(),
+                        options.Urgent, cancellationToken).ConfigureAwait(false);
+                return results;
+            }
+            catch (ChatDeviceMismatchException error) when (attempt + 1 < Attempts)
+            {
+                foreach (var change in error.Accounts)
+                {
+                    if (!working.Contains(change.Account))
+                        throw new InvalidDataException("A group send response referred to an account outside the request.", error);
+                    await RepairDevicesAsync(change.Account, change.Extra, change.Missing, change.Stale, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+
+        if (working.Count == 0)
+            return results;
+        throw new IOException("Unable to reconcile recipient devices for a group send.");
+    }
+
+    /// <summary>Uploads the stream and creates an attachment pointer bound to the transmitted ciphertext.</summary>
+    public async Task<SignalServiceAttachmentPointer> UploadAttachmentAsync(SignalServiceAttachmentStream attachment,
+        bool incremental = false, CancellationToken cancellationToken = default)
+    {
+        var service = uploader ?? throw new InvalidOperationException("An attachment uploader is required.");
+        var resume = attachment.ResumableUpload;
+        byte[] key = resume?.AttachmentKey.ToByteArray() ?? RandomNumberGenerator.GetBytes(AttachmentCipherOutputStream.KeySize);
+        ChatUploadForm form;
+        long plaintextSize;
+        AttachmentDigest digest;
+        if (resume is null)
+            (form, plaintextSize, digest) = await service.UploadSinglePassAsync(attachment, key, incremental, attachment.Progress,
+                cancellationToken).ConfigureAwait(false);
+        else
+        {
+            (plaintextSize, digest) = await service.ResumeSinglePassAsync(resume, attachment, incremental, attachment.Progress,
+                cancellationToken).ConfigureAwait(false);
+            form = new ChatUploadForm(resume.CdnNumber, resume.CdnKey, resume.Headers, new Uri(resume.ResumeLocation));
+        }
+
+        return new()
+        {
+            CdnNumber = form.Cdn,
+            RemoteId = new SignalServiceAttachmentRemoteId.V4(form.Key),
+            Key = ByteString.CopyFrom(key),
+            Size = checked((uint)plaintextSize),
+            Digest = ByteString.CopyFrom(digest.Digest.Span),
+            IncrementalDigest = digest.IncrementalDigest is { } mac ? ByteString.CopyFrom(mac.Span) : null,
+            IncrementalMacChunkSize = digest.IncrementalMacChunkSize == 0 ? null : checked((uint)digest.IncrementalMacChunkSize),
+            ContentType = attachment.ContentType,
+            FileName = attachment.FileName,
+            Caption = attachment.Caption,
+            Preview = attachment.Preview,
+            Width = attachment.Width,
+            Height = attachment.Height,
+            BlurHash = attachment.BlurHash,
+            Flags = attachment.Flags,
+            Uuid = attachment.Uuid,
+            UploadTimestamp = attachment.UploadTimestamp ?? NowTimestamp()
+        };
+    }
+
+    private async Task<SendMessageResult> SendEnvelopeAsync(ServiceId recipient, ulong timestamp, EnvelopeContent content,
+        ServiceSendOptions options, CancellationToken token, Guid? sharedDistribution = null)
+    {
+        CheckSize(content.Size);
+        var access = options.Access;
+        long start = clock.GetTimestamp();
+        for (int attempt = 0; attempt < Attempts; attempt++)
+        {
+            try
+            {
+                var (messages, sessions) = await EncryptFanOutAsync(recipient, content, access, options.Story, token).ConfigureAwait(false);
+                if (messages.Count == 0)
+                    return new SendMessageResult.Success(recipient, [], false, false, clock.GetElapsedTime(start), content.GetContent());
+                var response = await transport.SendMessageAsync(recipient, timestamp, messages, options.Story, access?.Authorization,
+                    online: options.Online, urgent: options.Urgent, cancellationToken: token).ConfigureAwait(false);
+                if (sharedDistribution is { } distribution)
+                    await MarkSharedSessionsAsync(recipient, distribution, sessions, messages, token).ConfigureAwait(false);
+                return new SendMessageResult.Success(recipient, messages.Select(message => message.DeviceId).ToArray(),
+                    response.SentUnidentified, recipient != local && (response.NeedsSync || account.IsMultiDevice),
+                    clock.GetElapsedTime(start), content.GetContent());
+            }
+            catch (MessageStatusException error) when (attempt + 1 < Attempts &&
+                (error.MismatchedDevices is not null || error.StaleDevices is not null))
+            {
+                var mismatch = error.MismatchedDevices;
+                try
+                {
+                    await RepairDevicesAsync(recipient, DeviceIds(mismatch?.ExtraDevices), DeviceIds(mismatch?.MissingDevices),
+                        DeviceIds(error.StaleDevices?.StaleDevices), token).ConfigureAwait(false);
+                }
+                catch (Exception repairError) when (FailureFor(repairError) is { } reason)
+                {
+                    return new SendMessageResult.Failure(recipient, reason, repairError);
+                }
+            }
+            catch (Exception error) when (access is not null && attempt + 1 < Attempts &&
+                (error is MessageStatusException { Failure: MessageSendFailure.Unauthorized } ||
+                 error is PreKeyStatusException { Failure: PreKeyFailure.Unauthorized }))
+            {
+                access = null;
+            }
+            catch (Exception error) when (FailureFor(error) is { } reason)
+            {
+                return new SendMessageResult.Failure(recipient, reason, error);
+            }
+        }
+        throw new IOException("Unable to reconcile recipient devices.");
+    }
+
+    private async Task<(IReadOnlyList<ChatDeviceMessage> Messages, IReadOnlyDictionary<ProtocolAddress, SessionRecord> Sessions)>
+        EncryptFanOutAsync(ServiceId recipient, EnvelopeContent content,
+        SealedSenderAccess? access, bool story, CancellationToken token)
+    {
+        using var lease = await sessionLock.AcquireAsync(token).ConfigureAwait(false);
+        var now = clock.GetUtcNow();
+        var sessions = await account.LoadActiveSessionsAsync([recipient], now).ConfigureAwait(false);
+        if (recipient != local && !sessions.ContainsKey(recipient.ToProtocolAddress(Primary)) ||
+            recipient == local && sessions.Keys.All(address => address.DeviceId == device))
+        {
+            var authorization = story && ReferenceEquals(access?.Authorization, SealedSendAuthorization.Story) ? null : access?.Authorization;
+            var bundles = await keys.GetPreKeysAsync(recipient, Primary, authorization, token).ConfigureAwait(false);
+            foreach (var bundle in bundles)
+            {
+                var address = recipient.ToProtocolAddress(bundle.DeviceId);
+                if (!sessions.ContainsKey(address) && (recipient != local || bundle.DeviceId != device))
+                    await InstallBundleAsync(address, bundle, now).ConfigureAwait(false);
+            }
+            sessions = await account.LoadActiveSessionsAsync([recipient], now).ConfigureAwait(false);
+        }
+        if (recipient != local && sessions.Count == 0)
+            throw new SignalProtocolException(SignalProtocolError.InvalidPreKeyId, "No usable prekey bundle for the recipient.");
+
+        var encrypted = new List<ChatDeviceMessage>(sessions.Count);
+        foreach (var address in sessions.Keys.Order())
+        {
+            token.ThrowIfCancellationRequested();
+            if (recipient != local || address.DeviceId != device)
+                encrypted.Add(await cipher.EncryptLockedAsync(address, content, now, access?.SenderCertificate).ConfigureAwait(false));
+        }
+        return (encrypted, sessions);
+    }
+
+    private async Task MarkSharedSessionsAsync(ServiceId recipient, Guid distributionId,
+        IReadOnlyDictionary<ProtocolAddress, SessionRecord> sent, IReadOnlyList<ChatDeviceMessage> messages, CancellationToken token)
+    {
+        using var lease = await sessionLock.AcquireAsync(token).ConfigureAwait(false);
+        var current = await account.LoadActiveSessionsAsync([recipient], clock.GetUtcNow()).ConfigureAwait(false);
+        var confirmed = messages.Select(message => recipient.ToProtocolAddress(message.DeviceId))
+            .Where(address => current.TryGetValue(address, out var session) &&
+                session.AliceBaseKey.Span.SequenceEqual(sent[address].AliceBaseKey.Span) &&
+                session.RemoteRegistrationId == sent[address].RemoteRegistrationId).ToArray();
+        await account.MarkSenderKeySharedWithAsync(distributionId, confirmed).ConfigureAwait(false);
+    }
+
+    private async Task RepairDevicesAsync(ServiceId recipient, IReadOnlyCollection<DeviceId> extra, IReadOnlyCollection<DeviceId> missing,
+        IReadOnlyCollection<DeviceId> stale, CancellationToken token)
+    {
+        using var lease = await sessionLock.AcquireAsync(token).ConfigureAwait(false);
+        var invalidated = extra.Concat(stale).Distinct().Select(recipient.ToProtocolAddress).ToArray();
+        foreach (var address in invalidated)
+            await account.ArchiveSessionAsync(address).ConfigureAwait(false);
+        var refresh = missing.Concat(stale).Except(extra).Where(target => recipient != local || target != device).Distinct().ToArray();
+        await account.ClearSenderKeySharedWithAsync(invalidated.Concat(refresh.Select(recipient.ToProtocolAddress)).Distinct().ToArray())
+            .ConfigureAwait(false);
+        foreach (var target in refresh)
+        {
+            var bundle = await keys.GetPreKeyAsync(recipient, target, token).ConfigureAwait(false);
+            await InstallBundleAsync(recipient.ToProtocolAddress(target), bundle, clock.GetUtcNow()).ConfigureAwait(false);
+        }
+    }
+
+    private Task InstallBundleAsync(ProtocolAddress address, PreKeyBundle bundle, DateTimeOffset now)
+    {
+        if (address.DeviceId != bundle.DeviceId)
+            throw new InvalidDataException("The prekey bundle belongs to a different device.");
+        return new SignalSessionBuilder(local.ToProtocolAddress(device), address, account).ProcessAsync(bundle, now);
+    }
+
+    private async Task<IReadOnlyList<SendMessageResult>> ShareSenderKeyAsync(Guid distributionId, IReadOnlyCollection<ServiceId> recipients,
+        ulong timestamp, ServiceSendOptions options, Func<ServiceId, SealedSenderAccess?>? authorize, CancellationToken token)
+    {
+        ServiceId[] needingKey;
+        SenderKeyDistributionMessage distribution;
+        using (await sessionLock.AcquireAsync(token).ConfigureAwait(false))
+        {
+            var sessions = await account.LoadActiveSessionsAsync(recipients, clock.GetUtcNow()).ConfigureAwait(false);
+            var shared = await account.GetSenderKeySharedWithAsync(distributionId).ConfigureAwait(false);
+            needingKey = recipients.Where(recipient =>
+            {
+                var addresses = sessions.Keys.Where(address => address.Name == recipient.ToString()).ToArray();
+                return addresses.Length == 0 || addresses.Any(address => !shared.Contains(address));
+            }).ToArray();
+            if (needingKey.Length == 0)
+                return [];
+            distribution = await new SignalGroupSessionBuilder(account).CreateAsync(local.ToProtocolAddress(device), distributionId)
+                .ConfigureAwait(false);
+        }
+
+        var body = new Content { SenderKeyDistributionMessage = ByteString.CopyFrom(distribution.Serialize()) };
+        var results = new List<SendMessageResult>(needingKey.Length);
+        foreach (var recipient in needingKey)
+        {
+            var result = await SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Encrypted(body, ContentHint.Implicit, options.GroupId),
+                options with { Access = authorize?.Invoke(recipient), Story = options.Story && options.GroupId is null },
+                token, distributionId).ConfigureAwait(false);
+            results.Add(result);
+        }
+        return results;
+    }
+
+    private async Task<SendMessageResult> SendWithTranscriptAsync(ServiceId recipient, ulong timestamp, Content content,
+        ServiceSendOptions options, CancellationToken token)
+    {
+        if (recipient == local)
+            return await SendTranscriptAsync(recipient, timestamp, content, [], options.Urgent, token).ConfigureAwait(false);
+        var result = await SendContentAsync(recipient, timestamp, content, options, token).ConfigureAwait(false);
+        if (result is SendMessageResult.Success { NeedsSync: true } success)
+            await SendTranscriptAsync(recipient, timestamp, content, [success], options.Urgent, token).ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task<SendMessageResult> SendTranscriptAsync(ServiceId? recipient, ulong timestamp,
+        Content content, IReadOnlyList<SendMessageResult.Success> successes, bool urgent, CancellationToken token)
+    {
+        var sent = new Sent
+        {
+            Timestamp = timestamp,
+            Message = content.DataMessage?.Clone(),
+            EditMessage = content.EditMessage?.Clone(),
+            StoryMessage = content.StoryMessage?.Clone(),
+            IsRecipientUpdate = false
+        };
+        if (recipient is { } id)
+            sent.DestinationServiceIdBinary = ByteString.CopyFrom(id.ToBinary());
+        if (sent.Message is { } data)
+        {
+            if (data.ExpireTimer > 0)
+                sent.ExpirationStartTimestamp = NowTimestamp();
+            if (data.IsViewOnce)
+                data.Attachments.Clear();
+        }
+        foreach (var delivery in successes)
+        {
+            var status = new TranscriptDeliveryStatus(delivery.Destination, delivery.Unidentified,
+                delivery.Destination.Kind == ServiceIdKind.Pni &&
+                await account.GetIdentityAsync(delivery.Destination.ToProtocolAddress(Primary)).ConfigureAwait(false) is { } identity
+                    ? ByteString.CopyFrom(identity.Serialize()) : null);
+            sent.UnidentifiedStatus.Add(status.ToProto());
+        }
+        return await SendSyncAsync(new SyncMessage { Sent = sent }, timestamp, urgent, token).ConfigureAwait(false);
+    }
+
+    private Task<SendMessageResult> SendSyncAsync(SyncMessage sync, ulong timestamp, bool urgent, CancellationToken token)
+    {
+        sync.Padding = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(RandomNumberGenerator.GetInt32(1, 513)));
+        return SendContentAsync(local, timestamp, new Content { SyncMessage = sync },
+            new(Hint: ContentHint.Implicit, Urgent: urgent), token);
+    }
+
+    private async Task<DataMessage> BuildDataAsync(SignalServiceDataMessage message, CancellationToken token)
+    {
+        if (message.Body is { } body && Encoding.UTF8.GetByteCount(body) > SignalServiceMessageLimits.MaxInlineBodySizeBytes)
+            throw new InvalidDataException("The inline body exceeds the allowed UTF-8 length.");
+        var attachments = message.Attachments.Cast<SignalServiceAttachment?>()
+            .Concat(message.Previews.Select(preview => preview.Image))
+            .Concat(message.Quote?.Attachments.Select(attachment => attachment.Thumbnail) ?? [])
+            .Concat(message.SharedContacts.Select(contact => contact.Avatar?.Attachment))
+            .Append(message.Sticker?.Attachment);
+        var uploads = await UploadAttachmentsAsync(attachments, token).ConfigureAwait(false);
+        return message.ToProto(attachment => uploads[attachment]);
+    }
+
+    private async Task<Dictionary<SignalServiceAttachmentStream, SignalServiceAttachmentPointer>> UploadAttachmentsAsync(
+        IEnumerable<SignalServiceAttachment?> attachments, CancellationToken token)
+    {
+        var result = new Dictionary<SignalServiceAttachmentStream, SignalServiceAttachmentPointer>();
+        foreach (var attachment in attachments.OfType<SignalServiceAttachmentStream>().Distinct())
+            result.Add(attachment, await UploadAttachmentAsync(attachment, cancellationToken: token).ConfigureAwait(false));
+        return result;
+    }
+
+    private void CheckSize(int size)
+    {
+        if (maxEnvelopeSize > 0 && size > maxEnvelopeSize)
+            throw new InvalidDataException("The message exceeds the configured envelope size limit.");
+    }
+
+    private ulong NowTimestamp() => checked((ulong)clock.GetUtcNow().ToUnixTimeMilliseconds());
+
+    private static DeviceId[] DeviceIds(IReadOnlyCollection<int>? devices) =>
+        devices is null ? [] : devices.Select(id => new DeviceId(id)).ToArray();
+
+    private static SendMessageResult.FailureKind? FailureFor(Exception error) => error switch
+    {
+        MessageStatusException { Failure: MessageSendFailure.UnregisteredRecipient } or
+            PreKeyStatusException { Failure: PreKeyFailure.NotFound } => SendMessageResult.FailureKind.Unregistered,
+        MessageStatusException { Failure: MessageSendFailure.ProofRequired } or ChatChallengeException =>
+            SendMessageResult.FailureKind.ProofRequired,
+        MessageStatusException { Failure: MessageSendFailure.RateLimited } or
+            PreKeyStatusException { Failure: PreKeyFailure.RateLimited } or ChatResponseException { Kind: ChatFailureKind.RetryLater } =>
+            SendMessageResult.FailureKind.RateLimited,
+        SignalProtocolException { Error: SignalProtocolError.UntrustedIdentity } => SendMessageResult.FailureKind.Identity,
+        SignalProtocolException { Error: SignalProtocolError.InvalidPreKeyId or SignalProtocolError.SignatureValidationFailed } =>
+            SendMessageResult.FailureKind.InvalidPreKey,
+        ChatDisconnectedException or HttpRequestException => SendMessageResult.FailureKind.Network,
+        _ => null
+    };
+}

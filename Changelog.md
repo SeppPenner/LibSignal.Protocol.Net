@@ -5,6 +5,8 @@ Change history
 
   Add encrypted storage manifests and record batches, typed record wrappers, legacy and current item key derivation, and preservation of unknown storage identifiers and fields.
 
+  Add replaceable service account stores, session and sender-key message pipelines, linked-device transcripts, sealed sender, device reconciliation, and retry receipts. Exercise the pipelines with in-process clients.
+
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.
 
   Add v1 and post-quantum v2 provisioning ciphers and the provisioning envelope protobuf. Add device transfer RSA keys and self-signed certificates.

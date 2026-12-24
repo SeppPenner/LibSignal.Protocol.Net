@@ -159,6 +159,23 @@ public sealed class InMemorySessionStore : ISessionStore
     public IReadOnlyList<SessionRecord> LoadExistingSessions(IEnumerable<ProtocolAddress> addresses) =>
         addresses.Select(address => sessions.TryGetValue(address, out var record) ? record.Clone() :
             throw new SignalProtocolException(SignalProtocolError.SessionNotFound, $"No session with {address}.")).ToArray();
+
+    internal IReadOnlyDictionary<ProtocolAddress, SessionRecord> LoadActiveSessions(
+        IReadOnlySet<string> recipients, DateTimeOffset now) =>
+        sessions.Where(pair => recipients.Contains(pair.Key.Name) &&
+                pair.Value.HasUsableSenderChain(now, SessionUsabilityRequirements.NotStale))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+
+    internal void Archive(ProtocolAddress address)
+    {
+        while (sessions.TryGetValue(address, out var current))
+        {
+            var archived = current.Clone();
+            archived.ArchiveCurrentState();
+            if (sessions.TryUpdate(address, archived, current))
+                return;
+        }
+    }
 }
 
 /// <summary>An in-memory sender key store that snapshots records on read and write.</summary>

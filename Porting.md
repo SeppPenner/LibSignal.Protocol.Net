@@ -626,6 +626,8 @@ workflow uses the `LibSignal.Net` clients.
 
 The storage change builds with zero warnings in Debug and Release. Each
 configuration passes 2,429 unit cases and 84 interop cases, with zero skips.
+The messaging and store change raises the count to 2,439 unit cases in each
+configuration, with the same 84 interop cases and zero warnings or skips.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
@@ -663,3 +665,25 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/storage/SignalStorageCipherTest.java` | ported | Checks cipher symmetry and wrong-key rejection. |
 | `api/storage/SignalContactRecordTest.java` | ported | Checks contact equality and hash behavior using distinct key buffers. |
 | `api/kbs/MasterKeyTest.java` | ported | Uses the existing `SvrKey` type. The span constructor rejects both missing and incorrectly sized input with `ArgumentException`. |
+| `api/SignalServiceMessageSender.java` | partially ported | Individual and sender-key fan-out, direct data, edit, story, receipt, typing and call models, attachment uploads, retries, and sent transcripts. Android event listeners, REST fallback, specialized story recipient sync, and some sync convenience workflows remain open. |
+| `api/SignalServiceMessageReceiver.java` | ported | Downloads attachments, archived media, profiles, group avatars, stickers, backups, and link and sync data. The C# receiver also processes delivered envelopes. |
+| `api/crypto/SignalServiceCipher.java` | ported | Stage 9a cipher extended with shared session locking and sender metadata for retry receipts. |
+| `api/crypto/SignalServiceCipherResult.kt` | ported | Returns decrypted content and authenticated metadata. |
+| `api/crypto/EnvelopeContent.java` | ported | Stage 9a encrypted and exceptional plaintext content. |
+| `api/crypto/EnvelopeMetadata.kt` | ported | Stage 9a local processing fields and protobuf conversion. |
+| `api/crypto/ContentHint.java` | ported | Stage 9a hint mapping, reused by encrypted sends and retry receipts. |
+| `api/SignalServiceAccountDataStore.java` | ported | Asynchronous protocol stores and linked-device state. |
+| `api/SignalServiceDataStore.java` | ported | Resolves separate ACI and PNI stores. |
+| `api/SignalServicePreKeyStore.kt` | ported | Tracks superseded one-time Curve25519 prekeys and prunes them by age. |
+| `api/SignalServiceKyberPreKeyStore.kt` | ported | Handles last-resort prekeys, one-time consumption, and stale key pruning. |
+| `api/SignalServiceSenderKeyStore.java` | ported | Stores sender keys and per-device distribution history. |
+| `api/SignalServiceSessionStore.java` | ported | Finds active sessions and archives superseded sessions. |
+| `api/SignalSessionLock.java` | ported | Asynchronous lock with a disposable lease. |
+| `api/messages/EnvelopeContentValidator.kt` | partially ported | Stage 9a validator is called by the receive pipeline. A rule-by-rule comparison remains open. |
+| `api/messages/multidevice/DeviceContact.kt` | ported | Stage 9a contact framing model. |
+| `api/messages/multidevice/DeviceContactAvatar.kt` | ported | Stage 9a bounded inline avatar stream. |
+| `api/messages/multidevice/DeviceContactsReader.kt` | ported | Stage 9a reader advances past unread avatar bytes. |
+| `api/messages/multidevice/DeviceContactsWriter.kt` | ported | Stage 9a writer frames contacts and inline avatar data. |
+| `api/messages/multidevice/DeviceContactsReaderTest.kt` | ported | Stage 9a `DeviceContactsTests` checks round trips and stream alignment. |
+| `api/messages/EnvelopeContentValidatorTest.kt` | partially ported | Stage 9a `EnvelopeContentValidatorTests` exercises validation. Coverage of the full Android test inventory remains open. |
+| `src/main/protowire/MessageProcessing.proto` | ported | Stage 9a generated schema used by the receive pipeline to persist complete messages. |

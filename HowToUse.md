@@ -107,6 +107,34 @@ if (result is NetworkResult<WhoAmIResponse>.StatusCodeError { Error.StatusCode: 
 
 Use the status and the endpoint together. A message send's HTTP 409 carries `MismatchedDevices`, and a storage write's HTTP 409 reports a manifest conflict. Read applicable JSON error payloads with `ReadJson<T>()`. `RegistrationStatusException` and `GroupStatusException` also report endpoint-specific reasons. The gRPC and enclave APIs retain their typed `LibSignal.Net` exceptions. Cancellation propagates through the task. Use `Map` and `ThenAsync` for success-only transformations and C# pattern matching for failure handling.
 
+## Send and process service messages
+
+```csharp
+using LibSignal.Service;
+using LibSignal.Service.Messages;
+
+var account = new InMemorySignalServiceAccountDataStore(identityKeyPair, registrationId);
+var stores = new InMemorySignalServiceDataStore(localAci, account);
+var sender = new SignalServiceMessageSender(stores, deviceId, messageApi, keysApi, attachmentUploader);
+var receiver = new SignalServiceMessageReceiver(stores, deviceId, trustedSenderCertificateRoots);
+
+var sendResult = await sender.SendDataAsync(recipient, new SignalServiceDataMessage
+{
+    Timestamp = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+    Body = "Hello"
+}, cancellationToken: cancellationToken);
+
+if (EnvelopeResponse.FromDelivery(incoming) is EnvelopeResponse.Parsed parsed)
+{
+    var received = await receiver.ReceiveAsync(parsed, cancellationToken);
+    // Persist the processing result before acknowledging through the original delivery.
+}
+```
+
+Implement `ISignalServiceAccountDataStore` and `ISignalServiceDataStore` to persist
+protocol state across restarts. Supply a separate store for the PNI when the account
+has one. Use the same stores and session lock for sending and receiving on a device.
+
 ## Access storage, groups, and CDNs
 
 Use the storage client with a storage root key derived from the account's `SvrKey`.

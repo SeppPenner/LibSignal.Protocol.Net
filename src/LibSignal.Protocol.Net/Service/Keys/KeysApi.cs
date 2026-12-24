@@ -37,8 +37,19 @@ public sealed record PreKeyUpload(ServiceIdKind Identity, SignedPreKeyRecord? Si
 /// <param name="PqCount">The available post-quantum prekeys.</param>
 public sealed record PreKeyCounts(uint Count, uint PqCount);
 
+/// <summary>Provides prekey bundles to the service message sender.</summary>
+public interface IServicePreKeySource
+{
+    /// <summary>Fetches a bundle for each device when the primary device is requested, or one bundle for a linked device.</summary>
+    Task<IReadOnlyList<PreKeyBundle>> GetPreKeysAsync(ServiceId destination, DeviceId device,
+        SealedSendAuthorization? authorization = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Fetches the bundle for a specific device.</summary>
+    Task<PreKeyBundle> GetPreKeyAsync(ServiceId destination, DeviceId device, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Uploads prekeys and fetches available bundles for remote devices.</summary>
-public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated)
+public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated) : IServicePreKeySource
 {
     /// <summary>Updates any supplied prekey sets and leaves omitted sets untouched.</summary>
     public Task SetPreKeysAsync(PreKeyUpload upload, CancellationToken cancellationToken = default)
@@ -61,12 +72,12 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
         authenticated.RequestJsonAsync<PreKeyCounts>(HttpMethod.Get, "/v2/keys?identity=" + IdentityQuery(identity),
             cancellationToken: cancellationToken);
 
-    /// <summary>Fetches a bundle for each device when the primary device is requested, or one bundle for a linked device.</summary>
+    /// <inheritdoc/>
     public Task<IReadOnlyList<PreKeyBundle>> GetPreKeysAsync(ServiceId destination, DeviceId device,
         SealedSendAuthorization? authorization = null, CancellationToken cancellationToken = default) =>
         FetchAsync(destination, device.Value == 1 ? "*" : DeviceSpecifier(device), authorization, cancellationToken);
 
-    /// <summary>Fetches the bundle for a specific device.</summary>
+    /// <inheritdoc/>
     public async Task<PreKeyBundle> GetPreKeyAsync(ServiceId destination, DeviceId device,
         CancellationToken cancellationToken = default)
     {
