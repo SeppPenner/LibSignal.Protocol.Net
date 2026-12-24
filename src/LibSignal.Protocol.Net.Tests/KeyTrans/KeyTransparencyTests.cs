@@ -20,7 +20,7 @@ public sealed class KeyTransparencyTests
 {
     private static readonly DateTimeOffset ValidAt = DateTimeOffset.FromUnixTimeSeconds(1775843959);
 
-    /// <summary>Verifies the three RFC 9381 vectors used by libsignal.</summary>
+    /// <summary>Verifies the three RFC 9381 vectors and rejects changes to every proof byte.</summary>
     [TestMethod]
     [DataRow("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
         "8657106690b5526245a92b003bb079ccd1a92130477671f6fc01ad16f26f723f26f8a57ccaed74ee1b190bed1f479d9727d2d0f9b005a6e456a35d4fb0daab1268a1b0db10836d9826a528ca76567805",
@@ -37,8 +37,49 @@ public sealed class KeyTransparencyTests
         byte[] input = Convert.FromHexString(alpha);
         byte[] pi = Convert.FromHexString(proof);
         CollectionAssert.AreEqual(Convert.FromHexString(beta), verifier.VerifyProof(input, pi));
-        pi[32] ^= 0x80;
-        Assert.ThrowsExactly<KeyTransparencyException>(() => verifier.VerifyProof(input, pi));
+        Assert.ThrowsExactly<KeyTransparencyException>(() => verifier.VerifyProof("a"u8, pi));
+        for (int i = 0; i < pi.Length; i++)
+        {
+            pi[i] ^= 1;
+            Assert.ThrowsExactly<KeyTransparencyException>(() => verifier.VerifyProof(input, pi), $"Proof byte {i}");
+            pi[i] ^= 1;
+        }
+    }
+
+    /// <summary>Checks canonical Edwards point decoding against the upstream boundary cases.</summary>
+    [TestMethod]
+    [DataRow("1200000000000000000000000000000000000000000000000000000000000080", true)]
+    [DataRow("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", false)]
+    [DataRow("0000000000000000000000000000000000000000000000000000000000000000", true)]
+    [DataRow("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", false)]
+    [DataRow("0100000000000000000000000000000000000000000000000000000000000080", false)]
+    [DataRow("0200000000000000000000000000000000000000000000000000000000000000", false)]
+    public void DecodeVrfPoint(string hex, bool valid) =>
+        Assert.AreEqual(valid, VrfPublicKey.Decode(Convert.FromHexString(hex)).HasValue);
+
+    /// <summary>Accepts a canonical public key and rejects its noncanonical encoding.</summary>
+    [TestMethod]
+    public void CanonicalVrfPublicKey()
+    {
+        byte[] canonical = Convert.FromHexString("1200000000000000000000000000000000000000000000000000000000000080");
+        CollectionAssert.AreEqual(canonical, new VrfPublicKey(canonical).Serialize());
+        byte[] aboveField = Convert.FromHexString("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+        Assert.ThrowsExactly<ArgumentException>(() => new VrfPublicKey(aboveField));
+    }
+
+    /// <summary>Compares encode-to-curve results with the RFC 9381 point encodings.</summary>
+    [TestMethod]
+    [DataRow("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+        "91bbed02a99461df1ad4c6564a5f5d829d0b90cfc7903e7a5797bd658abf3318")]
+    [DataRow("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+        "5b659fc3d4e9263fd9a4ed1d022d75eaacc20df5e09f9ea937502396598dc551")]
+    [DataRow("fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025", "af82",
+        "bf4339376f5542811de615e3313d2b36f6f53c0acfebb482159711201192576a")]
+    public void RfcVrfCurvePoint(string key, string alpha, string expected)
+    {
+        Span<byte> encoded = stackalloc byte[32];
+        VrfPublicKey.Encode(VrfPublicKey.HashToCurve(Convert.FromHexString(key), Convert.FromHexString(alpha)), encoded);
+        Assert.AreEqual(expected, Convert.ToHexStringLower(encoded));
     }
 
     /// <summary>Checks the four upstream commitment vectors.</summary>

@@ -487,6 +487,7 @@ connect-state table above tracks individual cases.
 | `rust/keytrans/src/implicit.rs::monitoring_path_rejects_node_outside_range` and `next_monitor_returns_none_for_some_large_entries` | `TreeProofTests.MonitoringRejectsOutOfRangeNodes` and `NextMonitorLargeEntries` check the full small-tree sweep and the six empty and large-position outcomes. |
 | `rust/keytrans/src/log.rs::test_evaluate_batch_proof` and `test_verify_consistency_proof` | `TreeProofTests.BatchInclusion` checks the same ordered six leaves, seven proof hashes and expected root. `VerifyConsistency` checks acceptance for the original roots and rejection when either supplies the wrong root. |
 | `rust/keytrans/src/commitments.rs::test_commit` | `KeyTransparencyTests.Commitment` checks the four upstream key and value permutations against their recorded digests. |
+| Remaining log, VRF and proof verification cases | `TreeProofTests`, `KeyTransparencyTests` and `VerificationTests` cover the log topology, proof and point vectors, signature selection, baseline permutations, timestamp limits and monitoring transitions. [PortingTests.md](PortingTests.md) gives the function-level mapping. |
 
 #### CDSI cases
 
@@ -547,9 +548,9 @@ connect-state table above tracks individual cases.
 
 - The dedicated call-quality, legacy WebSocket reply and username gRPC override fixtures
   are present. The backup reader and SGX session cases are reconciled above.
-- Case-by-case reconciliation is still open for the remaining backup, networking and key
-  transparency test modules. This includes the route, DNS, HTTP and WebSocket matrices,
-  key transparency proof permutations, and backup validation and export permutations.
+- Case-by-case reconciliation is still open for the remaining backup and networking
+  test modules. This includes the route, DNS, HTTP and WebSocket matrices, and backup
+  validation and export permutations.
   [PortingTests.md](PortingTests.md) lists the outstanding functions.
 - The upstream backup validator CLI exercises its own argument grammar. The managed
   library exposes key parsing, validation, comparison and export. Live Signal routing,
@@ -1459,7 +1460,7 @@ reconciled under their declaring function.
 |---|---:|---:|---:|---:|---:|
 | `rust/net` | 599 | 0 | 0 | 0 | 599 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
-| `rust/keytrans` | 49 | 0 | 0 | 0 | 49 |
+| `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 0 | 0 | 0 | 239 |
 | `Android src/test` | 727 | 0 | 0 | 0 | 727 |
 <!-- /upstream-test-totals -->

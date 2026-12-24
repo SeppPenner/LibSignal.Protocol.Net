@@ -1222,85 +1222,85 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_commit` | open | Body comparison pending. |
+| `test_commit` | covered | `KeyTransparencyTests.Commitment` matches the four upstream key, value and digest combinations. |
 
 ### `rust/keytrans/src/guide.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_version_proof_guide` | open | Body comparison pending. |
-| `test_most_recent_proof_guide` | open | Body comparison pending. |
+| `test_version_proof_guide` | covered | `TreeProofTests.GuidesProofSearch` checks both requested versions, bounds and the returned step. |
+| `test_most_recent_proof_guide` | covered | `TreeProofTests.GuidesProofSearch` checks all four latest-version ranges and the returned step. |
 
 ### `rust/keytrans/src/implicit.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `direct_path_values` | open | Body comparison pending. |
-| `parent_values` | open | Body comparison pending. |
-| `root_prop` | open | Body comparison pending. |
-| `frontier_prop` | open | Body comparison pending. |
-| `full_monitoring_path_prop` | open | Body comparison pending. |
-| `full_monitoring_path_rejects_entry_outside_range` | open | Body comparison pending. |
-| `next_monitor_prop` | open | Body comparison pending. |
-| `monitoring_path_rejects_node_outside_range` | open | Body comparison pending. |
-| `next_monitor_returns_none_for_some_large_entries` | open | Body comparison pending. |
+| `direct_path_values` | covered | `TreeProofTests.BoundedMonitoringPath` exercises all nine inputs with the managed contract, which yields only the right-hand ancestors used for monitoring. |
+| `parent_values` | ported | `TreeProofTests.ParentWithinTree` checks all eight in-range, truncated and out-of-range parent results. |
+| `root_prop` | covered | `TreeProofTests.ImplicitTreeProperties` checks that the root lies within and covers the whole search range. |
+| `frontier_prop` | covered | `TreeProofTests.ImplicitTreeProperties` checks bounded length, each entry in range and the final leaf. |
+| `full_monitoring_path_prop` | covered | `TreeProofTests.ImplicitTreeProperties` checks the same path length bound for valid nodes. |
+| `full_monitoring_path_rejects_entry_outside_range` | covered | `TreeProofTests.ImplicitTreeProperties` rejects positions before the start and at or above the size. |
+| `next_monitor_prop` | covered | `TreeProofTests.ImplicitTreeProperties` checks the smallest pointer bounds for lists of one to seven entries. |
+| `monitoring_path_rejects_node_outside_range` | covered | `TreeProofTests.MonitoringRejectsOutOfRangeNodes` checks the same exhaustive sweep. `MonitoringPaths` checks path `[3]` starting at position 2. |
+| `next_monitor_returns_none_for_some_large_entries` | covered | `TreeProofTests.NextMonitorLargeEntries` checks each of the six original empty and large-position outcomes. |
 
 ### `rust/keytrans/src/lib.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `auditor_keys_new` | open | Body comparison pending. |
-| `monitoring_data_try_from` | open | Body comparison pending. |
-| `account_data_accepts_well_formed_store` | open | Body comparison pending. |
-| `account_data_rejects_malformed_stored_root` | open | Body comparison pending. |
-| `find_matching_works` | open | Body comparison pending. |
-| `monitoring_data_debug` | open | Body comparison pending. |
+| `auditor_keys_new` | ported | `VerificationTests.AuditorKeyCount` uses the upstream seeds and checks zero, one and three keys. |
+| `monitoring_data_try_from` | covered | `KeyTransparencyTests.StoredMonitoringBoundaries` checks all ten input combinations. |
+| `account_data_accepts_well_formed_store` | covered | `KeyTransparencyTests.StoredAccountRootLength` accepts a persisted 32-byte root and restores the head. |
+| `account_data_rejects_malformed_stored_root` | covered | `KeyTransparencyTests.StoredAccountRootLength` rejects empty, short and long stored roots. |
+| `find_matching_works` | ported | `VerificationTests.MatchAuditorReplies` verifies configured keys are matched in reordered, extra and missing reply sets. `AuditorKeyCount` checks the managed empty configuration boundary at construction. |
+| `monitoring_data_debug` | not applicable | Rust formats private monitoring data with a custom `Debug` trait that includes redacted suffixes. Managed monitoring state inherits the default type-name `ToString` and has no field formatter. |
 
 ### `rust/keytrans/src/log.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_math` | open | Body comparison pending. |
-| `node_width_bounds` | open | Body comparison pending. |
-| `root_bounds` | open | Body comparison pending. |
-| `test_evaluate_batch_proof` | open | Body comparison pending. |
-| `test_verify_consistency_proof` | open | Body comparison pending. |
+| `test_math` | ported | `TreeProofTests.LogTreeTopology` checks the node navigation and verifies a six-to-eight consistency proof from the specified full subtrees. `BatchCopathLayouts` verifies both copath layouts. |
+| `node_width_bounds` | ported | `TreeProofTests.LogTreeSizeBounds` applies every size to managed inclusion. It computes a root for nonempty supported sizes and rejects empty and oversized trees before traversal. Managed traversal takes leaf counts directly. |
+| `root_bounds` | ported | `TreeProofTests.LogTreeSizeBounds` verifies roots for sizes one, five and the maximum, and rejects empty and oversized trees at the proof entry point. |
+| `test_evaluate_batch_proof` | covered | `TreeProofTests.BatchInclusion` verifies the same six leaves, seven proof hashes and expected root. |
+| `test_verify_consistency_proof` | covered | `TreeProofTests.VerifyConsistency` accepts the expected roots and rejects substituting either one for the other. |
 
 ### `rust/keytrans/src/verify.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `verify_timestamps_error` | open | Body comparison pending. |
-| `verify_timestamps_success` | open | Body comparison pending. |
-| `get_consistency_verifier_permutations` | open | Body comparison pending. |
-| `monitoring_data_update_with_real_data` | open | Body comparison pending. |
-| `monitoring_data_update_success` | open | Body comparison pending. |
-| `monitor_rejects_stored_position_at_or_past_tree_size` | open | Body comparison pending. |
-| `monitor_rejects_entry_position_past_tree_size` | open | Body comparison pending. |
-| `monitor_rejects_entry_position_before_stored_position` | open | Body comparison pending. |
-| `monitor_accepts_valid_positions` | open | Body comparison pending. |
-| `update_rejects_stored_position_at_or_past_tree_size` | open | Body comparison pending. |
-| `update_rejects_pointer_past_tree_size` | open | Body comparison pending. |
-| `monitoring_data_update_bad_version` | open | Body comparison pending. |
-| `monitoring_data_update_unchanged` | open | Body comparison pending. |
-| `monitoring_data_update_inconsistent_versions` | open | Body comparison pending. |
-| `collect_ensuring_consistency` | open | Body comparison pending. |
-| `find_updated_mapping` | open | Body comparison pending. |
-| `version_extractor_success` | open | Body comparison pending. |
-| `version_extractor_bad_proof_step` | open | Body comparison pending. |
-| `frontier_only_version_increment_is_detected` | open | Body comparison pending. |
-| `verify_full_tree_head_server_signature` | open | Body comparison pending. |
+| `verify_timestamps_error` | ported | `VerificationTests.TreeHeadClockWindow` rejects signed timestamps one second beyond both operator and auditor limits. |
+| `verify_timestamps_success` | ported | `VerificationTests.TreeHeadClockWindow` accepts current and near-limit signed timestamps using the service's operator and auditor limits. |
+| `get_consistency_verifier_permutations` | ported | `VerificationTests.BaselineMetadata` checks all sixteen metadata combinations. Smaller baselines reach proof validation, where the fixture's placeholder proof is rejected. |
+| `monitoring_data_update_with_real_data` | ported | `VerificationTests.AdvanceRecordedMonitoring` applies the 38 upstream counters and checks the new pointer and version. |
+| `monitoring_data_update_success` | ported | `VerificationTests.AdvanceMonitoring` advances the pointer from 10 to 15 and the counter from 1 to 2. |
+| `monitor_rejects_stored_position_at_or_past_tree_size` | ported | `VerificationTests.MonitorPositions` checks the initial position guard with position and size 10. |
+| `monitor_rejects_entry_position_past_tree_size` | ported | `VerificationTests.MonitorPositions` rejects entry 2 in a tree of size 2. |
+| `monitor_rejects_entry_position_before_stored_position` | ported | `VerificationTests.MonitorPositions` rejects entry 0 with stored position 2. |
+| `monitor_accepts_valid_positions` | ported | `VerificationTests.MonitorPositions` confirms all three position pairs reach the subsequent proof checks. |
+| `update_rejects_stored_position_at_or_past_tree_size` | ported | `VerificationTests.RejectMonitoringUpdate` rejects position 10 at size 10. |
+| `update_rejects_pointer_past_tree_size` | ported | `VerificationTests.RejectMonitoringUpdate` rejects a stored pointer of 100 at size 4. |
+| `monitoring_data_update_bad_version` | ported | `VerificationTests.RejectMonitoringUpdate` rejects counter 0 at ancestor 11 when pointer 10 stores counter 1. |
+| `monitoring_data_update_unchanged` | ported | `VerificationTests.AdvanceMonitoring` preserves pointer 10 and counter 1 when no counters are reported. |
+| `monitoring_data_update_inconsistent_versions` | ported | `VerificationTests.MergeMonitoringPointers` rejects converging mappings with counters 2 and 3. |
+| `collect_ensuring_consistency` | ported | `VerificationTests.ReadCountersAndRetainDistinctPointers` preserves distinct mappings. `MergeMonitoringPointers` checks equal and unequal duplicates. `KeyTransparencyTests.MonitorEmpty` returns no mappings for an empty request. |
+| `find_updated_mapping` | ported | `VerificationTests.AdvanceMonitoring` checks an empty update, multiple updates and an off-path update. `RejectMonitoringUpdate` checks a lower version on an ancestor. |
+| `version_extractor_success` | ported | `VerificationTests.ReadCountersAndRetainDistinctPointers` advances through reported counters and preserves the pointer with no matching proof entry. |
+| `version_extractor_bad_proof_step` | ported | `VerificationTests.MonitorStepRequiresPrefix` rejects a proof step without a prefix before reading its counter. |
+| `frontier_only_version_increment_is_detected` | ported | `VerificationTests.FrontierReportsLatestVersion` exposes version 1 from frontier node 19 while advancing the pointer along the proven ancestor path. |
+| `verify_full_tree_head_server_signature` | ported | `VerificationTests.OperatorSignature` checks valid, missing, wrong-key, unknown-auditor and extra operator signatures. |
 
 ### `rust/keytrans/src/vrf.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `string_to_point_is_some` | open | Body comparison pending. |
-| `public_key_try_from` | open | Body comparison pending. |
-| `test_encode_to_curve_try_and_increment` | open | Body comparison pending. |
-| `try_and_increment_terminates` | open | Body comparison pending. |
-| `test_proof_to_hash` | open | Body comparison pending. |
-| `test_proof_to_hash_fails` | open | Body comparison pending. |
+| `string_to_point_is_some` | ported | `KeyTransparencyTests.DecodeVrfPoint` checks all six original encodings and acceptance outcomes. |
+| `public_key_try_from` | ported | `KeyTransparencyTests.CanonicalVrfPublicKey` accepts the original canonical encoding and rejects the value above the field. |
+| `test_encode_to_curve_try_and_increment` | ported | `KeyTransparencyTests.RfcVrfCurvePoint` checks the encoded point against all three upstream vectors. |
+| `try_and_increment_terminates` | covered | `TreeProofTests.VrfEncodingTerminates` encodes 256 seeded inputs of the same key and message lengths. |
+| `test_proof_to_hash` | covered | `KeyTransparencyTests.RfcVrfProof` compares the result for all three RFC vectors. |
+| `test_proof_to_hash_fails` | ported | `KeyTransparencyTests.RfcVrfProof` rejects message `a` and a flipped bit at each of the 80 proof byte positions for all three vectors. |
 
 ## rust/message-backup
 

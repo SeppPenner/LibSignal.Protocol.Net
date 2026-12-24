@@ -92,7 +92,7 @@ public sealed class VrfPublicKey
         throw new KeyTransparencyException("The VRF input did not encode to a curve point.");
     }
 
-    private static EdwardsPoint? Decode(ReadOnlySpan<byte> compressed)
+    internal static EdwardsPoint? Decode(ReadOnlySpan<byte> compressed)
     {
         if (compressed.Length != 32)
             return null;
@@ -113,7 +113,7 @@ public sealed class VrfPublicKey
         return new EdwardsPoint(x, y, FieldElement.One, x * y);
     }
 
-    private static void Encode(EdwardsPoint value, Span<byte> destination)
+    internal static void Encode(EdwardsPoint value, Span<byte> destination)
     {
         // Squaring the inverse square root of Z squared gives 1 / Z squared.
         FieldElement inverse = FieldElement.SqrtRatio(FieldElement.One, value.Z.Square()).Root.Square() * value.Z;

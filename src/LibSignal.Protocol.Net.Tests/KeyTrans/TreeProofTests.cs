@@ -17,6 +17,97 @@ namespace LibSignal.Protocol.Net.Tests.KeyTrans;
 [TestClass]
 public sealed class TreeProofTests
 {
+    /// <summary>Finds the nearest parent within the actual tree size.</summary>
+    [TestMethod]
+    [DataRow(0UL, 1UL, null)]
+    [DataRow(15UL, 20UL, null)]
+    [DataRow(LeftBalancedTree.MaxSize - 1, LeftBalancedTree.MaxSize, null)]
+    [DataRow(20UL, 20UL, null)]
+    [DataRow(ulong.MaxValue, 20UL, null)]
+    [DataRow(0UL, 20UL, 1UL)]
+    [DataRow(19UL, 20UL, 15UL)]
+    [DataRow(LeftBalancedTree.MaxSize - 2, LeftBalancedTree.MaxSize, LeftBalancedTree.MaxSize - 3)]
+    public void ParentWithinTree(ulong node, ulong size, ulong? expected) =>
+        Assert.AreEqual(expected, LeftBalancedTree.Parent(node, size));
+
+    /// <summary>Applies the two upstream copath layouts to the managed batch proof reader.</summary>
+    [TestMethod]
+    [DataRow(new ulong[] { 0, 2, 3, 4 }, new int[] { 2, 10, 13 }, "c49310909072499a4639fc4391fd6777172aeaaa8294ebb4f774d750b80a26c1")]
+    [DataRow(new ulong[] { 0, 2, 3 }, new int[] { 2, 11 }, "0e0cc5caa729bac5f9f6c2001de094322ab5b21c62d46662c018f0a59942a1f8")]
+    public void BatchCopathLayouts(ulong[] positions, int[] copath, string expected)
+    {
+        var leaves = new SortedDictionary<ulong, byte[]>();
+        foreach (ulong position in positions)
+        {
+            byte[] hash = new byte[32];
+            hash[0] = (byte)position;
+            leaves.Add(position, hash);
+        }
+        ByteString[] proof = copath.Select(node =>
+        {
+            byte[] hash = new byte[32];
+            hash[0] = (byte)node;
+            return ByteString.CopyFrom(hash);
+        }).ToArray();
+        Assert.AreEqual(expected, Convert.ToHexStringLower(MerkleProof.Inclusion(8, leaves, proof)));
+    }
+
+    /// <summary>Checks log node navigation and the complete subtrees of a ragged log root.</summary>
+    [TestMethod]
+    public void LogTreeTopology()
+    {
+        Assert.AreEqual(0, BitOperations.Log2(0UL));
+        Assert.AreEqual(3, BitOperations.Log2(8UL));
+        Assert.AreEqual(13, BitOperations.Log2(10000UL));
+        Assert.AreEqual(1, LeftBalancedTree.Level(1));
+        Assert.AreEqual(0, LeftBalancedTree.Level(2));
+        Assert.AreEqual(2, LeftBalancedTree.Level(3));
+        Assert.AreEqual(7UL, LeftBalancedTree.Root(9));
+        Assert.AreEqual(3UL, LeftBalancedTree.Left(7));
+        Assert.AreEqual(11UL, LeftBalancedTree.Right(7));
+        Assert.AreEqual(3UL, LeftBalancedTree.Parent(1, 7));
+        Assert.AreEqual(3UL, LeftBalancedTree.Parent(5, 7));
+        Assert.AreEqual(11UL, LeftBalancedTree.Parent(9, 15));
+        Assert.AreEqual(11UL, LeftBalancedTree.Parent(13, 15));
+        Assert.AreEqual(9UL, LeftBalancedTree.Left(11));
+        Assert.AreEqual(13UL, LeftBalancedTree.Right(11));
+
+        ByteString[] proof = new[] { 3, 9, 13 }.Select(node =>
+        {
+            byte[] hash = new byte[32];
+            hash[0] = (byte)node;
+            return ByteString.CopyFrom(hash);
+        }).ToArray();
+        byte[] before = Convert.FromHexString("df14465d28495f2ab7fd4559a8054c17d29f71fa018af27b48054b7c0674f7c7");
+        byte[] after = Convert.FromHexString("e919ae9133112870e7db6ca53b809df4ab6e0b77ce61ba21849ac0b59b6f0a9d");
+        MerkleProof.VerifyConsistency(6, 8, proof, before, after);
+    }
+
+    /// <summary>Checks proof traversal for small, maximum and unsupported log tree sizes.</summary>
+    [TestMethod]
+    [DataRow(0UL, 0, null)]
+    [DataRow(1UL, 0, "0000000000000000000000000000000000000000000000000000000000000000")]
+    [DataRow(2UL, 1, "efbb03b7a7f6fd3c29391d4d0281e1830a85caadd831c3f04716faca4107a42e")]
+    [DataRow(3UL, 2, "4b1060cc4202574ce6450eaeae0e301944ff60a2931e7a15b6aaf90bb7e2b38d")]
+    [DataRow(5UL, 3, "4a6f18e4fc9959d4cf5897e2f3a4c34ea18ef785b61d7473d0c040b36d53f72f")]
+    [DataRow(LeftBalancedTree.MaxSize, 62, "536e7e0a1f3fab7e3b93e56fc5a25d6575766a83b7f2381003cf586ce2eeafaa")]
+    [DataRow(LeftBalancedTree.MaxSize + 1, 0, null)]
+    [DataRow(ulong.MaxValue, 0, null)]
+    public void LogTreeSizeBounds(ulong size, int siblings, string? expected)
+    {
+        var leaves = new SortedDictionary<ulong, byte[]> { [0] = new byte[32] };
+        ByteString[] proof = Enumerable.Repeat(ByteString.CopyFrom(leaves[0]), siblings).ToArray();
+        if (expected is null)
+        {
+            var error = Assert.ThrowsExactly<KeyTransparencyException>(() => MerkleProof.Inclusion(size, leaves, proof));
+            Assert.AreEqual("Tree size is outside the supported range.", error.Message);
+        }
+        else
+        {
+            Assert.AreEqual(expected, Convert.ToHexStringLower(MerkleProof.Inclusion(size, leaves, proof)));
+        }
+    }
+
     /// <summary>Evaluates the upstream sparse batch inclusion proof.</summary>
     [TestMethod]
     public void BatchInclusion()

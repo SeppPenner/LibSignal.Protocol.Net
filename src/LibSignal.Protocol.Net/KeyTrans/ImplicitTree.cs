@@ -28,6 +28,16 @@ internal static class LeftBalancedTree
         return level >= 63 ? null : (node | (1UL << level)) & ~(1UL << (level + 1));
     }
 
+    internal static ulong? Parent(ulong node, ulong size)
+    {
+        if (node >= size || node == Root(size))
+            return null;
+        ulong? parent = Parent(node);
+        while (parent >= size)
+            parent = Parent(parent.Value);
+        return parent;
+    }
+
     internal static void ValidateSize(ulong size)
     {
         if (size == 0 || size > MaxSize)
@@ -69,9 +79,7 @@ internal readonly struct ImplicitTree
         ulong root = Root;
         for (ulong current = node; current != root;)
         {
-            do
-                current = LeftBalancedTree.Parent(current) ?? throw new KeyTransparencyException("Invalid monitoring path.");
-            while (current >= Size);
+            current = LeftBalancedTree.Parent(current, Size) ?? throw new KeyTransparencyException("Invalid monitoring path.");
             if (current > node)
                 yield return current;
         }
