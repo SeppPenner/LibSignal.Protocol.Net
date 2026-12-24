@@ -368,23 +368,23 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_extract_server_side_error` | open | Body comparison pending. |
-| `test_extract_server_side_error_without_details` | open | Body comparison pending. |
-| `test_simple_error_conversion` | open | Body comparison pending. |
-| `test_retry_later` | open | Body comparison pending. |
-| `test_constraint_violated` | open | Body comparison pending. |
-| `test_transport_errors` | open | Body comparison pending. |
-| `test_challenge_required` | open | Body comparison pending. |
-| `test_stream` | open | Body comparison pending. |
-| `test_stream_with_invalid_request` | open | Body comparison pending. |
-| `test_stream_with_failed_send` | open | Body comparison pending. |
-| `test_stream_with_server_side_error_on_send` | open | Body comparison pending. |
-| `test_stream_with_bad_item` | open | Body comparison pending. |
-| `test_stream_with_grpc_error` | open | Body comparison pending. |
-| `test_stream_with_server_side_error` | open | Body comparison pending. |
-| `test_chunking` | open | Body comparison pending. |
-| `test_single_chunk` | open | Body comparison pending. |
-| `test_chunking_early_exit` | open | Body comparison pending. |
+| `test_extract_server_side_error` | ported | `ChatFailureTests.ExtractSignalErrorDetail` selects the Signal domain amid unrelated `Any` entries and checks retained detail payloads. |
+| `test_extract_server_side_error_without_details` | ported | `ChatFailureTests.MissingSignalErrorDetail` checks missing, empty and unrelated details with the same gRPC status. |
+| `test_simple_error_conversion` | covered | `ChatFailureTests.SignalErrorDetails` checks every upstream reason and the corresponding managed failure kind. |
+| `test_retry_later` | ported | `ChatFailureTests.FirstRetryDetail` checks both reasons, repeated detail ordering, rounding of 10 seconds and 2 nanoseconds to 11 seconds, and absent delays. `RetryDelayBounds` covers signed duration bounds. |
+| `test_constraint_violated` | ported | `ChatFailureTests.ConstraintViolationFieldNames` checks the same two field names, excluded description, reason and localized text, and selection of the first decodable detail. |
+| `test_transport_errors` | ported | `SignalGrpcTests.StreamHttpTransportFailure` asserts the .NET HTTP protocol failure reaches the streaming caller before any message. The Hyper associated-type assertion has no .NET equivalent. |
+| `test_challenge_required` | ported | `ChatFailureTests.GrpcRateLimitChallenge` checks all six token, option and retry permutations. |
+| `test_stream` | ported | `SignalGrpcTests.StreamResponsePermutations` yields all five ordered replies and then EOF. |
+| `test_stream_with_invalid_request` | ported | `SignalGrpcTests.StreamInvalidRequest` rejects an invalid protobuf request type before invoking the transport. |
+| `test_stream_with_failed_send` | ported | `SignalGrpcTests.StreamResponsePermutations` reports an initial permission error before yielding a frame and excludes the private gRPC message from the exception. |
+| `test_stream_with_server_side_error_on_send` | ported | `SignalGrpcServiceTests.BackupDeleteStreamClosure` surfaces typed backup authentication failure before yielding a frame. |
+| `test_stream_with_bad_item` | ported | `SignalGrpcTests.StreamResponsePermutations` yields the first three frames then reports the malformed protobuf. |
+| `test_stream_with_grpc_error` | ported | `SignalGrpcTests.StreamResponsePermutations` yields all five frames before reporting the permission trailer without its private message. |
+| `test_stream_with_server_side_error` | covered | `SignalGrpcServiceTests.BackupDeleteStreamClosure` yields the completed deletion before reporting the typed `STREAM_CLOSED` error. |
+| `test_chunking` | ported | `SignalGrpcServiceTests.DeleteBackupMediaChunking` checks the exact request and reverse-per-chunk reply order over five chunks with a short final batch. |
+| `test_single_chunk` | ported | `SignalGrpcServiceTests.DeleteBackupMediaChunking` checks a single 24-item request and all 24 replies in service order. |
+| `test_chunking_early_exit` | ported | `SignalGrpcServiceTests.DeleteBackupMediaChunking` reports a malformed item in the third chunk after preceding successes and sends no further requests. |
 
 ### `rust/net/chat/src/logging.rs`
 

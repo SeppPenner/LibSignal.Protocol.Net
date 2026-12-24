@@ -75,6 +75,78 @@ public sealed class SignalGrpcTests
         Assert.AreEqual("message", events[1].Message.ToStringUtf8());
     }
 
+    /// <summary>Delivers each valid reply before a terminal protobuf or gRPC error.</summary>
+    [TestMethod]
+    [DataRow("success", 5)]
+    [DataRow("bad item", 3)]
+    [DataRow("initial permission error", 0)]
+    [DataRow("trailing permission error", 5)]
+    public async Task StreamResponsePermutations(string scenario, int successfulReplies)
+    {
+        using var handler = new StreamingReplies(scenario);
+        using var invoker = new HttpMessageInvoker(handler, disposeHandler: false);
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), invoker,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        var method = ProvisioningRpc.ProvisioningReflection.Descriptor.Services[0].FindMethodByName("OpenProvisioningSession");
+        await using var results = client.CallServerStreamingAsync(method,
+            new ProvisioningRpc.OpenProvisioningSessionRequest { PublicKey = ByteString.CopyFrom([5]) },
+            ProvisioningRpc.ProvisioningSessionEvent.Parser).GetAsyncEnumerator();
+        for (byte value = 0; value < successfulReplies; value++)
+        {
+            Assert.IsTrue(await results.MoveNextAsync());
+            Assert.AreEqual(ByteString.CopyFrom([value]), results.Current.Address);
+        }
+
+        switch (scenario)
+        {
+            case "success":
+                Assert.IsFalse(await results.MoveNextAsync());
+                break;
+            case "bad item":
+                await Assert.ThrowsExactlyAsync<InvalidProtocolBufferException>(async () => await results.MoveNextAsync());
+                break;
+            default:
+                var error = await Assert.ThrowsExactlyAsync<SignalGrpcException>(async () => await results.MoveNextAsync());
+                Assert.AreEqual(7, error.StatusCode);
+                Assert.AreEqual(ChatFailureKind.Transport, error.Kind);
+                Assert.IsFalse(error.Message.Contains("potential user data", StringComparison.Ordinal));
+                break;
+        }
+        Assert.AreEqual(1, handler.Calls);
+    }
+
+    /// <summary>Rejects mismatched request descriptors before invoking the transport.</summary>
+    [TestMethod]
+    public void StreamInvalidRequest()
+    {
+        using var handler = new StreamingReplies("success");
+        using var invoker = new HttpMessageInvoker(handler, disposeHandler: false);
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), invoker,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        var method = ProvisioningRpc.ProvisioningReflection.Descriptor.Services[0].FindMethodByName("OpenProvisioningSession");
+        var error = Assert.ThrowsExactly<ArgumentException>(() => client.CallServerStreamingAsync(method, new Empty(),
+            ProvisioningRpc.ProvisioningSessionEvent.Parser));
+        Assert.AreEqual("method", error.ParamName);
+        Assert.AreEqual(0, handler.Calls);
+    }
+
+    /// <summary>Propagates a failed HTTP transport before any response frame can be read.</summary>
+    [TestMethod]
+    public async Task StreamHttpTransportFailure()
+    {
+        using var handler = new StreamingReplies("transport failure");
+        using var invoker = new HttpMessageInvoker(handler, disposeHandler: false);
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), invoker,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        var method = ProvisioningRpc.ProvisioningReflection.Descriptor.Services[0].FindMethodByName("OpenProvisioningSession");
+        await using var results = client.CallServerStreamingAsync(method,
+            new ProvisioningRpc.OpenProvisioningSessionRequest { PublicKey = ByteString.CopyFrom([5]) },
+            ProvisioningRpc.ProvisioningSessionEvent.Parser).GetAsyncEnumerator();
+        var error = await Assert.ThrowsExactlyAsync<HttpRequestException>(async () => await results.MoveNextAsync());
+        Assert.AreEqual(HttpRequestError.HttpProtocolError, error.HttpRequestError);
+        Assert.AreEqual(1, handler.Calls);
+    }
+
     /// <summary>Loads the supplemental service descriptors using their upstream HTTP/2 names.</summary>
     [TestMethod]
     public void SupplementalServiceDescriptors()
@@ -301,6 +373,38 @@ public sealed class SignalGrpcTests
                 await firstReceived.Task.WaitAsync(token);
                 yield return requestParser.ParseFrom(Array.Empty<byte>());
             }
+        }
+    }
+
+    private sealed class StreamingReplies(string scenario) : HttpMessageHandler
+    {
+        internal int Calls { get; private set; }
+
+        /// <inheritdoc/>
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            byte[] frame = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
+            Assert.AreEqual(ByteString.CopyFrom([5]), ProvisioningRpc.OpenProvisioningSessionRequest.Parser.ParseFrom(frame.AsSpan(5)).PublicKey);
+            if (scenario == "transport failure")
+                throw new HttpRequestException(HttpRequestError.HttpProtocolError, "Local HTTP/2 transport error.");
+
+            using var body = new MemoryStream();
+            for (byte value = 0; value < 5; value++)
+            {
+                byte[] payload = scenario == "bad item" && value == 3 ? [0x80] :
+                    new ProvisioningRpc.ProvisioningSessionEvent { Address = ByteString.CopyFrom([value]) }.ToByteArray();
+                var header = new byte[5];
+                BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(1), payload.Length);
+                body.Write(header);
+                body.Write(payload);
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body.ToArray()) };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
+            var headers = scenario == "initial permission error" ? response.Headers : response.TrailingHeaders;
+            headers.Add("grpc-status", scenario.EndsWith("permission error", StringComparison.Ordinal) ? "7" : "0");
+            headers.Add("grpc-message", "potential user data");
+            return response;
         }
     }
 

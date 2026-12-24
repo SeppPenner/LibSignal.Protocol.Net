@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -124,9 +125,10 @@ public sealed partial class SignalGrpcServiceTests
 
     /// <summary>Yields completed deletions before surfacing a stream error and sends no further batch.</summary>
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task BackupDeleteStreamClosure(bool missingReason)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task BackupDeleteStreamClosure(bool missingReason, bool firstReplyFails)
     {
         var (auth, signer, server) = CreateBackupAuthentication();
         var item = new DeleteBackupMediaItem(3, ByteString.CopyFrom(new byte[15]));
@@ -137,16 +139,75 @@ public sealed partial class SignalGrpcServiceTests
             VerifyBackupAuthentication(request.SignedPresentation, signer, server);
             Assert.HasCount(1000, request.Items);
             Assert.IsTrue(request.Items.All(sent => sent.Equals(reply.DeletedItem)));
-        }, expectAuthorization: false, streamClosure: EncodeBackupStreamClosure(missingReason));
+        }, expectAuthorization: false, streamClosure: EncodeBackupStreamClosure(missingReason), streamReplies: firstReplyFails ? [] : null);
         using var client = fake.CreateClient(authenticated: true);
         await using var results = client.DeleteBackupMediaAsync(auth, Enumerable.Repeat(item, 1001)).GetAsyncEnumerator();
-        Assert.IsTrue(await results.MoveNextAsync());
-        Assert.AreEqual(item, results.Current);
+        if (!firstReplyFails)
+        {
+            Assert.IsTrue(await results.MoveNextAsync());
+            Assert.AreEqual(item, results.Current);
+        }
         if (missingReason)
             await Assert.ThrowsExactlyAsync<InvalidDataException>(async () => await results.MoveNextAsync());
         else
             await Assert.ThrowsExactlyAsync<BackupAuthenticationException>(async () => await results.MoveNextAsync());
         Assert.AreEqual(1, fake.Calls);
+    }
+
+    /// <summary>Preserves batch boundaries and service reply order and stops at a failed item.</summary>
+    [TestMethod]
+    [DataRow(24, false)]
+    [DataRow(4024, false)]
+    [DataRow(4024, true)]
+    public async Task DeleteBackupMediaChunking(int count, bool fail)
+    {
+        var (auth, signer, server) = CreateBackupAuthentication();
+        var chunks = new List<int>();
+        using var fake = new Reply(AnonymousBackupsPath + "DeleteMedia", new Backup.DeleteMediaRequest(), new Backup.DeleteMediaResponse(),
+            expectAuthorization: false, createReplies: message =>
+            {
+                var request = (Backup.DeleteMediaRequest)message;
+                VerifyBackupAuthentication(request.SignedPresentation, signer, server);
+                int start = chunks.Sum();
+                chunks.Add(request.Items.Count);
+                Assert.IsTrue(!fail || chunks.Count <= 3);
+                CollectionAssert.AreEqual(Enumerable.Range(start, request.Items.Count).ToArray(),
+                    request.Items.Select(item => BinaryPrimitives.ReadInt32BigEndian(item.MediaId.Span)).ToArray());
+                return request.Items.Reverse().Select(item => new Backup.DeleteMediaResponse
+                {
+                    DeletedItem = fail && BinaryPrimitives.ReadInt32BigEndian(item.MediaId.Span) == 2120 ? null : item,
+                }).ToArray();
+            });
+        using var client = fake.CreateClient(authenticated: true);
+        IEnumerable<DeleteBackupMediaItem> items = Enumerable.Range(0, count).Select(i =>
+        {
+            byte[] identifier = new byte[15];
+            BinaryPrimitives.WriteInt32BigEndian(identifier, i);
+            return new DeleteBackupMediaItem(3, ByteString.CopyFrom(identifier));
+        });
+        var actual = new List<int>();
+        var enumerator = client.DeleteBackupMediaAsync(auth, items).GetAsyncEnumerator();
+        await using (enumerator)
+        {
+            async Task DrainAsync()
+            {
+                while (await enumerator.MoveNextAsync())
+                    actual.Add(BinaryPrimitives.ReadInt32BigEndian(enumerator.Current.MediaId.Span));
+            }
+
+            if (fail)
+                Assert.AreEqual("Missing deleted backup media item.", (await Assert.ThrowsExactlyAsync<InvalidDataException>(DrainAsync)).Message);
+            else
+                await DrainAsync();
+        }
+
+        int[] expectedChunks = fail ? [1000, 1000, 1000] : count == 24 ? [24] : [1000, 1000, 1000, 1000, 24];
+        CollectionAssert.AreEqual(expectedChunks, chunks);
+        var expected = Enumerable.Range(0, count).Chunk(1000).SelectMany(chunk => chunk.Reverse());
+        if (fail)
+            expected = expected.TakeWhile(i => i != 2120);
+        CollectionAssert.AreEqual(expected.ToArray(), actual);
+        Assert.AreEqual(chunks.Count, fake.Calls);
     }
 
     private static (BackupAuthentication Auth, PublicKey Signer, GenericServerSecretParams Server) CreateBackupAuthentication()

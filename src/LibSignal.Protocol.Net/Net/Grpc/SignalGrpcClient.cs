@@ -26,8 +26,8 @@ namespace LibSignal.Net;
 public sealed class SignalGrpcException : IOException
 {
     internal SignalGrpcException(int statusCode, ChatFailureKind kind, uint? retryAfter = null, string? reason = null,
-        IReadOnlyList<Any>? details = null)
-        : base($"The Signal gRPC call returned status {statusCode}.")
+        IReadOnlyList<Any>? details = null, string? description = null)
+        : base(description ?? $"The Signal gRPC call returned status {statusCode}.")
     {
         StatusCode = statusCode;
         Kind = kind;

@@ -37,6 +37,9 @@ internal static class SignalGrpcStatus
                     new SignalGrpcException(status, ChatFailureKind.RetryLater, delay, reason, details),
                 "RESOURCE_EXHAUSTED" or "UNAVAILABLE" =>
                     new SignalGrpcException(status, ChatFailureKind.ServerSideError, reason: reason, details: details),
+                "CONSTRAINT_VIOLATED" =>
+                    new SignalGrpcException(status, ChatFailureKind.Unexpected, reason: reason, details: details,
+                        description: DescribeConstraintViolation(details!)),
                 _ => new SignalGrpcException(status, ChatFailureKind.Unexpected, reason: reason, details: details),
             };
         }
@@ -111,6 +114,50 @@ internal static class SignalGrpcStatus
     internal static bool IsType(Any detail, string name) =>
         detail.TypeUrl == "/" + name || detail.TypeUrl == "type.googleapis.com/" + name;
 
+    private static string DescribeConstraintViolation(IReadOnlyList<Any> details)
+    {
+        foreach (Any detail in details)
+        {
+            if (!IsType(detail, "google.rpc.BadRequest"))
+                continue;
+
+            try
+            {
+                using CodedInputStream input = detail.Value.CreateCodedInput();
+                var fields = new List<string>();
+                uint tag;
+                while ((tag = input.ReadTag()) != 0)
+                {
+                    if (tag == 10)
+                        fields.Add(ReadViolationField(input.ReadBytes()));
+                    else
+                        input.SkipLastField();
+                }
+                return fields.Count == 0 ? "CONSTRAINT_VIOLATED" : $"CONSTRAINT_VIOLATED for fields {string.Join(", ", fields)}";
+            }
+            catch (InvalidProtocolBufferException)
+            {
+                // Continue to the first decodable BadRequest detail.
+            }
+        }
+        return "CONSTRAINT_VIOLATED";
+    }
+
+    private static string ReadViolationField(ByteString bytes)
+    {
+        using CodedInputStream input = bytes.CreateCodedInput();
+        string field = "";
+        uint tag;
+        while ((tag = input.ReadTag()) != 0)
+        {
+            if (tag == 10)
+                field = input.ReadString();
+            else
+                input.SkipLastField();
+        }
+        return field;
+    }
+
     private static string? ReadReason(ByteString bytes)
     {
         string reason = "";
@@ -165,10 +212,12 @@ internal static class SignalGrpcStatus
 
             if (duration is not null)
             {
-                long seconds = Math.Clamp(duration.Seconds, (long)int.MinValue, (long)uint.MaxValue);
                 int wholeNanos = duration.Nanos / 1_000_000_000;
                 int roundUp = duration.Nanos > 0 && duration.Nanos % 1_000_000_000 != 0 ? 1 : 0;
-                delay = (uint)Math.Clamp(seconds + wholeNanos + roundUp, 0, uint.MaxValue);
+                long adjustment = wholeNanos + roundUp;
+                // Shift the clamp bounds to keep the sum in range even for extreme protobuf values.
+                long seconds = Math.Clamp(duration.Seconds, -adjustment, uint.MaxValue - adjustment);
+                delay = (uint)(seconds + adjustment);
             }
             return true;
         }

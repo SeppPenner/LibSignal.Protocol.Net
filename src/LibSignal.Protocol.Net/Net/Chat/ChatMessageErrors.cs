@@ -81,7 +81,7 @@ public sealed partial class ChatConnection
         }
     }
 
-    private static ChatChallengeException ReadRateLimitChallenge(Messages.ChallengeRequired challenge)
+    internal static ChatChallengeException ReadRateLimitChallenge(Messages.ChallengeRequired challenge)
     {
         if (challenge.ChallengeOptions.Any(option => option is not (Messages.ChallengeRequired.Types.ChallengeType.Captcha or
             Messages.ChallengeRequired.Types.ChallengeType.PushChallenge)) ||

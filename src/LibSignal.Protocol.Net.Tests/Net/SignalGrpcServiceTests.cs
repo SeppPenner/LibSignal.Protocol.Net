@@ -758,7 +758,8 @@ public sealed partial class SignalGrpcServiceTests
     }
 
     private sealed class Reply(string path, IMessage expectedRequest, IMessage response, Action<IMessage>? validateRequest = null,
-        bool? expectAuthorization = null, IReadOnlyList<IMessage>? streamReplies = null, string? streamClosure = null, int grpcStatus = 0)
+        bool? expectAuthorization = null, IReadOnlyList<IMessage>? streamReplies = null, string? streamClosure = null,
+        int grpcStatus = 0, Func<IMessage, IReadOnlyList<IMessage>>? createReplies = null)
         : HttpMessageHandler
     {
         internal int Calls { get; private set; }
@@ -786,13 +787,18 @@ public sealed partial class SignalGrpcServiceTests
             byte[] body = await request.Content.ReadAsByteArrayAsync(cancellationToken);
             Assert.AreEqual(0, body[0]);
             Assert.AreEqual(body.Length - 5, BinaryPrimitives.ReadInt32BigEndian(body.AsSpan(1, 4)));
-            if (validateRequest is null)
+            IReadOnlyList<IMessage>? generatedReplies = null;
+            if (validateRequest is null && createReplies is null)
                 CollectionAssert.AreEqual(expectedRequest.ToByteArray(), body[5..]);
             else
-                validateRequest(expectedRequest.Descriptor.Parser.ParseFrom(body[5..]));
+            {
+                IMessage parsed = expectedRequest.Descriptor.Parser.ParseFrom(body[5..]);
+                validateRequest?.Invoke(parsed);
+                generatedReplies = createReplies?.Invoke(parsed);
+            }
 
             using var output = new MemoryStream();
-            foreach (IMessage reply in streamReplies ?? [response])
+            foreach (IMessage reply in generatedReplies ?? streamReplies ?? [response])
             {
                 byte[] frame = new byte[5 + reply.CalculateSize()];
                 BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(1), frame.Length - 5);
