@@ -9,6 +9,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.MessageBackup.Tests;
@@ -73,11 +74,35 @@ public sealed class BackupFrameTests
         Assert.AreEqual(-1, opened.ReadByte());
     }
 
+    /// <summary>Reads the authenticated snapshot in several buffer sizes after releasing the input bytes.</summary>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(16)]
+    [DataRow(32)]
+    public async Task ContainerSnapshotReadBoundaries(int readSize)
+    {
+        byte[] expected = "Supercalifragilisticexpialidocious"u8.ToArray();
+        var key = BackupFixtures.Key(legacy: true);
+        byte[] container = MakeContainer(expected, key, pad: true);
+        using Stream opened = BackupContainer.Open(container, key);
+        Array.Clear(container);
+        byte[] restored = new byte[expected.Length + readSize];
+        int offset = 0;
+        int count;
+        while ((count = await opened.ReadAsync(restored.AsMemory(offset, readSize))) != 0)
+            offset += count;
+        Assert.AreEqual(expected.Length, offset);
+        CollectionAssert.AreEqual(expected, restored[..offset]);
+        Assert.AreEqual(0, await opened.ReadAsync(restored.AsMemory(0, readSize)));
+    }
+
     /// <summary>Checks the ciphertext block length and PKCS#7 padding after successful authentication.</summary>
     [TestMethod]
     [DataRow(0, "truncated AES-CBC ciphertext")]
+    [DataRow(10, "truncated AES-CBC ciphertext")]
     [DataRow(15, "truncated AES-CBC ciphertext")]
     [DataRow(16, "invalid PKCS#7 padding")]
+    [DataRow(33, "truncated AES-CBC ciphertext")]
     public void AuthenticatedContainerRejectsBadBlocks(int length, string message)
     {
         var key = BackupFixtures.Key(legacy: true);

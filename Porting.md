@@ -424,7 +424,7 @@ connect-state table above tracks individual cases.
 | `chat/src/grpc/remote_configuration.rs`, `chat/src/grpc/stickers.rs`, `chat/src/grpc/usernames.rs` | `SignalGrpcServiceTests` |
 | `chat/src/ws/backups.rs` | `LiveSignalTests.LegacyBackupUploadForm` covers both paths, padded header encoding, decoded form fields and 401, 403, 413 and 500. The form fixture uses HTTPS to satisfy managed upload location validation. |
 | `chat/src/ws/profiles.rs` | `LiveSignalTests.LegacyAccountExistence` covers the four ACI and PNI found and missing combinations using anonymous HEAD requests. |
-| `chat/src/ws/usernames.rs` | `LiveSignalTests.LegacyUsernameHash` covers success, malformed ACI, missing and server errors with a 32-byte URL-safe hash. `LegacyUsernameLink` covers success, malformed base64, missing, server errors, a mismatched entropy value and an authenticated invalid username. The end-to-end gRPC override remains open. |
+| `chat/src/ws/usernames.rs` | `LiveSignalTests.LegacyUsernameHash` covers success, malformed ACI, missing and server errors with a 32-byte URL-safe hash. `LegacyUsernameLink` covers success, malformed base64, missing, server errors, a mismatched entropy value and an authenticated invalid username. `SignalGrpcServiceTests.UsernameHashTransportSelection` checks the HTTP/2 upgrade, anonymous gRPC not-found reply and remote configuration selection of the legacy frame instead. |
 | `chat/src/logging.rs` | Rust redaction and tracing output cases stay with the upstream tracing implementation. |
 | `tests/cdsi_connect.rs`, `tests/svr2_connect.rs`, `tests/chat_connect_timing.rs`, `tests/dns_lookup.rs` | `LiveSignalTests`, `EnclaveClientTests`, `SignalRouteTests`, `SignalDnsTests` use loopback or recorded inputs. Live DNS and service timing need access to the corresponding endpoints. |
 
@@ -438,19 +438,45 @@ connect-state table above tracks individual cases.
 | `src/dcap/endorsements.rs`, `src/dcap/evidence.rs`, `src/dcap/sgx_quote.rs`, `src/dcap/sgx_x509.rs` | `SgxAttestationTests`, `SgxCollateralTests` |
 | `src/error.rs` | Managed attestation exceptions are checked in `SgxAttestationTests` and `NitroAttestationTests`. Rust error trait propagation has no direct .NET test. |
 | `src/nitro.rs` | `NitroAttestationTests` |
-| `src/sgx_session.rs` | `SgxAttestationTests`, `NoiseTests`, `NoiseInteropTests` |
+| `src/sgx_session.rs` | The four `test_clock_skew` inputs run in `RecordedSessionClockSkew` with the recorded PCK CRL. `RecordedSession` verifies the 48-byte NK response and both 19-byte transport messages from `test_happy_path`, and also runs the hybrid handshake. `RecordedSessionRejectsWrongPrivateKey` checks the clamped and unclamped inputs from `test_mismatched_keys` and `test_invalid_private_key` for authentication failure. |
 | `src/util.rs` | `SgxAttestationTests` and `SgxCollateralTests` exercise byte layouts through the managed parsers. |
 | `tests/hsm_enclave.rs` | `NoiseTests`, `NoiseInteropTests` |
 
+#### Backup reader cases
+
+| Rust case | Managed coverage or reason |
+|---|---|
+| `aes_read::aes_reader_round_trip` | `BackupFrameTests.ContainerPayloadRoundTrip` covers the four output sizes through authenticated AES-CBC and gzip. |
+| `aes_read::aes_reader_inner_returns_pending` | Rust feeds 15, 1, 17 and 15 ciphertext bytes and asserts which plaintext blocks become available before EOF. The managed entry point takes a complete container and authenticates it before returning a stream. `ContainerSnapshotReadBoundaries` checks the same 34-byte plaintext, application read sizes and EOF after the caller releases the input. |
+| `aes_read::aes_reader_too_short` | `AuthenticatedContainerRejectsBadBlocks` checks the 10-byte short block with a valid container MAC. |
+| `aes_read::into_inner` | The managed reader takes a span and returns a decompressed stream. There is no inner ciphertext reader to recover or inspect. |
+| `block_stream::empty`, `block_stream::multiple_blocks` and `block_stream::exact_block_stream_valid` | The managed container does not expose a stream of individual ciphertext blocks. Empty application output and multi-block round trips run in `ContainerPayloadRoundTrip`. An authenticated empty ciphertext is rejected by `AuthenticatedContainerRejectsBadBlocks`. |
+| `block_stream::reader_returns_pending` | Rust retains one byte from `abc` across a pending poll, completes the second block with `d` and emits `e` at EOF. The managed ciphertext input is a span and has no incomplete reads or observable ciphertext block boundaries. `ContainerSnapshotReadBoundaries` checks the equivalent end-of-output behavior. |
+| `block_stream::reader_returns_error` and `block_stream::exact_block_stream_converts_error` | There is no fallible ciphertext stream or generic error conversion. Managed stream-based frame reads propagate source errors in `FrameShortReadsAndIoError`. |
+| `block_stream::exact_block_stream_ragged_block` | `AuthenticatedContainerRejectsBadBlocks` checks a ragged final block after complete blocks as well as a truncated first block. The managed container rejects the total ciphertext length before decryption. |
+| `cbc::stream_empty`, `cbc::stream_decrypts` and `cbc::stream_passes_errors` | .NET AES-CBC supplies the block transform in one operation. Managed container fixtures cover empty and multiple payload blocks and ciphertext truncation. No upstream block stream errors enter that transform. |
+| `mac_read::mac_read` | `ContainerHmacMismatch` reads an independently assembled container and rejects a modified tag. The managed HMAC consumes a snapshot of the IV and ciphertext as a single input. |
+| `unpad::empty`, `unpad::single`, `unpad::multiple`, `unpad::last_is_all_padding` and `unpad::empty_without_padding` | PKCS#7 removal belongs to the .NET AES provider and the library exposes only the decompressed bytes. Container fixtures check empty and nonempty output and invalid padding. Rust's individual unpadded block emissions have no managed counterpart. |
+
+#### Live upstream cases excluded from local verification
+
+| Rust case | External dependency |
+|---|---|
+| `rust/net/tests/cdsi_connect.rs::can_connect_to_cdsi_staging` | Contacts the staging CDSI enclave with staging credentials and requires current attestation collateral. |
+| `rust/net/tests/svr2_connect.rs::connecting_to_missing_enclave_is_enclave_not_found` | Contacts the staging SVR2 host and checks its handling of a nonexistent measurement. |
+| `rust/net/tests/dns_lookup.rs::dns_over_https_lookup` | Makes live Cloudflare DoH lookups for signal.org and requires both IPv4 and IPv6 records. |
+| `rust/net/chat/src/api/keytrans/integration_tests.rs::search_permutations_integration_test` | Eight staging WebSocket and gRPC combinations query the deployed log for an ACI with optional E164 and username hash. |
+| `rust/net/chat/src/api/keytrans/integration_tests.rs::search_with_version_integration_test` | Both transports query staging for an earlier stored key version. |
+| `rust/net/chat/src/api/keytrans/integration_tests.rs::distinguished_integration_test` | Four staging cases fetch a current distinguished head with or without a previous one. |
+| `rust/net/chat/src/api/keytrans/integration_tests.rs::monitor_permutations_integration_test` | Eight staging cases request proofs for the monitored ACI with optional E164 and username hash. |
+| `rust/net/chat/src/api/keytrans/integration_tests.rs::search_with_wrong_identity_key_integration` and `search_for_account_that_isnt` | Both transports check deployed staging permission errors for an incorrect identity key and an absent account. |
+
 ### Coverage still open
 
-- The dedicated call-quality and legacy WebSocket reply fixtures are present. The
-  username hash gRPC override still needs an end-to-end fixture.
-- The inventory records counterpart classes for the backup, networking and attestation
-  modules. A case-by-case reconciliation beyond the connect-state matrix remains open,
-  including the Rust reader's poll-state cases and SGX session private-key and clock-skew
-  permutations. The managed backup reader uses a complete authenticated snapshot, and the
-  native TLS provider controls path building and connection shutdown as described above.
+- The dedicated call-quality, legacy WebSocket reply and username gRPC override fixtures
+  are present. The backup reader and SGX session cases are reconciled above.
+- Case-by-case reconciliation is still open for the remainder of the backup, networking,
+  attestation and key transparency test modules. The module inventory is a starting point.
 - The upstream backup validator CLI exercises its own argument grammar. The managed
   library exposes key parsing, validation, comparison and export. Live Signal routing,
   deployed CDN fronts and live collateral rotation require the corresponding services.

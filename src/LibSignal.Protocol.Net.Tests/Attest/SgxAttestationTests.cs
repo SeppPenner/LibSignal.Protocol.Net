@@ -7,6 +7,7 @@ using System;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LibSignal.Attest;
@@ -82,10 +83,60 @@ public sealed class SgxAttestationTests
         using var initiation = new EnclaveHandshake(claims, pattern);
         using var responder = new NoiseHandshake(pattern, false, key);
         Assert.HasCount(0, responder.Read(initiation.GetInitialRequest()));
-        using ClientConnection connection = initiation.Complete(responder.Write([]));
+        byte[] response = responder.Write([]);
+        if (!hybrid)
+            Assert.HasCount(48, response);
+        using ClientConnection connection = initiation.Complete(response);
         using ClientConnection server = responder.Complete();
         CollectionAssert.AreEqual(connection.GetHandshakeHash(), server.GetHandshakeHash());
-        CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, server.Receive(connection.Send([1, 2, 3])));
+        byte[] fromServer = server.Send([7, 8, 9]);
+        byte[] fromClient = connection.Send([10, 11, 12]);
+        Assert.HasCount(19, fromServer);
+        Assert.HasCount(19, fromClient);
+        CollectionAssert.AreEqual(new byte[] { 7, 8, 9 }, connection.Receive(fromServer));
+        CollectionAssert.AreEqual(new byte[] { 10, 11, 12 }, server.Receive(fromClient));
+    }
+
+    /// <summary>Rejects both alternate responder private keys against the key attested in the recorded quote.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void RecordedSessionRejectsWrongPrivateKey(bool clamp)
+    {
+        byte[] key = Enumerable.Repeat((byte)1, 32).ToArray();
+        if (clamp)
+        {
+            key[0] &= 0xf8;
+            key[31] = (byte)((key[31] & 0x7f) | 0x40);
+        }
+
+        byte[] measurement = Convert.FromHexString(Encoding.ASCII.GetString(Read("cds2_test.mrenclave")));
+        var claims = EnclaveHandshake.VerifySgx(measurement, Read("cds2_test.evidence"), Read("cds2_test.endorsements"),
+            [], DateTimeOffset.FromUnixTimeMilliseconds(1655857680000), allowHistoricFixture: true);
+        using var initiation = new EnclaveHandshake(claims, NoisePattern.Nk);
+        using var responder = new NoiseHandshake(NoisePattern.Nk, false, key);
+        Assert.ThrowsExactly<AuthenticationTagMismatchException>(() => responder.Read(initiation.GetInitialRequest()));
+    }
+
+    /// <summary>Checks the start and end of the PCK revocation interval after the session clock adjustment.</summary>
+    [TestMethod]
+    [DataRow(0, true)]
+    [DataRow(-1, false)]
+    [DataRow(2592000, false)]
+    [DataRow(2591999, true)]
+    public void RecordedSessionClockSkew(int secondsFromStart, bool valid)
+    {
+        byte[] measurement = Convert.FromHexString(Encoding.ASCII.GetString(Read("cds2_test.mrenclave")));
+        byte[] evidence = Read("cds2_test.evidence");
+        byte[] endorsements = Read("cds2_test.endorsements");
+        DateTimeOffset now = DateTimeOffset.FromUnixTimeSeconds(1655846111).AddDays(-1).AddSeconds(secondsFromStart);
+        EnclaveClaims Verify() => EnclaveHandshake.VerifySgx(measurement, evidence, endorsements, [], now, allowHistoricFixture: true);
+
+        if (valid)
+            Assert.HasCount(32, Verify().PublicKey);
+        else
+            StringAssert.Contains(Assert.ThrowsExactly<AttestationException>(() => Verify()).Message,
+                "validity interval for SGX revocation list");
     }
 
     /// <summary>Reads the same metric values as the upstream DCAP fixture test.</summary>

@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Net;
 using Microsoft.AspNetCore.Builder;
@@ -26,7 +27,9 @@ public sealed partial class SignalGrpcServiceTests
     {
         private readonly ConcurrentQueue<Exception> errors = new();
 
-        internal static async Task<LoopbackGrpcService> StartAsync(params Reply[] replies)
+        internal static Task<LoopbackGrpcService> StartAsync(params Reply[] replies) => StartAsync(null, replies);
+
+        internal static async Task<LoopbackGrpcService> StartAsync(Func<HttpContext, Task>? acceptChat, params Reply[] replies)
         {
             var tls = new LocalSignalWebSocket();
             var builder = WebApplication.CreateSlimBuilder([]);
@@ -38,6 +41,11 @@ public sealed partial class SignalGrpcServiceTests
             }));
             var app = builder.Build();
             var server = new LoopbackGrpcService(app, tls);
+            if (acceptChat is not null)
+            {
+                app.UseWebSockets();
+                app.MapMethods("/v1/websocket/", ["CONNECT"], acceptChat);
+            }
             foreach (var route in replies.GroupBy(reply => reply.Path))
             {
                 var pending = new ConcurrentQueue<Reply>(route);
@@ -65,6 +73,13 @@ public sealed partial class SignalGrpcServiceTests
             if (authenticated)
                 headers.Add("authorization", "Basic dGVzdDp0ZXN0");
             return new SignalGrpcClient(address, new HttpMessageInvoker(handler), headers, options, ownsTransport: true);
+        }
+
+        internal Task<ChatConnection> ConnectChatAsync(ChatConnectionOptions chat, CancellationToken token)
+        {
+            var address = new UriBuilder(app.Urls.Single()) { Host = "localhost", Scheme = "wss", Path = "/v1/websocket/" }.Uri;
+            var options = new SignalNetworkOptions { Tls = tls.Trust, UseIpv6 = false, UseDnsOverHttps = false };
+            return ChatConnection.ConnectCoreAsync(address, chat, options, [IPAddress.Loopback], true, token);
         }
 
         private async Task ReplyAsync(HttpContext context, ConcurrentQueue<Reply> pending)

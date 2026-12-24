@@ -184,7 +184,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
         SignalNetworkOptions network, CancellationToken cancellationToken = default) =>
         ConnectCoreAsync(uri, chat, network, [], false, cancellationToken);
 
-    private static async Task<ChatConnection> ConnectCoreAsync(Uri uri, ChatConnectionOptions chat,
+    internal static async Task<ChatConnection> ConnectCoreAsync(Uri uri, ChatConnectionOptions chat,
         SignalNetworkOptions network, IReadOnlyList<IPAddress> fallback, bool useHttp2, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(uri);
