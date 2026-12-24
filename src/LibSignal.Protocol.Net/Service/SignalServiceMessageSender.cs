@@ -282,7 +282,7 @@ public sealed class SignalServiceMessageSender
             Padding = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(RandomNumberGenerator.GetInt32(1, 513)))
         };
         var content = EnvelopeContent.Encrypted(new Content { SyncMessage = sync }, ContentHint.Implicit);
-        CheckSize(content.Size);
+        CheckSize(content);
         var address = local.ToProtocolAddress(destination);
         using var lease = await sessionLock.AcquireAsync(cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
@@ -326,7 +326,7 @@ public sealed class SignalServiceMessageSender
         IReadOnlyList<ServiceId>? excluded = null, CancellationToken cancellationToken = default)
     {
         options ??= new();
-        CheckSize(content.CalculateSize());
+        CheckSize(content.CalculateSize(), content);
         var working = recipients.Where(recipient => recipient != local).Distinct().ToList();
         var results = new List<SendMessageResult>(working.Count);
         long start = clock.GetTimestamp();
@@ -564,7 +564,7 @@ public sealed class SignalServiceMessageSender
     private async Task<SendMessageResult> SendEnvelopeAsync(ServiceId recipient, ulong timestamp, EnvelopeContent content,
         ServiceSendOptions options, CancellationToken token, Guid? sharedDistribution = null, bool sync = false)
     {
-        CheckSize(content.Size);
+        CheckSize(content);
         var access = options.Access;
         var fallbackAccess = options.FallbackAccess;
         long start = clock.GetTimestamp();
@@ -941,10 +941,19 @@ public sealed class SignalServiceMessageSender
         return result;
     }
 
-    private void CheckSize(int size)
+    private void CheckSize(EnvelopeContent content)
+    {
+        if (maxEnvelopeSize > 0 && content.Size > maxEnvelopeSize)
+            CheckSize(content.Size, content.GetContent());
+    }
+
+    private void CheckSize(int size, Content? content)
     {
         if (maxEnvelopeSize > 0 && size > maxEnvelopeSize)
-            throw new InvalidDataException("The message exceeds the configured envelope size limit.");
+        {
+            string details = content is null ? "" : "\n" + ProtobufSizeTree.Describe(content, nameof(Content));
+            throw new InvalidDataException($"The message exceeds the configured envelope size limit ({size} bytes).{details}");
+        }
     }
 
     private ulong NowTimestamp() => checked((ulong)clock.GetUtcNow().ToUnixTimeMilliseconds());

@@ -54,6 +54,14 @@ public sealed class ValidatingStreamTests
         CheckRead(stream, tagged, block, true);
     }
 
+    /// <summary>Checks every upstream small MAC payload length across trailer buffer boundaries.</summary>
+    [TestMethod]
+    public void MacSizeSweep()
+    {
+        for (int length = 1; length <= 100; length++)
+            Mac(length, 32);
+    }
+
     /// <summary>Rejects a missing or incorrect trailer at the end of the stream.</summary>
     [TestMethod]
     [DataRow(31)]

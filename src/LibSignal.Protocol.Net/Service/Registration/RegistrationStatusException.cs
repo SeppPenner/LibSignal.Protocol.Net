@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Text.Json.Serialization;
 using LibSignal.Net;
 
 namespace LibSignal.Service.Registration;
@@ -62,7 +63,12 @@ public sealed record DeviceLimit(int Current, int Max);
 /// <param name="Svr2Credentials">The optional credentials for restoring the account key from SVR2.</param>
 /// <param name="Svr3Credentials">Legacy SVR3 credentials, when provided.</param>
 public sealed record RegistrationLockDetails(int Length, long TimeRemaining, EnclaveAuth? Svr2Credentials,
-    Svr3LockCredentials? Svr3Credentials);
+    Svr3LockCredentials? Svr3Credentials)
+{
+    /// <summary>The legacy SVR1 authorization included in older registration-lock responses.</summary>
+    [JsonPropertyName("backupCredentials")]
+    public EnclaveAuth? Svr1Credentials { get; init; }
+}
 
 /// <summary>Legacy SVR3 authorization and the share set needed to restore data.</summary>
 /// <param name="Username">The enclave authorization username.</param>
