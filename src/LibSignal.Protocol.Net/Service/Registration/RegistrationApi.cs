@@ -218,7 +218,8 @@ public sealed class RegistrationApi(PushServiceSocket socket, TimeProvider? time
             headers, cancellationToken: token).ConfigureAwait(false);
         DateTimeOffset received = clock.GetUtcNow();
         if (response.StatusCode != 200)
-            throw RegistrationStatusException.ForSession(response, method, verificationCode, received);
+            throw (path == Session ? PhoneNumberNormalizationException.TryCreate(response) : null)
+                ?? RegistrationStatusException.ForSession(response, method, verificationCode, received);
         var metadata = ServiceResponseMapper.ReadJson<RegistrationSessionMetadata>(response.Body);
         if (string.IsNullOrEmpty(metadata.Id))
             throw new MalformedServiceResponseException("The registration response is missing its session identifier.");

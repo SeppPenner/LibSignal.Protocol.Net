@@ -39,7 +39,7 @@ interop tests against the official library green, then commit and push to master
 | 9a | Service protobufs, cryptography, message models, and attachment sanitization | Signal-Android lib/libsignal-service, rust/media, mp4san 0.5.4 and webpsan 0.5.4 | Managed ports of Android and Rust test scenarios | done |
 | 9b | Service APIs on `LibSignal.Net` for account, prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration, linking, CDSI, SVR and archives | Signal-Android lib/libsignal-service and lib/network | Endpoint fixtures generated from public API methods, local TLS and gRPC services, and ported lifecycle and chunking scenarios | done |
 | 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | 2,649 unit cases and 84 interop cases per configuration against local fakes and the native oracle | done |
-| 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Case-by-case upstream parity audit and the full local suite | in progress |
+| 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Case-by-case upstream parity audit and the full local suite | file inventory complete, parity audit open |
 | 10 | Local mock Signal server, end-to-end scenarios (register, link a second device, 1:1 and group messages, attachments, profiles, sync, storage service, contact discovery) and an example console client | - | end-to-end tests against the mock server, no real Signal servers | open |
 | 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
 
@@ -515,6 +515,8 @@ connect-state table above tracks individual cases.
 | `parse::read_length_delimited_empty` and `read_length_delimited_truncated` | `BackupWireTests.DelimitedRecords` checks end of input and a truncated payload after the length field. |
 | `parse::read_length_delimited_huge_length_truncated` and `read_length_delimited_larger_than_preallocation` | `BackupWireTests.LargeDelimitedRecords` checks a length of `uint.MaxValue` with no body and a valid frame over three preallocation blocks. |
 | `parse::read_length_delimited_exceeds_max_len`, `read_length_delimited_multiple_messages` and `varint_read_with_empty_target_slice` | `BackupFrameTests.ReadRecordMaximumLength` checks the same maximum before copying any payload. `ReadsConsecutiveUpstreamRecords` checks all three record sizes on a source that forbids zero-length reads, including the multibyte length and EOF. |
+| `backup/chat/view_once_message.rs::valid_view_once_message` and `view_once_message` | `BackupUpdatePayloadTests.ViewOnceMessageFields` accepts a valid attachment with reactions, no reactions and an already viewed message. It rejects the empty reaction and attachment without a pointer. |
+| `backup/chat/voice_message.rs::valid_voice_message` and `voice_message` | `BackupUpdatePayloadTests.VoiceMessageFields` accepts one voice attachment, an absent quote and absent reactions. It rejects an empty reaction and zero or multiple attachments. |
 
 #### DNS message cases
 
@@ -546,7 +548,10 @@ connect-state table above tracks individual cases.
 - The dedicated call-quality, legacy WebSocket reply and username gRPC override fixtures
   are present. The backup reader and SGX session cases are reconciled above.
 - Case-by-case reconciliation is still open for the remainder of the backup, networking,
-  attestation and key transparency test modules. The module inventory is a starting point.
+  attestation and key transparency test modules. This includes the route, DNS, HTTP
+  and WebSocket matrices beyond the named cases, the combined DCAP signer and certificate
+  path fixtures, the remaining key transparency proof permutations, and backup validation
+  and export permutations. The module inventory is a starting point.
 - The upstream backup validator CLI exercises its own argument grammar. The managed
   library exposes key parsing, validation, comparison and export. Live Signal routing,
   deployed CDN fronts and live collateral rotation require the corresponding services.
@@ -980,13 +985,14 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 2,827 unit and 84 interop
-cases with zero skips. The production inventory lists 231 ported files, 141 intentional replacements,
-eight inapplicable files and two open rows. The test inventory lists 51 ported
+Debug and Release each build with zero warnings and pass 2,833 unit and 84 interop
+cases with zero skips. The production inventory lists 232 ported files, 142 intentional replacements
+and eight inapplicable files. The test inventory lists 51 ported
 files, three intentional replacements and six inapplicable files. Ported rows identify
 the current managed counterpart, including the mappings carried forward from Stages
 9a through 9c. The notes describe known differences. The Rust
-case audit remains open as described under Stage 7d.
+case audit remains open as described under Stage 7d. Earlier Android mappings
+also need an independent assertion-by-assertion review before claiming full parity.
 
 File paths are relative to the indicated upstream tree. The common prefix
 `java/org/whispersystems/signalservice/` is omitted.
@@ -1162,7 +1168,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/push/exceptions/ExpectationFailedException.java` | intentionally replaced | Endpoint-specific status classifiers and `LegacyServiceStatusException` preserve the status and response data. |
 | `api/push/exceptions/ExternalServiceFailureException.kt` | intentionally replaced | `RegistrationStatusException.DeliveryFailure` decodes the verification delivery provider result. |
 | `api/push/exceptions/HttpConflictException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` classifies a valid 409 session without a challenge or verified outcome as `SessionConflict` and retains its details. |
-| `api/push/exceptions/ImpossiblePhoneNumberException.java` | open | The pinned app presents an impossible-number outcome, but this exception has no construction site in the service module. The managed registration paths preserve raw 400 responses. Audit the typed number-validation outcome of the moved registration APIs. |
+| `api/push/exceptions/ImpossiblePhoneNumberException.java` | intentionally replaced | The pinned class carries only HTTP 400 and the service and moved registration APIs have no construction site. The managed registration paths preserve the status and any original server body. |
 | `api/push/exceptions/IncorrectCodeException.kt` | not applicable | The pinned tree declares this HTTP 403 exception without an active construction site. Legacy and current registration paths expose their own status and verification outcome. |
 | `api/push/exceptions/IncorrectRegistrationRecoveryPasswordException.kt` | intentionally replaced | `RegistrationStatusException` distinguishes this condition through `RegistrationFailure` and retains any session metadata. |
 | `api/push/exceptions/InvalidRegistrationSessionIdException.kt` | intentionally replaced | `RegistrationStatusException` distinguishes this condition through `RegistrationFailure` and retains any session metadata. |
@@ -1171,7 +1177,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/push/exceptions/MissingConfigurationException.java` | intentionally replaced | `PushServiceSocket` rejects an unconfigured CDN with the requested CDN number before starting a request. |
 | `api/push/exceptions/MustRequestNewCodeException.kt` | intentionally replaced | `RegistrationStatusException` distinguishes this condition through `RegistrationFailure` and retains any session metadata. |
 | `api/push/exceptions/NoContentException.java` | intentionally replaced | Typed storage, polling and pending receipt paths preserve HTTP 204 or return the corresponding empty result. |
-| `api/push/exceptions/NonNormalizedPhoneNumberException.kt` | open | The legacy parser requires both originalNumber and normalizedNumber. Managed status errors expose the JSON body for callers. Audit typed normalization in the moved registration implementations. |
+| `api/push/exceptions/NonNormalizedPhoneNumberException.kt` | ported | `PhoneNumberNormalizationException` carries both numbers on a rejected verification-session creation and retains the original response. Local HTTPS tests cover both API versions and incomplete corrections. |
 | `api/push/exceptions/NonSuccessfulResumableUploadResponseCodeException.java` | intentionally replaced | `CdnUploadException`, `CdnRangeException` and resumable upload code preserve the endpoint's failure and retry information. |
 | `api/push/exceptions/NoSuchSessionException.kt` | intentionally replaced | `RegistrationStatusException` distinguishes this condition through `RegistrationFailure` and retains any session metadata. |
 | `api/push/exceptions/NotFoundException.java` | intentionally replaced | Endpoint-specific status classifiers and `LegacyServiceStatusException` preserve the status and response data. |

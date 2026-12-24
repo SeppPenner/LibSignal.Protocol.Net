@@ -107,6 +107,8 @@ if (result is NetworkResult<WhoAmIResponse>.StatusCodeError { Error.StatusCode: 
 
 Use the status and the endpoint together. A message send's HTTP 409 carries `MismatchedDevices`, and a storage write's HTTP 409 reports a manifest conflict. Read applicable JSON error payloads with `ReadJson<T>()`. `RegistrationStatusException` and `GroupStatusException` also report endpoint-specific reasons. The gRPC and enclave APIs retain their typed `LibSignal.Net` exceptions. Cancellation propagates through the task. Use `Map` and `ThenAsync` for success-only transformations and C# pattern matching for failure handling.
 
+When a verification-session creation response supplies a phone number correction, catch `PhoneNumberNormalizationException` to read `OriginalNumber` and `NormalizedNumber`. The exception also carries the original status, headers and body.
+
 ## Send and process service messages
 
 ```csharp

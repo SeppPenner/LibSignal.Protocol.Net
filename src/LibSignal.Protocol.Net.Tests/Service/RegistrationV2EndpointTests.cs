@@ -44,6 +44,48 @@ public sealed class RegistrationV2EndpointTests
             ? new[] { new object[] { method.Name, "phone" }, new object[] { method.Name, "receipt" }, new object[] { method.Name, "recovery" } }
             : new[] { new object[] { method.Name, "" } });
 
+    /// <summary>Keeps both numbers in a server correction and preserves an incomplete response as an HTTP error.</summary>
+    [TestMethod]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    public async Task NumberNormalizationReply(bool current, bool complete)
+    {
+        using var fake = new LocalSignalWebSocket();
+        using HttpClient client = ServiceApiTests.CreateHttpClient(fake);
+        var socket = new PushServiceSocket(client, client, new Dictionary<uint, HttpClient>());
+        const string normalized = "+12025550124";
+        string body = complete
+            ? $$"""{"originalNumber":"{{Number}}","normalizedNumber":"{{normalized}}"}"""
+            : $$"""{"originalNumber":"{{Number}}"}""";
+        Task server = ServiceApiTests.RunHttpAsync(fake, (head, bytes) =>
+        {
+            StringAssert.StartsWith(head, $"POST {Session} HTTP/1.1");
+            Assert.AreEqual(Number, JsonNode.Parse(bytes)!["number"]!.GetValue<string>());
+            return (400, "Retry-After: 6\r\n", Encoding.UTF8.GetBytes(body));
+        });
+        E164 phone = E164.Parse(Number);
+        Func<Task> create = current
+            ? () => new RegistrationApiV2(socket).CreateSessionAsync(phone, cancellationToken: fake.Token)
+            : () => new RegistrationApi(socket).CreateSessionAsync(phone, cancellationToken: fake.Token);
+        ServiceStatusException result = await Assert.ThrowsAsync<ServiceStatusException>(create);
+        Assert.AreEqual(400, result.StatusCode);
+        Assert.AreEqual(6L, result.RetryAfterSeconds);
+        CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(body), result.Body!.Value.ToArray());
+        if (complete)
+        {
+            var correction = (PhoneNumberNormalizationException)result;
+            Assert.AreEqual(Number, correction.OriginalNumber);
+            Assert.AreEqual(normalized, correction.NormalizedNumber);
+        }
+        else
+        {
+            Assert.IsFalse(result is PhoneNumberNormalizationException);
+        }
+        await server;
+    }
+
     /// <summary>Verifies the anonymous and explicitly authenticated requests and their error conversions.</summary>
     [TestMethod]
     [DynamicData(nameof(Endpoints))]

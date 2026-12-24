@@ -234,6 +234,9 @@ public sealed class RegistrationV2StatusException : ServiceStatusException
 
     internal static ServiceStatusException Create(ChatResponse response, RegistrationV2Operation operation, DateTimeOffset now)
     {
+        if (operation == RegistrationV2Operation.CreateSession && PhoneNumberNormalizationException.TryCreate(response) is { } normalization)
+            return normalization;
+
         RegistrationV2Failure? failure = (operation, response.StatusCode) switch
         {
             (RegistrationV2Operation.CreateSession or RegistrationV2Operation.RegisterAccount or RegistrationV2Operation.RegisterWithReceipt
