@@ -179,7 +179,9 @@ public sealed class RegistrationApi(PushServiceSocket socket, TimeProvider? time
         };
         ChatResponse response = await socket.RequestAsync(HttpMethod.Put, "/v1/devices/link", PushServiceSocket.JsonContent(body),
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        return ServiceResponseMapper.ReadJson<LinkedDeviceRegistration>(ServiceResponseMapper.EnsureStatus(response, 200).Body);
+        if (response.StatusCode != 200)
+            throw RegistrationStatusException.ForLink(response);
+        return ServiceResponseMapper.ReadJson<LinkedDeviceRegistration>(response.Body);
     }
 
     /// <summary>Notifies the source device which restore method the user selected.</summary>
@@ -201,21 +203,12 @@ public sealed class RegistrationApi(PushServiceSocket socket, TimeProvider? time
     /// <summary>Checks candidate SVR2 credentials before registration.</summary>
     public Task<Dictionary<string, string>> CheckSvr2CredentialsAsync(E164? number, IReadOnlyList<string> tokens,
         CancellationToken cancellationToken = default) =>
-        CheckCredentialsAsync<string>("/v2/svr/auth/check", number, tokens, cancellationToken);
+        socket.CheckBackupCredentialsAsync<string>("/v2/svr/auth/check", number?.ToString(), tokens, cancellationToken);
 
     /// <summary>Checks candidate legacy SVR3 credentials and returns each result and its share set.</summary>
     public Task<Dictionary<string, JsonElement>> CheckSvr3CredentialsAsync(E164? number, IReadOnlyList<string> tokens,
         CancellationToken cancellationToken = default) =>
-        CheckCredentialsAsync<JsonElement>("/v3/backup/auth/check", number, tokens, cancellationToken);
-
-    private async Task<Dictionary<string, T>> CheckCredentialsAsync<T>(string path, E164? number, IReadOnlyList<string> tokens,
-        CancellationToken token)
-    {
-        var response = await socket.RequestAsync(HttpMethod.Post, path,
-            PushServiceSocket.JsonContent(new { number = number?.ToString(), tokens }), cancellationToken: token).ConfigureAwait(false);
-        var body = ServiceResponseMapper.ReadJson<CredentialMatches<T>>(ServiceResponseMapper.EnsureStatus(response, 200).Body);
-        return body.Matches ?? throw new MalformedServiceResponseException("Missing credential matches.");
-    }
+        socket.CheckBackupCredentialsAsync<JsonElement>("/v3/backup/auth/check", number?.ToString(), tokens, cancellationToken);
 
     private async Task<RegistrationSessionMetadataResponse> SessionAsync(HttpMethod method, string path, object? body,
         string? language, CancellationToken token, bool verificationCode = false)
@@ -243,6 +236,4 @@ public sealed class RegistrationApi(PushServiceSocket socket, TimeProvider? time
         publicKey = Encode(key.PublicKey.Span),
         signature = Encode(key.Signature.Span)
     };
-
-    private sealed record CredentialMatches<T>(Dictionary<string, T>? Matches);
 }

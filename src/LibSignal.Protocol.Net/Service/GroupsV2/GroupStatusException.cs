@@ -9,6 +9,7 @@
 using System.Collections.Generic;
 using System.Net.Http;
 using LibSignal.Net;
+using LibSignal.Service.Storage;
 
 namespace LibSignal.Service.GroupsV2;
 
@@ -48,7 +49,7 @@ public sealed class GroupStatusException : ServiceStatusException
     {
         var raw = new ServiceStatusException(response);
         if (!hasGroupStatusRules)
-            return raw;
+            return StorageStatusException.Map(response);
         if (!raw.Headers.ContainsKey("X-Signal-Timestamp"))
             return new GroupStatusException(response, GroupFailure.MissingServerTimestamp);
 
@@ -69,7 +70,7 @@ public sealed class GroupStatusException : ServiceStatusException
             GroupFailure.PatchRejected => new GroupStatusException(response, failure.Value,
                 ServiceResponseMapper.TryReadJson<GroupPatchResponse>(response.Body)?.Message),
             { } reason => new GroupStatusException(response, reason),
-            _ => raw
+            _ => StorageStatusException.Map(response)
         };
     }
 

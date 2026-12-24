@@ -77,8 +77,9 @@ public sealed class MessageApi(SignalWebSocket authenticated, SignalWebSocket un
             response = await authenticated.SendJsonAsync(HttpMethod.Put, path, BuildBody(authenticatedFallback), null,
                 cancellationToken).ConfigureAwait(false);
         }
-        var result = ServiceResponseMapper.ReadJson<SendMessageResponse>(
-            ServiceResponseMapper.EnsureStatus(response, 200).Body);
+        if (response.StatusCode != 200)
+            throw MessageStatusException.Create(response, destination);
+        var result = ServiceResponseMapper.ReadJson<SendMessageResponse>(response.Body);
         return result with { SentUnidentified = unidentified };
     }
 

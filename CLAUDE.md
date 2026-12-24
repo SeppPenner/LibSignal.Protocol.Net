@@ -54,6 +54,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Keep single-pass attachment uploads bounded and forward-only. Digest bytes already acknowledged during a resume and require each one-shot HTTP body to be accepted before sending the next chunk.
 - Validate the sender certificate before decrypting sealed inner content or mutating session state. Keep service model conversion and envelope validation independent of network I/O.
 - Keep account, storage, groups and CDN authorization scoped to their intended requests. Route signed upload locations through the configured CDN authority, and validate both acknowledged upload offsets and resumed download ranges.
+- Preserve the status, headers and body when converting endpoint-specific service errors. Keep storage manifest conflicts in their original binary form and keep backup credential tokens out of diagnostics.
 - Reuse `LibSignal.Net` for chat framing, gRPC, TLS, and attested enclave connections. Preserve the originating connection on delivery acknowledgements. Exercise service request shapes and replies with in-process loopback services.
 - Publish WebSocket state transitions in order, share the active connection attempt among queued callers, and defer idle shutdown while identified deliveries are outstanding.
 - Send subscriber and payment requests over the unauthenticated WebSocket. Preserve donation permits on their intended requests and retain status details when decoding payment failures. Derive donation endpoint cases from the public API surface.

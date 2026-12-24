@@ -33,7 +33,7 @@ public sealed class StorageServiceApi(SignalWebSocket authenticated, PushService
         ChatResponse response = await socket.RequestStorageAsync(HttpMethod.Get, "/v1/storage/manifest",
             authorization, null, null, cancellationToken).ConfigureAwait(false);
         return response.StatusCode == 404 ? null :
-            ServiceResponseMapper.ReadProto(ServiceResponseMapper.EnsureStatus(response, 200).Body, StorageManifest.Parser);
+            ServiceResponseMapper.ReadProto(StorageStatusException.EnsureSuccess(response).Body, StorageManifest.Parser);
     }
 
     /// <summary>Fetches the current manifest if it differs from the supplied version.</summary>
@@ -44,7 +44,7 @@ public sealed class StorageServiceApi(SignalWebSocket authenticated, PushService
             FormattableString.Invariant($"/v1/storage/manifest/version/{version}"), authorization, null, null,
             cancellationToken).ConfigureAwait(false);
         return response.StatusCode == 204 ? null :
-            ServiceResponseMapper.ReadProto(ServiceResponseMapper.EnsureStatus(response, 200).Body, StorageManifest.Parser);
+            ServiceResponseMapper.ReadProto(StorageStatusException.EnsureSuccess(response).Body, StorageManifest.Parser);
     }
 
     /// <summary>Reads the encrypted records listed in the operation.</summary>
@@ -53,7 +53,7 @@ public sealed class StorageServiceApi(SignalWebSocket authenticated, PushService
     {
         ChatResponse response = await socket.RequestStorageAsync(HttpMethod.Put, "/v1/storage/read", authorization,
             operation, null, cancellationToken).ConfigureAwait(false);
-        return ServiceResponseMapper.ReadProto(ServiceResponseMapper.EnsureStatus(response, 200).Body, StorageItems.Parser);
+        return ServiceResponseMapper.ReadProto(StorageStatusException.EnsureSuccess(response).Body, StorageItems.Parser);
     }
 
     /// <summary>Writes encrypted records and the next manifest version.</summary>
@@ -61,7 +61,8 @@ public sealed class StorageServiceApi(SignalWebSocket authenticated, PushService
     {
         ChatResponse response = await socket.RequestStorageAsync(HttpMethod.Put, "/v1/storage?sendRemoteManifestOnConflict=false",
             authorization, operation, null, cancellationToken).ConfigureAwait(false);
-        ServiceResponseMapper.EnsureStatus(response, 200);
+        if (response.StatusCode is < 200 or >= 300 || response.StatusCode == 204)
+            throw new ServiceStatusException(response);
     }
 
     /// <summary>Checks reachability of the storage service.</summary>
@@ -69,8 +70,7 @@ public sealed class StorageServiceApi(SignalWebSocket authenticated, PushService
     {
         ChatResponse response = await socket.RequestStorageAsync(HttpMethod.Get, "/ping", null, null, null, cancellationToken)
             .ConfigureAwait(false);
-        if (response.StatusCode is < 200 or >= 300 || response.StatusCode == 204)
-            throw new ServiceStatusException(response);
+        StorageStatusException.EnsureSuccess(response);
     }
 
     private sealed record StorageCredentials(string? Username, string? Password);

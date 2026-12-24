@@ -216,7 +216,7 @@ public sealed class CdnUploads(PushServiceSocket socket)
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken token)
     {
         if (!response.IsSuccessStatusCode)
-            throw await PushServiceSocket.StatusErrorAsync(response, token).ConfigureAwait(false);
+            throw CdnUploadException.Create(await PushServiceSocket.SnapshotAsync(response, token).ConfigureAwait(false));
     }
 
     private static long ReadCdn2Range(HttpResponseMessage response, long length)

@@ -175,14 +175,14 @@ public sealed class ServiceApiTests
         await using var authenticated = ServiceTransportTests.OpenChat(authenticatedServer, true);
         await using var anonymous = ServiceTransportTests.OpenChat(anonymousServer, false);
         var api = new MessageApi(authenticated, anonymous);
-        var error = await Assert.ThrowsExactlyAsync<ServiceStatusException>(() => api.SendMessageAsync(
+        var error = await Assert.ThrowsExactlyAsync<MessageStatusException>(() => api.SendMessageAsync(
             new Aci(AccountId).ToServiceId(), 42,
             [new ChatDeviceMessage(ChatEnvelopeType.UnidentifiedSender, new DeviceId(2), 11, new byte[] { 1 })],
             false, SealedSendAuthorization.Unrestricted,
             [new ChatDeviceMessage(ChatEnvelopeType.DoubleRatchet, new DeviceId(2), 11, new byte[] { 2 })],
             cancellationToken: authenticatedServer.Token));
         Assert.AreEqual(409, error.StatusCode);
-        CollectionAssert.AreEqual(new[] { 3 }, error.ReadJson<MismatchedDevices>().MissingDevices!.ToArray());
+        CollectionAssert.AreEqual(new[] { 3 }, error.MismatchedDevices!.MissingDevices!.ToArray());
         await Task.WhenAll(first, second);
     }
 

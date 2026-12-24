@@ -57,6 +57,8 @@ Change history
 
   Add a bounded single-pass attachment uploader for CDN 2 and CDN 3 that reports accepted offsets and computes the complete digest during initial and resumed transfers.
 
+  Add typed backup credential checks, CDN backup metadata and avatar retrieval, and calling requests with temporary redirects. Decode message, registration, storage and CDN upload errors at their endpoints and exercise their public methods against local services.
+
   Verify SGX collateral masks, certificate paths and signing keys. Expand chat message response coverage and reject malformed device mismatches and invalid sync-send responses.
 
   Port backup unit cases covering chat styles, quotes, link previews, reactions, stickers, shared contacts, gift badges, folders, notification profiles, timestamps and encrypted framing. Record upstream test module coverage in the porting ledger.

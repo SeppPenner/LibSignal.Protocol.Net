@@ -530,8 +530,8 @@ sanitizer before writing ciphertext.
 
 ## Stage 9b verification
 
-Debug and Release build with zero warnings. Each configuration passes 2,269 unit
-cases and 84 interop cases, with zero skips. Stage 9b adds 99 managed unit cases.
+Debug and Release build with zero warnings. Each configuration passes 2,319 unit
+cases and 84 interop cases, with zero skips. Stage 9b adds 149 managed unit cases.
 
 The service WebSocket wraps the managed chat connection. The adapter exposes connection
 state transitions, health callbacks, keepalive leases, delivery batches and acknowledgement callbacks.
@@ -564,6 +564,14 @@ the result against a local TLS server.
 | `SubmitReceiptCredentialsAsync`, `SubmitBoostReceiptCredentialsAsync` | Both `receipt_credentials` paths check serialized zkgroup bytes, HTTP 204 pending issuance, and HTTP 402 with valid and malformed error payloads. |
 | `SetDefaultStripeSubscriptionPaymentMethodAsync`, `SetDefaultIdealSubscriptionPaymentMethodAsync`, `SetDefaultPayPalSubscriptionPaymentMethodAsync`, `LinkPlayBillingPurchaseTokenAsync` | Subscriber POSTs check escaped identifiers and their JSON string body. |
 | `RedeemReceiptAsync`, `RedeemArchivesReceiptAsync`, `CreatePermitsAsync` | The authenticated donation and archive requests serialize receipts and permits in padded base64. Permit creation covers HTTP 429. |
+
+| API surface | Reflection-generated local fixtures |
+|---|---|
+| `RegistrationApi` | `RegistrationEndpointTests.Endpoint` checks verification session creation, lookup and updates, code request and submission, account and secondary-device registration, restore selection and both SVR credential checks. The status fixtures cover conflicting session state, challenges, expired codes, lock details, provider failures and device limits. |
+| `PushServiceSocket` | `PushEndpointTests.Endpoint` checks raw service requests, CDN attachments, stickers, avatars, backups, forward-secrecy metadata, last modification time, typed SVR2 and SVR3 credential matches, and calling requests. The calling fixture also covers valid and missing HTTP 307 redirect locations. |
+| `CdnUploads` | `CdnEndpointTests.Endpoint` selects applicable CDN numbers from the upload methods and checks headers, exact body bytes, offsets, signed forms and upload errors. |
+| `MessageApi` | `MessageEndpointTests.Endpoint` checks single- and multi-recipient sends and spam reports, including typed device mismatch, unregistered recipients, proof challenges and rate limits. |
+| `GroupsV2Api`, `StorageServiceApi` | `StorageEndpointTests.Endpoint` checks service credentials, manifests, record operations, group state, avatar form, changes and history, member revision, join info and external credentials. Fixtures cover distinct group conflicts, timestamp requirements and binary storage errors. |
 
 `ServiceApiTests` checks signed archive headers against a local credential issuer,
 preserves registration session details on error, and exercises SVR2 PIN backup and restore

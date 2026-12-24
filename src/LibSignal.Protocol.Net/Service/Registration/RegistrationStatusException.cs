@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/internal/push/PushServiceSocket.java,
-// RegistrationLockFailure.kt, LockedException.java and VerificationCodeFailureResponseBody.kt (Signal-Android v8.40.2).
+// RegistrationLockFailure.kt, LockedException.java, VerificationCodeFailureResponseBody.kt and DeviceLimit.kt
+// (Signal-Android v8.40.2).
 
 #nullable enable
 
@@ -39,8 +40,21 @@ public enum RegistrationFailure
     /// <summary>The verification provider failed to deliver the code.</summary>
     DeliveryFailed,
     /// <summary>A registration lock protects the account.</summary>
-    RegistrationLocked
+    RegistrationLocked,
+    /// <summary>The code presented by the linking device was rejected.</summary>
+    InvalidLinkVerification,
+    /// <summary>The linking device lacks a capability required by the account.</summary>
+    MissingDeviceCapability,
+    /// <summary>The account already has the maximum number of linked devices.</summary>
+    DeviceLimitExceeded,
+    /// <summary>The service could not process the linked-device registration.</summary>
+    InvalidDeviceRegistration
 }
+
+/// <summary>Device counts returned when linking would exceed the account's limit.</summary>
+/// <param name="Current">The number of devices currently linked.</param>
+/// <param name="Max">The maximum number of linked devices.</param>
+public sealed record DeviceLimit(int Current, int Max);
 
 /// <summary>Details returned when a registration lock protects the account.</summary>
 /// <param name="Length">The legacy lock PIN length, when provided.</param>
@@ -65,12 +79,13 @@ public sealed class RegistrationStatusException : ServiceStatusException
 {
     private RegistrationStatusException(ChatResponse response, RegistrationFailure failure,
         RegistrationSessionMetadataResponse? session = null, VerificationCodeDeliveryFailure? delivery = null,
-        RegistrationLockDetails? registrationLock = null) : base(response)
+        RegistrationLockDetails? registrationLock = null, DeviceLimit? deviceLimit = null) : base(response)
     {
         Failure = failure;
         Session = session;
         DeliveryFailure = delivery;
         RegistrationLock = registrationLock;
+        DeviceLimit = deviceLimit;
     }
 
     /// <summary>The failure specific to the registration operation.</summary>
@@ -84,6 +99,9 @@ public sealed class RegistrationStatusException : ServiceStatusException
 
     /// <summary>The server's account lock metadata.</summary>
     public RegistrationLockDetails? RegistrationLock { get; }
+
+    /// <summary>The account's current and maximum device counts on a device limit error.</summary>
+    public DeviceLimit? DeviceLimit { get; }
 
     internal static ServiceStatusException ForSession(ChatResponse response, HttpMethod method, bool verificationCode, DateTimeOffset now)
     {
@@ -99,22 +117,22 @@ public sealed class RegistrationStatusException : ServiceStatusException
         {
             400 when submittingCode => RegistrationFailure.InvalidTransport,
             400 when requestingCode => RegistrationFailure.MalformedRequest,
-            400 => RegistrationFailure.InvalidSessionId,
+            400 when method != HttpMethod.Patch => RegistrationFailure.InvalidSessionId,
             403 when method == HttpMethod.Patch => RegistrationFailure.TokenRejected,
-            403 => RegistrationFailure.IncorrectRecoveryPassword,
+            403 when !submittingCode => RegistrationFailure.IncorrectRecoveryPassword,
             404 => RegistrationFailure.SessionNotFound,
             409 when session?.Metadata.Verified == true => RegistrationFailure.AlreadyVerified,
             409 when submittingCode && session is { Metadata.NextVerificationAttempt: null } => RegistrationFailure.MustRequestNewCode,
             409 when !submittingCode && RequiresChallenge(session?.Metadata.RequestedInformation) => RegistrationFailure.ChallengeRequired,
             409 when session is not null => RegistrationFailure.SessionConflict,
             418 when requestingCode => RegistrationFailure.InvalidTransport,
-            429 => RegistrationFailure.RateLimited,
+            429 when !verificationCode || session is not null => RegistrationFailure.RateLimited,
             _ => null
         };
         if (failure is { } mapped)
             return new RegistrationStatusException(response, mapped, session);
-        if (response.StatusCode == (verificationCode ? 440 : 502) &&
-            ServiceResponseMapper.TryReadJson<VerificationCodeDeliveryFailure>(response.Body) is { Reason.Length: > 0 } delivery)
+        if (method != HttpMethod.Patch && response.StatusCode == (verificationCode ? 440 : 502) &&
+            ServiceResponseMapper.TryReadJson<VerificationCodeDeliveryFailure>(response.Body) is { Reason: not null } delivery)
             return new RegistrationStatusException(response, RegistrationFailure.DeliveryFailed, delivery: delivery);
 
         return raw;
@@ -127,6 +145,17 @@ public sealed class RegistrationStatusException : ServiceStatusException
             return new RegistrationStatusException(response, RegistrationFailure.RegistrationLocked, registrationLock: details);
         return ForSession(response, HttpMethod.Post, verificationCode: false, now);
     }
+
+    internal static ServiceStatusException ForLink(ChatResponse response) => response.StatusCode switch
+    {
+        403 => new RegistrationStatusException(response, RegistrationFailure.InvalidLinkVerification),
+        409 => new RegistrationStatusException(response, RegistrationFailure.MissingDeviceCapability),
+        411 => new RegistrationStatusException(response, RegistrationFailure.DeviceLimitExceeded,
+            deviceLimit: ServiceResponseMapper.ReadJson<DeviceLimit>(response.Body)),
+        422 => new RegistrationStatusException(response, RegistrationFailure.InvalidDeviceRegistration),
+        429 => new RegistrationStatusException(response, RegistrationFailure.RateLimited),
+        _ => new ServiceStatusException(response)
+    };
 
     private static bool RequiresChallenge(IReadOnlyList<string>? requested)
     {

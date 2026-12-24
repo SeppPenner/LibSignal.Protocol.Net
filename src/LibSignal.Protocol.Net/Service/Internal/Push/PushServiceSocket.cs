@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/internal/push/PushServiceSocket.java
+// and api/messages/calls/CallingResponse.java
 // (Signal-Android v8.40.2).
 
 #nullable enable
@@ -18,6 +19,7 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.Net;
 using LibSignal.Service.Messages;
+using LibSignal.Service.Svr;
 
 namespace LibSignal.Service;
 
@@ -110,6 +112,106 @@ public sealed class PushServiceSocket
     public Task<byte[]> DownloadStickerManifestAsync(ReadOnlyMemory<byte> packId, CancellationToken cancellationToken = default) =>
         DownloadStickerResourceAsync($"stickers/{Convert.ToHexStringLower(packId.Span)}/manifest.proto", cancellationToken);
 
+    /// <summary>Downloads a profile avatar from CDN 0, optionally continuing a partial download.</summary>
+    public Task DownloadProfileAvatarAsync(string path, Stream destination, long maximumSize, long offset = 0,
+        CancellationToken cancellationToken = default) =>
+        DownloadAsync(0, path, destination, maximumSize, offset, cancellationToken: cancellationToken);
+
+    /// <summary>Downloads an archived message backup from its CDN path.</summary>
+    public Task DownloadBackupAsync(uint cdn, string path, IReadOnlyDictionary<string, string> headers, Stream destination,
+        long maximumSize, long offset = 0, IProgress<long>? progress = null, CancellationToken cancellationToken = default) =>
+        DownloadAsync(cdn, path, destination, maximumSize, offset, headers, progress, cancellationToken);
+
+    /// <summary>Downloads the forward-secrecy metadata for an archived message backup.</summary>
+    public async Task<byte[]> DownloadBackupForwardSecrecyMetadataAsync(uint cdn, string path,
+        IReadOnlyDictionary<string, string> headers, int maximumSize, CancellationToken cancellationToken = default)
+    {
+        using var output = new MemoryStream();
+        await DownloadAsync(cdn, path, output, maximumSize, headers: headers, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        return output.ToArray();
+    }
+
+    /// <summary>Checks candidate SVR2 credentials and reports the matching and invalid credentials.</summary>
+    public async Task<BackupAuthCheckResponse<EnclaveAuth>> CheckSvr2AuthCredentialsAsync(string? number,
+        IReadOnlyList<string> tokens, CancellationToken cancellationToken = default)
+    {
+        var matches = await CheckBackupCredentialsAsync<string>("/v2/svr/auth/check", number, tokens, cancellationToken)
+            .ConfigureAwait(false);
+        return BackupAuthCheckResponse.Read(matches,
+            entry => entry, (credential, _) => credential);
+    }
+
+    /// <summary>Checks candidate SVR3 credentials and returns the share set associated with a matching credential.</summary>
+    public async Task<BackupAuthCheckResponse<Svr3Authorization>> CheckSvr3AuthCredentialsAsync(string? number,
+        IReadOnlyList<string> tokens, CancellationToken cancellationToken = default)
+    {
+        var matches = await CheckBackupCredentialsAsync<Svr3AuthMatch>("/v3/backup/auth/check", number, tokens, cancellationToken)
+            .ConfigureAwait(false);
+        return BackupAuthCheckResponse.Read(matches,
+            entry => entry.Status, (credential, entry) =>
+                new Svr3Authorization(credential, entry.ShareSet is { } shareSet ? shareSet.AsMemory() : null));
+    }
+
+    internal async Task<Dictionary<string, T>> CheckBackupCredentialsAsync<T>(string path, string? number,
+        IReadOnlyList<string> tokens, CancellationToken token)
+    {
+        ChatResponse response = await RequestAsync(HttpMethod.Post, path,
+            JsonContent(new BackupAuthCheckRequest(number, tokens)), cancellationToken: token).ConfigureAwait(false);
+        return ServiceResponseMapper.ReadJson<BackupAuthMatches<T>>(
+            ServiceResponseMapper.EnsureStatus(response, 200).Body).Matches ?? [];
+    }
+
+    /// <summary>Sends a calling request with its supplied headers and follows up to twenty temporary redirects.</summary>
+    /// <remarks>Configure the service HTTP client with automatic redirection disabled.</remarks>
+    public async Task<CallingResponse> MakeCallingRequestAsync(ulong requestId, Uri address, HttpMethod method,
+        IReadOnlyList<KeyValuePair<string, string>>? headers = null, ReadOnlyMemory<byte>? body = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        ArgumentNullException.ThrowIfNull(method);
+        if (!IsCallingAddress(address))
+            throw new ArgumentException("Expected an absolute HTTP or HTTPS calling address.", nameof(address));
+
+        try
+        {
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                using var request = new HttpRequestMessage(method, address);
+                if (body is { } content)
+                    request.Content = new ReadOnlyMemoryContent(content);
+                if (headers is not null)
+                {
+                    foreach ((string name, string value) in headers)
+                    {
+                        if (!request.Headers.TryAddWithoutValidation(name, value))
+                            request.Content?.Headers.Add(name, value);
+                    }
+                }
+
+                request.Version = service.DefaultRequestVersion;
+                request.VersionPolicy = service.DefaultVersionPolicy;
+                using var response = await service.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode != HttpStatusCode.TemporaryRedirect)
+                {
+                    byte[] data = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                    return new CallingResponse.Success(requestId, (int)response.StatusCode, ByteString.CopyFrom(data));
+                }
+
+                if (response.Headers.Location is not { } location || !Uri.TryCreate(address, location, out Uri? next) ||
+                    !IsCallingAddress(next))
+                    return new CallingResponse.Error(requestId, new IOException("The calling redirect is missing a valid location."));
+                address = next;
+            }
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException)
+        {
+            return new CallingResponse.Error(requestId, error);
+        }
+
+        return new CallingResponse.Error(requestId, new IOException("The calling request exceeded its redirect limit."));
+    }
+
     private async Task<byte[]> DownloadStickerResourceAsync(string path, CancellationToken token)
     {
         using var output = new MemoryStream();
@@ -139,7 +241,10 @@ public sealed class PushServiceSocket
         using HttpResponseMessage response = await SendAsync(GetCdn(cdn), request, HttpCompletionOption.ResponseHeadersRead,
             cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
-            throw new ServiceStatusException(await SnapshotAsync(response, cancellationToken).ConfigureAwait(false));
+        {
+            ChatResponse snapshot = await SnapshotAsync(response, cancellationToken).ConfigureAwait(false);
+            throw snapshot.StatusCode == 416 ? new CdnRangeException(snapshot, offset) : new ServiceStatusException(snapshot);
+        }
 
         long? length = response.Content.Headers.ContentLength;
         if (offset > 0)
@@ -191,9 +296,6 @@ public sealed class PushServiceSocket
 
     internal static string QueryBoolean(bool value) => value ? "true" : "false";
 
-    internal static async Task<ServiceStatusException> StatusErrorAsync(HttpResponseMessage response, CancellationToken token) =>
-        new(await SnapshotAsync(response, token).ConfigureAwait(false));
-
     internal HttpClient GetCdn(uint number) => cdns.TryGetValue(number, out var cdn) ? cdn
         : throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"CDN {number} is not configured."));
 
@@ -203,6 +305,9 @@ public sealed class PushServiceSocket
         if (client.BaseAddress is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0 })
             throw new ArgumentException("Expected a client with an HTTPS base address.", nameof(client));
     }
+
+    private static bool IsCallingAddress(Uri address) =>
+        address is { IsAbsoluteUri: true, Scheme: "https" or "http", UserInfo.Length: 0 };
 
     private static HttpRequestMessage CreateRequest(HttpMethod method, string path, HttpContent? content,
         IReadOnlyDictionary<string, string>? headers)
@@ -246,7 +351,7 @@ public sealed class PushServiceSocket
         return client.SendAsync(request, completion, token);
     }
 
-    private static async Task<ChatResponse> SnapshotAsync(HttpResponseMessage response, CancellationToken token)
+    internal static async Task<ChatResponse> SnapshotAsync(HttpResponseMessage response, CancellationToken token)
     {
         string[] headers = response.Headers.Concat(response.Content.Headers)
             .SelectMany(pair => pair.Value.Select(value => $"{pair.Key}: {value}")).ToArray();
