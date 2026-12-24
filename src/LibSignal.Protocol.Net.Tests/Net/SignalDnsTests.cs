@@ -5,6 +5,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -19,6 +20,62 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 [TestClass]
 public sealed class SignalDnsTests
 {
+    /// <summary>Matches the DNS wire query and accepts a single DNS root marker.</summary>
+    [TestMethod]
+    public void QueryNameEncoding()
+    {
+        byte[] expected = Convert.FromHexString("0000010000010000000000000463686174067369676e616c036f72670000010001");
+        CollectionAssert.AreEqual(expected, SignalDns.BuildQuery("chat.signal.org", 1));
+        CollectionAssert.AreEqual(expected, SignalDns.BuildQuery("chat.signal.org.", 1));
+    }
+
+    /// <summary>Checks the maximum name and label lengths.</summary>
+    [TestMethod]
+    public void QueryNameLengthLimits()
+    {
+        string longestName = string.Join('.', Enumerable.Repeat("a", 127));
+        Assert.HasCount(271, SignalDns.BuildQuery(longestName, 1));
+        Assert.ThrowsExactly<ArgumentException>(() => SignalDns.BuildQuery(longestName + "a", 1));
+        string longestLabel = new string('a', 63) + ".signal.org";
+        Assert.IsNotEmpty(SignalDns.BuildQuery(longestLabel, 1));
+        Assert.ThrowsExactly<ArgumentException>(() => SignalDns.BuildQuery("a" + longestLabel, 1));
+    }
+
+    /// <summary>Rejects empty labels at every position.</summary>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow(".")]
+    [DataRow("chat..signal.org")]
+    [DataRow(".chat.signal.org")]
+    [DataRow("chat.signal.org..")]
+    public void EmptyQueryLabel(string name) =>
+        Assert.ThrowsExactly<ArgumentException>(() => SignalDns.BuildQuery(name, 1));
+
+    /// <summary>Checks the managed outcomes for DNS errors, no answers and unrecognized records.</summary>
+    [TestMethod]
+    public void ReadsOnlyMatchingAddressRecords()
+    {
+        byte[] query = SignalDns.BuildQuery("chat.signal.org", 1);
+        Assert.IsEmpty(SignalDns.ReadResponse(query, [], 1));
+        byte[] response = (byte[])query.Clone();
+        response[2] = 0x81;
+        response[3] = 0x82;
+        Assert.IsEmpty(SignalDns.ReadResponse(query, response, 1));
+        response[3] = 0x80;
+        Assert.IsEmpty(SignalDns.ReadResponse(query, response, 1));
+        response[7] = 3;
+        byte[] records =
+        [
+            .. response,
+            0xc0, 0x0c, 0, 5, 0, 1, 0, 0, 0, 90, 0, 2, 0xc0, 0x0c,
+            0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 90, 0, 3, 192, 0, 2,
+            0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1,
+        ];
+        var parsed = SignalDns.ReadAnswer(query, records, 1);
+        CollectionAssert.AreEqual(new[] { IPAddress.Parse("192.0.2.1") }, parsed.Addresses);
+        Assert.AreEqual(60u, parsed.TtlSeconds);
+    }
+
     private const string Host = "custom.example";
     private static readonly IPAddress V4 = IPAddress.Parse("192.0.2.1");
     private static readonly IPAddress V6 = IPAddress.Parse("2001:db8::1");

@@ -33,6 +33,8 @@ Change history
 
   Restore persisted subscriber identifiers, compare them by value and share MobileCoin recovery sizes with storage validation.
 
+  Validate the optional DNS root marker and check DNS name and record bounds and bounded backup frame reads using local fixtures.
+
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.
 
   Add v1 and post-quantum v2 provisioning ciphers and the provisioning envelope protobuf. Add device transfer RSA keys and self-signed certificates.

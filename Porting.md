@@ -512,6 +512,20 @@ connect-state table above tracks individual cases.
 | `cbc::stream_empty`, `cbc::stream_decrypts` and `cbc::stream_passes_errors` | .NET AES-CBC supplies the block transform in one operation. Managed container fixtures cover empty and multiple payload blocks and ciphertext truncation. No upstream block stream errors enter that transform. |
 | `mac_read::mac_read` | `ContainerHmacMismatch` reads an independently assembled container and rejects a modified tag. The managed HMAC consumes a snapshot of the IV and ciphertext as a single input. |
 | `unpad::empty`, `unpad::single`, `unpad::multiple`, `unpad::last_is_all_padding` and `unpad::empty_without_padding` | PKCS#7 removal belongs to the .NET AES provider and the library exposes only the decompressed bytes. Container fixtures check empty and nonempty output and invalid padding. Rust's individual unpadded block emissions have no managed counterpart. |
+| `parse::read_length_delimited_empty` and `read_length_delimited_truncated` | `BackupWireTests.DelimitedRecords` checks end of input and a truncated payload after the length field. |
+| `parse::read_length_delimited_huge_length_truncated` and `read_length_delimited_larger_than_preallocation` | `BackupWireTests.LargeDelimitedRecords` checks a length of `uint.MaxValue` with no body and a valid frame over three preallocation blocks. |
+| `parse::read_length_delimited_exceeds_max_len`, `read_length_delimited_multiple_messages` and `varint_read_with_empty_target_slice` | `BackupFrameTests.ReadRecordMaximumLength` checks the same maximum before copying any payload. `ReadsConsecutiveUpstreamRecords` checks all three record sizes on a source that forbids zero-length reads, including the multibyte length and EOF. |
+
+#### DNS message cases
+
+| Rust case in `rust/net/infra/src/dns/dns_message.rs` | Managed coverage or reason |
+|---|---|
+| `valid_requests_identical` and `request_allows_dot_at_the_end` | `SignalDnsTests.QueryNameEncoding` checks the same complete query and the single optional trailing DNS root marker. |
+| `invalid_name_too_long`, `invalid_name_label_too_long` and `invalid_name_empty_label` | `QueryNameLengthLimits` and `EmptyQueryLabel` check the longest encoded name and label and the original invalid inputs. |
+| `valid_response_parsed_correctly` | `SignalInfrastructureTests.DnsPacket` and `SignalDnsTests.ReadsMinimumAddressTtl` check compressed address responses and TTL extraction. The full upstream response matrix still needs reconciliation. |
+| `invalid_message_error_parsing_data`, `error_response_code_handled_correctly` and `response_with_no_answers_handled_correctly` | `ReadsOnlyMatchingAddressRecords` checks the corresponding empty lookup results. The managed resolver applies fallback on these results. |
+| `unexpected_resource_record_is_skipped` and `record_with_invalid_data_is_skipped` | `ReadsOnlyMatchingAddressRecords` skips the unrelated RR type and an incorrect address data width before the valid A record. The managed reader has no caller-supplied record decoder. |
+| `compressed_name_format_handled_correctly`, `compressed_name_format_handles_errors` and `compressed_name_pointer_depth_limit` | The Rust helper returns a decompressed owner name and traverses each pointer. The managed address parser skips owner names and has no decompressed owner name or pointer-traversal depth result. `DnsPacket` covers the compressed reply used by this reader. |
 
 #### Live upstream cases excluded from local verification
 
@@ -966,7 +980,7 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 2,817 unit and 84 interop
+Debug and Release each build with zero warnings and pass 2,827 unit and 84 interop
 cases with zero skips. The production inventory lists 231 ported files, 141 intentional replacements,
 eight inapplicable files and two open rows. The test inventory lists 51 ported
 files, three intentional replacements and six inapplicable files. Ported rows identify

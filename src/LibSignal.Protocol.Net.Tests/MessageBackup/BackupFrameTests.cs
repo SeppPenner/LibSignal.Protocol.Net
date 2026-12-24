@@ -133,6 +133,31 @@ public sealed class BackupFrameTests
         Assert.AreEqual(expected, error.Message);
     }
 
+    /// <summary>Keeps record boundaries over short reads, including multibyte lengths and a clean EOF.</summary>
+    [TestMethod]
+    public void ReadsConsecutiveUpstreamRecords()
+    {
+        byte[] last = new byte[256];
+        Array.Fill(last, (byte)0xab);
+        using var input = new ShortReads([5, .. "12345"u8, 7, .. "abcdefg"u8, 0x80, 2, .. last]);
+        CollectionAssert.AreEqual("12345"u8.ToArray(), BackupFrames.ReadRecord(input));
+        CollectionAssert.AreEqual("abcdefg"u8.ToArray(), BackupFrames.ReadRecord(input));
+        CollectionAssert.AreEqual(last, BackupFrames.ReadRecord(input));
+        Assert.IsNull(BackupFrames.ReadRecord(input));
+    }
+
+    /// <summary>Enforces the frame limit before reading the payload and accepts a frame at the limit.</summary>
+    [TestMethod]
+    public void ReadRecordMaximumLength()
+    {
+        using var input = new ShortReads([5, .. "hello"u8]);
+        var error = Assert.ThrowsExactly<BackupException>(() => BackupFrames.ReadRecord(input, 4));
+        Assert.AreEqual("frame length 5 exceeds maximum of 4", error.Message);
+        Assert.AreEqual(1L, input.Position);
+        input.Position = 0;
+        CollectionAssert.AreEqual("hello"u8.ToArray(), BackupFrames.ReadRecord(input, 5));
+    }
+
     /// <summary>Reads one byte at a time and propagates an I/O failure during a frame read.</summary>
     [TestMethod]
     [DataRow(false)]
@@ -185,6 +210,7 @@ public sealed class BackupFrameTests
         /// <inheritdoc/>
         public override int Read(Span<byte> buffer)
         {
+            Assert.IsFalse(buffer.IsEmpty);
             CheckFailure();
             return base.Read(buffer[..Math.Min(buffer.Length, 1)]);
         }
@@ -192,6 +218,7 @@ public sealed class BackupFrameTests
         /// <inheritdoc/>
         public override int Read(byte[] buffer, int offset, int count)
         {
+            Assert.IsGreaterThan(0, count);
             CheckFailure();
             return base.Read(buffer, offset, Math.Min(count, 1));
         }

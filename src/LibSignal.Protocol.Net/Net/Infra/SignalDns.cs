@@ -324,7 +324,8 @@ internal sealed class SignalDns
         header[5] = 1;
         using var query = new MemoryStream(512);
         query.Write(header);
-        foreach (string label in host.TrimEnd('.').Split('.'))
+        string name = host.EndsWith('.') ? host[..^1] : host;
+        foreach (string label in name.Split('.'))
         {
             if (label.Length is < 1 or > 63 || label.Any(c => c > 127))
                 throw new ArgumentException("Invalid DNS name.", nameof(host));
