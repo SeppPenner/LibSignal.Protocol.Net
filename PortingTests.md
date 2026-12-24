@@ -1914,10 +1914,10 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `createSubscriber attaches the Donation-Permit header` | open | Body comparison pending. |
-| `putSubscription omits the Donation-Permit header` | open | Body comparison pending. |
-| `createStripeSubscriptionPaymentMethod attaches the Donation-Permit header when a permit is provided` | open | Body comparison pending. |
-| `createStripeOneTimePaymentIntent attaches the Donation-Permit header when a permit is provided` | open | Body comparison pending. |
+| `createSubscriber attaches the Donation-Permit header` | covered | `DonationsApiTests.Endpoint` checks `CreateSubscriberAsync` forwards the supplied permit in the anonymous PUT request. |
+| `putSubscription omits the Donation-Permit header` | covered | `DonationsApiTests.Endpoint` checks `PutSubscriptionAsync` sends only its content type and no permit. |
+| `createStripeSubscriptionPaymentMethod attaches the Donation-Permit header when a permit is provided` | covered | `DonationsApiTests.Endpoint` verifies the supplied permit appears in the Stripe subscription payment-method request. |
+| `createStripeOneTimePaymentIntent attaches the Donation-Permit header when a permit is provided` | covered | `DonationsApiTests.Endpoint` checks the supplied permit appears in the Stripe one-time intent request. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/DecryptedGroupUtil_apply_Test.java`
 
@@ -1975,35 +1975,35 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_GroupChangeField_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
-| `empty_change_set` | open | Body comparison pending. |
-| `not_empty_with_add_member_field_3` | open | Body comparison pending. |
-| `not_empty_with_delete_member_field_4` | open | Body comparison pending. |
-| `not_empty_with_modify_member_roles_field_5` | open | Body comparison pending. |
-| `not_empty_with_modify_profile_keys_field_6` | open | Body comparison pending. |
-| `not_empty_with_add_pending_members_field_7` | open | Body comparison pending. |
-| `not_empty_with_delete_pending_members_field_8` | open | Body comparison pending. |
-| `not_empty_with_promote_delete_pending_members_field_9` | open | Body comparison pending. |
-| `not_empty_with_modify_title_field_10` | open | Body comparison pending. |
-| `not_empty_with_modify_avatar_field_11` | open | Body comparison pending. |
-| `not_empty_with_modify_disappearing_message_timer_field_12` | open | Body comparison pending. |
-| `not_empty_with_modify_attributes_field_13` | open | Body comparison pending. |
-| `not_empty_with_modify_member_access_field_14` | open | Body comparison pending. |
-| `not_empty_with_modify_add_from_invite_link_access_field_15` | open | Body comparison pending. |
-| `not_empty_with_an_add_requesting_member_field_16` | open | Body comparison pending. |
-| `not_empty_with_a_delete_requesting_member_field_17` | open | Body comparison pending. |
-| `not_empty_with_a_promote_requesting_member_field_18` | open | Body comparison pending. |
-| `not_empty_with_a_new_invite_link_password_19` | open | Body comparison pending. |
-| `not_empty_with_modify_description_field_20` | open | Body comparison pending. |
-| `not_empty_with_modify_announcement_field_21` | open | Body comparison pending. |
-| `not_empty_with_add_banned_member_field_22` | open | Body comparison pending. |
-| `not_empty_with_delete_banned_member_field_23` | open | Body comparison pending. |
-| `not_empty_with_promote_pending_pni_aci_members_field_24` | open | Body comparison pending. |
-| `silent_with_modify_member_label_field_26` | open | Body comparison pending. |
-| `not_empty_with_modify_member_label_access_field_27` | open | Body comparison pending. |
-| `not_empty_with_terminate_group_field_28` | open | Body comparison pending. |
-| `silent_with_profile_keys_and_banned_members` | open | Body comparison pending. |
-| `not_silent_with_profile_keys_and_new_members` | open | Body comparison pending. |
+| `ensure_GroupChangeField_knows_about_all_fields_of_DecryptedGroupChange` | covered | `GroupsV2OperationsTests.SchemaInventory` checks every decrypted change field number, with metadata and managed local fields explicitly accounted for. |
+| `empty_change_set` | ported | `GroupsV2OperationsTests.EmptyGroupActions` checks an empty changed-field set for the default decrypted message. |
+| `not_empty_with_add_member_field_3` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 3 alone and checks the named action and its visible classification. |
+| `not_empty_with_delete_member_field_4` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 4 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_member_roles_field_5` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 5 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_profile_keys_field_6` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 6 alone and checks the named action and its silent classification. |
+| `not_empty_with_add_pending_members_field_7` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 7 alone and checks the named action and its visible classification. |
+| `not_empty_with_delete_pending_members_field_8` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 8 alone and checks the named action and its visible classification. |
+| `not_empty_with_promote_delete_pending_members_field_9` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 9 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_title_field_10` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 10 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_avatar_field_11` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 11 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_disappearing_message_timer_field_12` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 12 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_attributes_field_13` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 13 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_member_access_field_14` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 14 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_add_from_invite_link_access_field_15` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 15 alone and checks the named action and its visible classification. |
+| `not_empty_with_an_add_requesting_member_field_16` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 16 alone and checks the named action and its visible classification. |
+| `not_empty_with_a_delete_requesting_member_field_17` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 17 alone and checks the named action and its visible classification. |
+| `not_empty_with_a_promote_requesting_member_field_18` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 18 alone and checks the named action and its visible classification. |
+| `not_empty_with_a_new_invite_link_password_19` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 19 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_description_field_20` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 20 alone and checks the named action and its visible classification. |
+| `not_empty_with_modify_announcement_field_21` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 21 alone and checks the named action and its visible classification. |
+| `not_empty_with_add_banned_member_field_22` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 22 alone and checks the named action and its silent classification. |
+| `not_empty_with_delete_banned_member_field_23` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 23 alone and checks the named action and its visible classification. |
+| `not_empty_with_promote_pending_pni_aci_members_field_24` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 24 alone and checks the named action and its visible classification. |
+| `silent_with_modify_member_label_field_26` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 26 alone and checks the named action and its silent classification. |
+| `not_empty_with_modify_member_label_access_field_27` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 27 alone and checks the named action and its visible classification. |
+| `not_empty_with_terminate_group_field_28` | ported | `GroupsV2OperationsTests.IncludesGroupAction` sets decrypted field 28 alone and checks the named action and its visible classification. |
+| `silent_with_profile_keys_and_banned_members` | ported | `DecryptedGroupChangeTests.SilentProfileKeyCombinations` requires profile keys plus new bans to be silent and nonempty. |
+| `not_silent_with_profile_keys_and_new_members` | ported | `DecryptedGroupChangeTests.SilentProfileKeyCombinations` requires profile keys plus new members to be visible and nonempty. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/DecryptedGroupUtilTest.kt`
 
@@ -2058,33 +2058,33 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_GroupChangeUtil_knows_about_all_fields_of_GroupChange_Actions` | open | Body comparison pending. |
-| `empty_change_set` | open | Body comparison pending. |
-| `not_empty_with_add_member_field_3` | open | Body comparison pending. |
-| `not_empty_with_delete_member_field_4` | open | Body comparison pending. |
-| `not_empty_with_modify_member_roles_field_5` | open | Body comparison pending. |
-| `not_empty_with_modify_profile_keys_field_6` | open | Body comparison pending. |
-| `not_empty_with_add_pending_members_field_7` | open | Body comparison pending. |
-| `not_empty_with_delete_pending_members_field_8` | open | Body comparison pending. |
-| `not_empty_with_promote_delete_pending_members_field_9` | open | Body comparison pending. |
-| `not_empty_with_modify_title_field_10` | open | Body comparison pending. |
-| `not_empty_with_modify_avatar_field_11` | open | Body comparison pending. |
-| `not_empty_with_modify_disappearing_message_timer_field_12` | open | Body comparison pending. |
-| `not_empty_with_modify_attributes_field_13` | open | Body comparison pending. |
-| `not_empty_with_modify_member_access_field_14` | open | Body comparison pending. |
-| `not_empty_with_modify_add_from_invite_link_field_15` | open | Body comparison pending. |
-| `not_empty_with_add_requesting_members_field_16` | open | Body comparison pending. |
-| `not_empty_with_delete_requesting_members_field_17` | open | Body comparison pending. |
-| `not_empty_with_promote_requesting_members_field_18` | open | Body comparison pending. |
-| `not_empty_with_promote_requesting_members_field_19` | open | Body comparison pending. |
-| `not_empty_with_modify_description_field_20` | open | Body comparison pending. |
-| `not_empty_with_modify_description_field_21` | open | Body comparison pending. |
-| `not_empty_with_add_banned_member_field_22` | open | Body comparison pending. |
-| `not_empty_with_delete_banned_member_field_23` | open | Body comparison pending. |
-| `not_empty_with_promote_pending_pni_aci_members_field_24` | open | Body comparison pending. |
-| `not_empty_with_modify_member_label_field_26` | open | Body comparison pending. |
-| `not_empty_with_modify_member_label_access_field_27` | open | Body comparison pending. |
-| `not_empty_with_terminate_group_field_28` | open | Body comparison pending. |
+| `ensure_GroupChangeUtil_knows_about_all_fields_of_GroupChange_Actions` | covered | `GroupsV2OperationsTests.SchemaInventory` checks encrypted action field numbers 1 through 28. |
+| `empty_change_set` | ported | `GroupsV2OperationsTests.EmptyGroupActions` checks an empty default encrypted action message. |
+| `not_empty_with_add_member_field_3` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 3 alone and verifies the change is nonempty. |
+| `not_empty_with_delete_member_field_4` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 4 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_member_roles_field_5` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 5 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_profile_keys_field_6` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 6 alone and verifies the change is nonempty. |
+| `not_empty_with_add_pending_members_field_7` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 7 alone and verifies the change is nonempty. |
+| `not_empty_with_delete_pending_members_field_8` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 8 alone and verifies the change is nonempty. |
+| `not_empty_with_promote_delete_pending_members_field_9` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 9 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_title_field_10` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 10 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_avatar_field_11` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 11 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_disappearing_message_timer_field_12` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 12 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_attributes_field_13` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 13 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_member_access_field_14` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 14 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_add_from_invite_link_field_15` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 15 alone and verifies the change is nonempty. |
+| `not_empty_with_add_requesting_members_field_16` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 16 alone and verifies the change is nonempty. |
+| `not_empty_with_delete_requesting_members_field_17` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 17 alone and verifies the change is nonempty. |
+| `not_empty_with_promote_requesting_members_field_18` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 18 alone and verifies the change is nonempty. |
+| `not_empty_with_promote_requesting_members_field_19` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 19 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_description_field_20` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 20 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_description_field_21` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 21 alone and verifies the change is nonempty. |
+| `not_empty_with_add_banned_member_field_22` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 22 alone and verifies the change is nonempty. |
+| `not_empty_with_delete_banned_member_field_23` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 23 alone and verifies the change is nonempty. |
+| `not_empty_with_promote_pending_pni_aci_members_field_24` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 24 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_member_label_field_26` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 26 alone and verifies the change is nonempty. |
+| `not_empty_with_modify_member_label_access_field_27` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 27 alone and verifies the change is nonempty. |
+| `not_empty_with_terminate_group_field_28` | covered | `GroupsV2OperationsTests.IncludesGroupAction` sets encrypted action field 28 alone and verifies the change is nonempty. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupChangeUtil_resolveConflict_decryptedOnly_Test.java`
 
@@ -2587,13 +2587,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `givenASubscriberId_whenIGetASuccessfulResponse_thenItIsMappedWithTheCorrectStatusCodeAndNonEmptyObject` | open | Body comparison pending. |
-| `givenASubscriberId_whenIGetAnUnsuccessfulResponse_thenItIsMappedWithTheCorrectStatusCodeAndEmptyObject` | open | Body comparison pending. |
-| `givenAPermitProvider_whenICreateDonationIntent_thenTheProvidersPermitIsForwarded` | open | Body comparison pending. |
-| `givenAPermitProvider_whenICreateStripeSubscriptionPaymentMethod_thenTheProvidersPermitIsForwarded` | open | Body comparison pending. |
-| `givenAPermitProvider_whenICreateSubscriber_thenTheProvidersPermitIsForwarded` | open | Body comparison pending. |
-| `givenAFailingPermitProvider_whenICreateSubscriber_thenItFailsAndNoSubscriberIsCreated` | open | Body comparison pending. |
-| `whenIPutSubscription_thenNoPermitIsEverAttached` | open | Body comparison pending. |
+| `givenASubscriberId_whenIGetASuccessfulResponse_thenItIsMappedWithTheCorrectStatusCodeAndNonEmptyObject` | covered | `DonationsApiTests.Endpoint` checks the subscriber path and returns a populated typed response from status 200. |
+| `givenASubscriberId_whenIGetAnUnsuccessfulResponse_thenItIsMappedWithTheCorrectStatusCodeAndEmptyObject` | covered | `DonationsApiTests.Endpoint` checks an HTTP 403 produces a typed status exception from the same subscriber lookup. |
+| `givenAPermitProvider_whenICreateDonationIntent_thenTheProvidersPermitIsForwarded` | covered | `DonationsServiceTests.ForwardsPermit` checks the original USD 500 amount, CARD method, level and provider permit. |
+| `givenAPermitProvider_whenICreateStripeSubscriptionPaymentMethod_thenTheProvidersPermitIsForwarded` | covered | `DonationsServiceTests.ForwardsPermit` checks the subscriber, CARD method and provider permit. |
+| `givenAPermitProvider_whenICreateSubscriber_thenTheProvidersPermitIsForwarded` | covered | `DonationsServiceTests.ForwardsPermit` checks the subscriber path, PUT method and provider permit. |
+| `givenAFailingPermitProvider_whenICreateSubscriber_thenItFailsAndNoSubscriberIsCreated` | covered | `DonationsServiceTests.RejectedPermitPreventsSubscriberCreation` checks status 429 and verifies the socket is never connected. |
+| `whenIPutSubscription_thenNoPermitIsEverAttached` | covered | `DonationsApiTests.Endpoint` checks the permit-free refresh constructs a distinct PUT with no permit header. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/storage/SignalContactRecordTest.java`
 
@@ -2613,9 +2613,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `given an active subscription, when I check isPaymentFailure, then I expect false` | open | Body comparison pending. |
-| `given an absent processor and payment method, when I decode, then I expect the fallback values` | open | Body comparison pending. |
-| `given no active subscription, when I check isInProgress, then I expect false` | open | Body comparison pending. |
+| `given an active subscription, when I check isPaymentFailure, then I expect false` | covered | `DonationsServiceTests.ReadsSubscriptionState` sends the literal upstream JSON and checks the active flag and absence of payment failure. |
+| `given an absent processor and payment method, when I decode, then I expect the fallback values` | covered | `DonationsServiceTests.ReadsSubscriptionState` checks the omitted fields default to STRIPE and UNKNOWN. |
+| `given no active subscription, when I check isInProgress, then I expect false` | covered | `DonationsServiceTests.ReadsSubscriptionState` checks an absent subscription and absent charge failure do not report an in-progress payment. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/util/CredentialsProviderTest.kt`
 
@@ -2629,16 +2629,16 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `absent_are_equal` | open | Body comparison pending. |
-| `first_non_absent_not_equal` | open | Body comparison pending. |
-| `second_non_absent_not_equal` | open | Body comparison pending. |
-| `equal_contents` | open | Body comparison pending. |
-| `in_equal_contents` | open | Body comparison pending. |
-| `hash_code_absent` | open | Body comparison pending. |
-| `or_singleAbsent` | open | Body comparison pending. |
-| `or_multipleAbsent` | open | Body comparison pending. |
-| `or_firstHasValue` | open | Body comparison pending. |
-| `or_secondHasValue` | open | Body comparison pending. |
+| `absent_are_equal` | not applicable | Compares two empty Java Optional byte arrays. Managed callers use nullable values and have no Optional equality helper. |
+| `first_non_absent_not_equal` | not applicable | Compares present and empty Java Optional byte arrays in that order. No Optional equality interface is exposed in the managed library. |
+| `second_non_absent_not_equal` | not applicable | Compares empty and present Java Optional byte arrays in the reverse order. No Optional equality interface is exposed in the managed library. |
+| `equal_contents` | not applicable | Checks Java Optional equality and hashing for cloned byte arrays. Managed storage models use their own value equality, exercised in `SignalStorageTests.ContactEquality`. |
+| `in_equal_contents` | not applicable | Checks Java Optional hashes for two distinct byte arrays. Managed storage records use protobuf content equality and hashing. |
+| `hash_code_absent` | not applicable | Checks the Java Optional helper defines hash zero for absence. Managed record hashing has no Optional helper contract. |
+| `or_singleAbsent` | not applicable | Checks Java Optional varargs fallback with one empty argument. Managed callers use built-in nullable coalescing. |
+| `or_multipleAbsent` | not applicable | Checks Java Optional varargs fallback with two empty arguments. Managed callers use built-in nullable coalescing. |
+| `or_firstHasValue` | not applicable | Checks the first present Java Optional prevents fallback. Managed callers use built-in nullable coalescing. |
+| `or_secondHasValue` | not applicable | Checks Java Optional varargs fallback reaches the second argument. Managed callers use built-in nullable coalescing. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/websocket/SignalWebSocketTest.kt`
 

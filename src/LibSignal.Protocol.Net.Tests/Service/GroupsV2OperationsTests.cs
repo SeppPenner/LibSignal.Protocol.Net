@@ -545,7 +545,20 @@ public sealed class GroupsV2OperationsTests
             Assert.IsTrue(GroupChangeUtil.IsEmpty(change));
             SetAction(change, field);
             Assert.IsFalse(GroupChangeUtil.IsEmpty(change));
+            if (field <= 28)
+            {
+                Assert.IsTrue(GroupChangeUtil.GetChangedFields(change).SetEquals([(GroupChangeField)field]));
+                Assert.AreEqual(field is 6 or 22 or 26, GroupChangeUtil.IsSilent(change));
+            }
         }
+    }
+
+    /// <summary>Recognizes action lists with no populated fields in either schema.</summary>
+    [TestMethod]
+    public void EmptyGroupActions()
+    {
+        Assert.IsTrue(GroupChangeUtil.IsEmpty(new Actions()));
+        Assert.IsEmpty(GroupChangeUtil.GetChangedFields(new DecryptedGroupChange()));
     }
 
     /// <summary>Supplies every non-metadata action field for both change schemas.</summary>

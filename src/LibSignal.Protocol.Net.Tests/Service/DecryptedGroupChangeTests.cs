@@ -379,6 +379,24 @@ public sealed class DecryptedGroupChangeTests
         Assert.IsFalse(GroupChangeUtil.IsSilent(change));
     }
 
+    /// <summary>Classifies mixed profile-key updates according to the accompanying membership action.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void SilentProfileKeyCombinations(bool addBan)
+    {
+        var change = new DecryptedGroupChange();
+        change.ModifiedProfileKeys.Add(Member(A));
+        if (addBan)
+            change.NewBannedMembers.Add(new DecryptedBannedMember());
+        else
+            change.NewMembers.Add(Member(B));
+
+        Assert.IsTrue(GroupChangeUtil.GetChangedFields(change).SetEquals(
+            [GroupChangeField.ProfileKeys, addBan ? GroupChangeField.BannedMembers : GroupChangeField.Members]));
+        Assert.AreEqual(addBan, GroupChangeUtil.IsSilent(change));
+    }
+
     /// <summary>Applies compound membership and access updates while keeping untouched state in order.</summary>
     [TestMethod]
     public void AppliesCompoundChanges()
