@@ -252,6 +252,9 @@ For primary phone registration, call `ServiceRegistrationSession.StartAsync`, su
 any requested challenge, then call `RequestCodeAsync` and `VerifyCodeAsync`.
 Save the output of `PreparedPhoneRegistration.Generate` before calling
 `RegisterAsync`. A successful response supplies the service-assigned ACI and PNI.
+Use `StartOrResumeAsync` when you have a saved verification session.
+`PreparedPhoneRegistration.RegisterWithRecoveryAsync` uses a recovery password
+and accepts an optional SVR key for registration lock.
 
 For a number change, call the primary device's
 `SignalServiceAccountManager.ChangeNumberAsync` with a verification session ID or
@@ -264,6 +267,16 @@ pending attempt in the same transaction. On restart, call
 On linked devices, pass authenticated receive results to `LinkedNumberChange.Read`
 with the most recent applied sync server timestamp. Persist the returned timestamp
 with the new PNI and request PNI rotation through `RefreshPreKeysAsync`.
+
+For link and sync, generate a key with `LinkedDeviceTransfer.GenerateArchiveKey`
+and put its serialized bytes in `ProvisioningAccount.EphemeralBackupKey`. After
+the secondary registers, call `PublishArchiveAsync` with that key and a stream of
+length-delimited backup frames. The secondary uses `WaitForArchiveAsync` and
+`OpenArchiveAsync` to validate and open the frame stream before importing it.
+
+Use `AccountUsernameLink.ToUrl` to share a confirmed username link. To open one,
+parse it with `UsernameLinkComponents.Parse` and call `ResolveUsernameLinkAsync`
+with an anonymous `UsernameApi` configured on the account manager.
 
 The secondary uploads its v2 public key and puts the key hash and preshared key in its QR code. The primary checks the downloaded public key against that QR code hash before encrypting its serialized provisioning message.
 

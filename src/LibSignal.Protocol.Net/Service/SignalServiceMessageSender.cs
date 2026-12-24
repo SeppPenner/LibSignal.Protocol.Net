@@ -309,6 +309,15 @@ public sealed class SignalServiceMessageSender
 
     internal bool IsPrimaryFor(Aci aci) => local == aci.ToServiceId() && device == Primary;
 
+    /// <summary>Notifies linked devices that they should refresh the name of the given device.</summary>
+    public Task<SendMessageResult> SendDeviceNameChangeAsync(DeviceId changed, CancellationToken cancellationToken = default) =>
+        SendSyncAsync(new SyncMessage { DeviceNameChange = new() { DeviceId = changed.Value } },
+            NowTimestamp(), false, cancellationToken);
+
+    /// <summary>Notifies linked devices to refresh the account's username and link.</summary>
+    public Task<SendMessageResult> SendUsernameChangeAsync(CancellationToken cancellationToken = default) =>
+        SendSyncAsync(new SyncMessage { UsernameChange = new() }, NowTimestamp(), false, cancellationToken);
+
     /// <summary>Sends a sender-key group envelope after distributing keys to every eligible device.</summary>
     public async Task<IReadOnlyList<SendMessageResult>> SendGroupAsync(Guid distributionId, IReadOnlyCollection<ServiceId> recipients,
         ulong timestamp, Content content, Func<IReadOnlyCollection<ServiceId>, SealedSenderAccess> groupAccess,

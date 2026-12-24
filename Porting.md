@@ -643,6 +643,8 @@ passes 2,621 unit cases and 84 interop cases in each configuration, with zero
 warnings or skips.
 The Groups v2 parity and messaging progress verification passes 2,629 unit
 cases and 84 interop cases in each configuration, with zero warnings or skips.
+The registration, linking and username workflow verification passes 2,640 unit
+cases and 84 interop cases in each configuration, with zero warnings or skips.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
@@ -687,6 +689,18 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/crypto/EnvelopeContent.java` | ported | Stage 9a encrypted and exceptional plaintext content. |
 | `api/crypto/EnvelopeMetadata.kt` | ported | Stage 9a local processing fields and protobuf conversion. |
 | `api/crypto/ContentHint.java` | ported | Stage 9a hint mapping, reused by encrypted sends and retry receipts. |
+| `api/crypto/SignalSessionBuilder.java` | ported | Asynchronous adapter builds sessions from validated bundles. |
+| `api/crypto/SignalSessionCipher.java` | ported | Session adapter exposes encryption, decryption and peer registration and session version. |
+| `api/crypto/SignalGroupSessionBuilder.java` | ported | Adapter creates and applies sender key distributions. |
+| `api/crypto/SignalGroupCipher.java` | ported | Adapter encrypts and decrypts with a sender key store. |
+| `api/crypto/SignalSealedSessionCipher.java` | ported | Stage 9a adapter uses managed sealed sender and the receiver validates certificate and inner sender. |
+| `api/crypto/UntrustedIdentityException.java` | ported | The protocol exception carries the untrusted identity and the sender preserves it in its failure result. |
+| `internal/push/PushTransportDetails.java` | ported | Pads to the Android message length buckets and removes the sentinel before parsing. |
+| `api/push/PushTransportDetailsTest.kt` | ported | `ServicePaddingTests` checks all lengths in the first three buckets and verifies the round trip. |
+| `api/push/DistributionId.java` | ported | The service sender and sender key store use `Guid` for distribution IDs. |
+| `api/push/ServiceIdType.java` | ported | `ServiceIdKind` selects ACI and PNI on the wire and in stores. |
+| `api/push/ServiceIds.java` | ported | The service receiver and store compare typed ACI and PNI values from `ServiceIdentifiers`. |
+| `api/push/SignalServiceAddress.java` | ported | `ServiceId` and `ProtocolAddress` provide typed addressing, with E.164 retained in message metadata. |
 | `api/SignalServiceAccountDataStore.java` | ported | Asynchronous protocol stores and linked-device state. |
 | `api/SignalServiceDataStore.java` | ported | Resolves separate ACI and PNI stores. |
 | `api/SignalServicePreKeyStore.kt` | ported | Tracks superseded one-time Curve25519 prekeys and prunes them by age. |
@@ -694,11 +708,56 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/SignalServiceSenderKeyStore.java` | ported | Stores sender keys and per-device distribution history. |
 | `api/SignalServiceSessionStore.java` | ported | Finds active sessions and archives superseded sessions. |
 | `api/SignalSessionLock.java` | ported | Asynchronous lock with a disposable lease. |
+| `api/messages/AttachmentUploader.kt` | ported | Reuses the Stage 9b encrypted and resumable upload path and transfers already encrypted link archives. |
+| `api/messages/EnvelopeResponse.kt` | ported | Retains the delivery callback and timestamp even when parsing fails. |
 | `api/messages/EnvelopeContentValidator.kt` | ported | Checks Android plaintext, envelope, data, story, edit, receipt, typing, call and linked-device sync rules before processing the message. |
+| `api/messages/SendMessageResult.java` | ported | Typed delivery results with device IDs, unidentified state, sync eligibility and failures. |
+| `api/messages/SignalServiceAttachment.kt` | ported | Shared attachment contract for local sources and remote pointers. |
+| `api/messages/SignalServiceAttachmentPointer.kt` | ported | Converts attachment pointers, integrity metadata and CDN references. |
+| `api/messages/SignalServiceAttachmentRemoteId.kt` | ported | Models numeric v2 IDs and v4 object keys. |
+| `api/messages/SignalServiceAttachmentStream.kt` | ported | Holds upload source, size, progress, metadata and cancellation. |
+| `api/messages/SignalServiceDataMessage.kt` | ported | Stage 9a conversion reused for delivery and transcript data. |
+| `api/messages/SignalServiceEditMessage.kt` | ported | Carries the target timestamp and modified data message. |
+| `api/messages/SignalServiceGroupV2.java` | ported | Uses the group master key, revision and optional signed change in the message context. |
+| `api/messages/SignalServiceMessageLimits.kt` | ported | Checks message size and inline body limits. |
+| `api/messages/SignalServiceMetadata.java` | ported | Converts authenticated service IDs, device, timing and delivery metadata. |
+| `api/messages/SignalServicePreview.java` | ported | Linked preview metadata and its optional attachment. |
+| `api/messages/SignalServiceReceiptMessage.java` | ported | Distinguishes delivery, read and viewed receipts and preserves message timestamps. |
+| `api/messages/SignalServiceStickerManifest.java` | ported | Typed sticker manifest and CDN retrieval. |
+| `api/messages/SignalServiceStoryMessage.java` | ported | Builds stories with media, text, group context and reply permissions. |
+| `api/messages/SignalServiceStoryMessageRecipient.java` | ported | Preserves distribution membership and reply permissions when syncing stories. |
+| `api/messages/SignalServiceTextAttachment.java` | ported | Converts story text, style, gradients, colors and previews. |
+| `api/messages/SignalServiceTypingMessage.java` | ported | Sends and validates online-only typing updates. |
+| `api/messages/calls/AnswerMessage.java` | ported | Encodes call answer signaling. |
+| `api/messages/calls/BusyMessage.java` | ported | Encodes call busy signaling. |
+| `api/messages/calls/CallingResponse.java` | ported | Preserves status and response data or the HTTP failure. |
+| `api/messages/calls/HangupMessage.java` | ported | Encodes and validates hangup signaling. |
+| `api/messages/calls/IceUpdateMessage.java` | ported | Encodes and decodes repeated ICE updates. |
+| `api/messages/calls/OfferMessage.java` | ported | Encodes a typed call offer. |
+| `api/messages/calls/OpaqueMessage.java` | ported | Preserves opaque calling bytes and urgency. |
+| `api/messages/calls/SignalServiceCallMessage.java` | ported | Sends individual and group call signaling using the typed payloads. |
+| `api/messages/calls/TurnServerInfo.kt` | ported | Reads TURN details through the existing account endpoint. |
+| `api/messages/shared/SharedContact.java` | ported | Converts shared contact details and avatar pointers in data messages. |
+| `api/messages/multidevice/BlockedListMessage.kt` | ported | Converts the linked-device blocked list payload. |
+| `api/messages/multidevice/ConfigurationMessage.java` | ported | Exposes presence-preserving sync preferences. |
+| `api/messages/multidevice/ContactsMessage.java` | ported | Sends the contacts attachment pointer and completion flag. |
 | `api/messages/multidevice/DeviceContact.kt` | ported | Stage 9a contact framing model. |
 | `api/messages/multidevice/DeviceContactAvatar.kt` | ported | Stage 9a bounded inline avatar stream. |
 | `api/messages/multidevice/DeviceContactsReader.kt` | ported | Stage 9a reader advances past unread avatar bytes. |
 | `api/messages/multidevice/DeviceContactsWriter.kt` | ported | Stage 9a writer frames contacts and inline avatar data. |
+| `api/messages/multidevice/DeviceInfo.kt` | ported | Typed device data and authenticated name and creation-time decoding. |
+| `api/messages/multidevice/KeysMessage.kt` | ported | Converts linked-device key sync with field presence. |
+| `api/messages/multidevice/MessageRequestResponseMessage.java` | ported | Converts request replies for individuals or groups. |
+| `api/messages/multidevice/OutgoingPaymentMessage.java` | ported | Preserves outgoing payment sync fields. |
+| `api/messages/multidevice/ReadMessage.java` | ported | Converts read references with sender IDs and timestamps. |
+| `api/messages/multidevice/RegisterAsSecondaryDeviceResponse.kt` | ported | Reads the assigned secondary device from the registration response. |
+| `api/messages/multidevice/RequestMessage.java` | ported | Sends typed linked-device sync requests. |
+| `api/messages/multidevice/SentTranscriptMessage.java` | ported | Converts and sends direct, group, edit and story transcripts. |
+| `api/messages/multidevice/SignalServiceSyncMessage.java` | ported | Wraps all sync protobuf cases and provides typed conversion and padded delivery. |
+| `api/messages/multidevice/StickerPackOperationMessage.java` | ported | Converts sticker pack sync operations. |
+| `api/messages/multidevice/VerifiedMessage.java` | ported | Sends the cover message and syncs verification state. |
+| `api/messages/multidevice/ViewedMessage.java` | ported | Converts viewed message references. |
+| `api/messages/multidevice/ViewOnceOpenMessage.java` | ported | Converts view-once open notifications. |
 | `api/messages/multidevice/DeviceContactsReaderTest.kt` | ported | Stage 9a `DeviceContactsTests` checks round trips and stream alignment. |
 | `api/messages/EnvelopeContentValidatorTest.kt` | ported | Stage 9a `EnvelopeContentValidatorTests` combines the Android cases into table-driven fixtures. |
 | `src/main/protowire/MessageProcessing.proto` | ported | Stage 9a generated schema used by the receive pipeline to persist complete messages. |
@@ -742,25 +801,48 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/groupsv2/TestZkGroupServer.java` | ported | Uses local server parameters to issue and verify profile credentials, signatures and endorsements. |
 | `api/groupsv2/ProtoTestUtils.java` | not applicable | Google.Protobuf descriptors provide the field metadata directly. |
 | `api/groupsv2/ProtobufTestUtils.java` | not applicable | Managed tests use schema descriptors and native protobuf equality. |
-| `api/SignalServiceAccountManager.java` | partially ported | Builds on the existing account, Groups v2, registration and SVR APIs. The managed facade supplies account setup and maintenance workflows. Android's account consistency scheduler and in-flight request cancellation helper are outside the current facade. |
+| `api/SignalServiceAccountManager.java` | ported | Builds on the existing account, Groups v2, registration and SVR APIs. The facade supplies account setup, identity consistency, network checks and cancellation of active REST requests. |
 | `api/push/ServiceIdTests.kt` | ported | All seven text and binary test methods run against Android-compatible service identifier parsing. |
+| `api/account/AccountApi.kt` | ported | Stage 9b requests reused for attributes, account identity, registration lock, account deletion and username changes. |
+| `api/account/AccountAttributes.kt` | ported | Typed account registration, capabilities and privacy fields. |
 | `api/account/ChangePhoneNumberRequest.kt` | ported | Stage 9b request reused with per-device PNI key generation and encrypted sync updates. |
+| `api/account/DeviceAttributes.kt` | ported | Stage 9b registration DTO reused when adding a secondary device. |
+| `api/account/PreKeyCollection.kt` | ported | Prepared private keys and the matching registration key collection. |
+| `api/account/PreKeyUpload.kt` | ported | Reuses the Stage 9b upload shape with independent key-family refreshes. |
+| `api/push/SignedPreKeyEntity.kt` | ported | Encodes the typed public key, ID and signature sent to the service. |
+| `api/push/UsernameLinkComponents.kt` | ported | Preserves the binary order of entropy and handle in public username links. |
 | `api/cds/CdsiV2Service.java` | ported | Stage 9b attested transport reused. The account manager fetches authorization and preserves token persistence order. |
 | `api/svr/SecureValueRecoveryV2.kt` | ported | Stage 9b PIN backup and restore, with exposure state persisted before finishing through the account manager. |
 | `api/svr/SecureValueRecoveryV3.kt` | ported | Stage 9b credential fetch matches the pinned app's legacy SVR3 surface. |
 | `api/services/ProfileService.java` | ported | Stage 9b profile operations reused for authenticated field decryption, credentials, and avatar uploads. |
+| `api/profiles/AvatarUploadParams.java` | ported | Stage 9b avatar upload form and fields. |
+| `api/profiles/ProfileAndCredential.java` | ported | Wraps profile response and locally verified profile key credential. |
+| `api/profiles/SignalServiceProfile.kt` | ported | Typed encrypted profile fields and public metadata. |
+| `api/profiles/SignalServiceProfileWrite.kt` | ported | Applies authenticated encryption and field padding before writing a profile. |
 | `internal/crypto/PrimaryProvisioningCipher.kt` | ported | Stage 9a typed legacy envelope encryption, reused when adding a linked device. |
 | `internal/crypto/SecondaryProvisioningCipher.kt` | ported | Stage 9a authenticated envelope parsing, reused before generating the new device's keys. |
+| `api/provisioning/ProvisioningMessage.kt` | ported | Builds and reads the provision message, including optional backup material. |
+| `api/provisioning/ProvisioningSocket.kt` | ported | Receives and acknowledges the provisioning address and the encrypted message. |
+| `api/provisioning/RestoreMethod.kt` | ported | Stage 9b exposes the primary device restore selection request with its opaque token. |
 | `core/util-jvm/.../crypto/DeviceNameCipher.kt` | ported | Device-name AES-CTR with HMAC-derived synthetic IV and key, using the original protobuf schema. |
 | `core/util-jvm/.../crypto/DeviceNameCipherTest.kt` | ported | UTF-8 round trip, rejecting modified ciphertext, wrong key and invalid protobuf. |
 | `lib/network/.../api/RegistrationApiV2.kt` | ported | Stage 9b endpoints reused for verification and account or linked-device creation. |
 | `lib/network/.../api/LinkDeviceApi.kt` | ported | Stage 9b endpoints reused to provision legacy and post-quantum devices and wait for confirmation. |
-| `app/.../registration/data/RegistrationRepository.kt` | partially ported | Prepares device keys and drives verification and registration. The app's UI, backup selection and post-registration database effects remain app responsibilities. |
-| `app/.../linkdevice/LinkDeviceRepository.kt` | partially ported | Primary provisioning, secondary claim, device naming and in-memory setup. App-managed archive restoration is outside this workflow. |
+| `api/link/LinkedDeviceVerificationCodeResponse.kt` | ported | Returns the provisioning code and confirmation token. |
+| `api/link/SetLinkedDeviceTransferArchiveRequest.kt` | ported | Publishes an archive or a transfer decision for a specific linked registration. |
+| `api/link/TransferArchiveError.kt` | ported | Sends and reads relink and continue-without-upload decisions. |
+| `api/link/TransferArchiveResponse.kt` | ported | Uses the returned CDN location for authenticated archive download. |
+| `api/link/WaitForLinkedDeviceResponse.kt` | ported | Preserves the registration identifier and decrypts device metadata after confirmation. |
+| `app/.../registration/data/RegistrationRepository.kt` | ported | Starts and resumes verification, registers with a code or recovery proof, installs device keys and exposes restore selection. Apps supply UI and Android push integration and persist their registration and backup state. |
+| `app/.../linkdevice/LinkDeviceRepository.kt` | ported | Provisions and confirms a link, decodes encrypted metadata and exchanges validated link archives. Apps import authenticated backup frames into their database and schedule device maintenance. |
+| `app/.../linkdevice/LinkDeviceRepositoryTest.kt` | ported | Checks replacement forms for expired locations, continued uploads after transient failures and immediate return of rejected uploads. |
+| `app/.../jobs/AccountConsistencyWorkerJob.kt` | ported | Checks the registered ACI and optional PNI against their profile identities. Apps schedule checks and decide how to persist a re-registration requirement. |
 | `app/.../components/settings/app/changenumber/ChangeNumberRepository.kt` | ported | Prepares distinct per-device registrations, persists the attempt before sending, repairs linked sessions and installs the confirmed number and PNI through a replaceable store. Apps own database updates and scheduling after commit. |
 | `app/.../migrations/FixChangeNumberErrorMigrationJob.kt` | ported | Reconciles a saved attempt against the account number and the reported PNI public identity. Apps decide when to run reconciliation. |
 | `app/.../messages/SyncMessageProcessor.kt` (PNI change) | ported | Accepts a fresh authenticated update from the primary, validates the serializations and signatures, and installs the new PNI without replacing ACI sessions. Tests use actual ciphertext exchanged between two in-process devices. |
-| `app/.../profiles/manage/UsernameRepository.kt` | partially ported | Reserves candidates, confirms with a ZK proof, manages encrypted links. Android persistence and UI are app responsibilities. |
+| `app/.../profiles/manage/UsernameRepository.kt` | partially ported | Supports exact and candidate reservations, reclaim, current link updates, decoding and anonymous resolution. Consistency eligibility is covered. The consecutive-mismatch state is pending verification. |
+| `app/.../profiles/manage/UsernameRepositoryTest.kt` | ported | Rejects a one-character link payload and checks eligibility for primary and linked devices with and without storage sync. |
+| `api/keys/KeysApi.kt` | ported | Stage 9b prekey operations supply the sender and refresh workflows. |
 | `app/.../crypto/PreKeyUtil.java` | ported | Generates batches with distinct IDs, persists private records, retains historical keys and prunes stale records. |
 | `app/.../crypto/storage/PreKeyMetadataStore.kt` | ported | Replaceable refresh metadata with an in-memory implementation. |
 | `app/.../jobs/PreKeysSyncJob.kt` | ported | Replenishes one-time keys, rotates repeated-use keys and checks consistency for forced refresh. Stores the PNI override across failures and exposes the refresh-due predicate. Apps provide scheduling and job persistence. |

@@ -74,6 +74,26 @@ public sealed record PreparedPhoneRegistration(string Password, PreparedDeviceId
             PreparedDeviceIdentity.Generate(timeProvider: timeProvider), new ProfileKey(RandomNumberGenerator.GetBytes(32)),
             AccountEntropyPool.Generate());
 
+    /// <summary>Registers a phone number using a recovery password and an optional restored registration-lock key.</summary>
+    public Task<RegisteredAccountV2> RegisterWithRecoveryAsync(RegistrationApiV2 api, E164 number, string recoveryPassword,
+        RegistrationAccountAttributesV2 attributes, SvrKey? lockKey = null, string? fcmToken = null,
+        bool skipDeviceTransfer = false, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(recoveryPassword);
+        if (lockKey is not null)
+            attributes = attributes with { RegistrationLock = Convert.ToHexStringLower(lockKey.DeriveRegistrationLock()) };
+        var request = CreateRequest(number, attributes, fcmToken, skipDeviceTransfer) with { RecoveryPassword = recoveryPassword };
+        return api.RegisterAccountAsync(request, cancellationToken);
+    }
+
+    internal RegisterAccountV2Request CreateRequest(E164 number, RegistrationAccountAttributesV2 attributes, string? fcmToken,
+        bool skipDeviceTransfer) =>
+        new(Password, attributes with
+        {
+            RegistrationId = checked((int)Aci.RegistrationId), PniRegistrationId = checked((int)Pni.RegistrationId),
+            UnidentifiedAccessKey = ProfileKey.DeriveAccessKey()
+        }, Aci.ToRegistrationKeys(), number, Pni.ToRegistrationKeys(), FcmToken: fcmToken, SkipDeviceTransfer: skipDeviceTransfer);
+
     /// <summary>Installs the registered account material in memory and persists initial prekey metadata when requested.</summary>
     public async Task<InMemorySignalServiceDataStore> CreateStoresAsync(RegisteredAccountV2 registered,
         IPreKeyRefreshStateStore? metadata = null)
@@ -123,6 +143,25 @@ public sealed class ServiceRegistrationSession
         CancellationToken cancellationToken = default) =>
         new(api, number, await api.GetSessionAsync(sessionId, cancellationToken).ConfigureAwait(false));
 
+    /// <summary>Reuses a saved verification session for the same number or restarts an expired session.</summary>
+    public static async Task<ServiceRegistrationSession> StartOrResumeAsync(RegistrationApiV2 api, E164 number,
+        string? savedSessionId, E164? savedNumber, string? pushToken = null, string? mcc = null, string? mnc = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrEmpty(savedSessionId) && savedNumber == number)
+        {
+            try
+            {
+                return await ResumeAsync(api, number, savedSessionId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (RegistrationV2StatusException error) when (error.Failure == RegistrationV2Failure.SessionNotFound)
+            {
+            }
+        }
+        var created = await api.CreateSessionAsync(number, pushToken, mcc, mnc, cancellationToken).ConfigureAwait(false);
+        return new(api, number, created);
+    }
+
     /// <summary>Submits a captcha or push challenge response for this session.</summary>
     public Task<RegistrationSessionResponseV2> SubmitChallengeAsync(string? captcha = null, string? pushChallenge = null,
         string? pushToken = null, CancellationToken cancellationToken = default) =>
@@ -146,13 +185,10 @@ public sealed class ServiceRegistrationSession
         {
             if (!State.Metadata.Verified)
                 throw new InvalidOperationException("The session must be verified before registering the account.");
-            var request = new RegisterAccountV2Request(prepared.Password, attributes with
+            var request = prepared.CreateRequest(Number, attributes, fcmToken, skipDeviceTransfer) with
             {
-                RegistrationId = checked((int)prepared.Aci.RegistrationId),
-                PniRegistrationId = checked((int)prepared.Pni.RegistrationId),
-                UnidentifiedAccessKey = prepared.ProfileKey.DeriveAccessKey()
-            }, prepared.Aci.ToRegistrationKeys(), Number, prepared.Pni.ToRegistrationKeys(), SessionId: State.Metadata.Id,
-                FcmToken: fcmToken, SkipDeviceTransfer: skipDeviceTransfer);
+                SessionId = State.Metadata.Id
+            };
             return await api.RegisterAccountAsync(request, cancellationToken).ConfigureAwait(false);
         }
         finally

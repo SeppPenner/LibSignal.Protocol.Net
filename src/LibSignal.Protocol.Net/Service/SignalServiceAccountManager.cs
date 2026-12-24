@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Follows lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/SignalServiceAccountManager.java,
 // app/src/main/java/org/thoughtcrime/securesms/profiles/manage/UsernameRepository.kt and
-// app/src/main/java/org/thoughtcrime/securesms/components/settings/app/changenumber/ChangeNumberRepository.kt
+// app/src/main/java/org/thoughtcrime/securesms/components/settings/app/changenumber/ChangeNumberRepository.kt and
+// app/src/main/java/org/thoughtcrime/securesms/jobs/AccountConsistencyWorkerJob.kt
 // (Signal-Android v8.40.2).
 
 #nullable enable
@@ -26,6 +27,7 @@ using LibSignal.Service.Cds;
 using LibSignal.Service.Crypto;
 using LibSignal.Service.Keys;
 using LibSignal.Service.Link;
+using LibSignal.Service.Messages;
 using LibSignal.Service.Profiles;
 using LibSignal.Service.Proto;
 using LibSignal.Service.Registration;
@@ -42,6 +44,9 @@ namespace LibSignal.Service;
 /// <param name="Entropy">The key material distributed with the link to its intended readers.</param>
 public sealed record AccountUsernameLink(Username Username, Guid Handle, ByteString Entropy)
 {
+    /// <summary>Encodes the confirmed link as a shareable URL.</summary>
+    public string ToUrl() => new UsernameLinkComponents(Handle, Entropy).ToUrl();
+
     /// <inheritdoc/>
     public override string ToString() => nameof(AccountUsernameLink);
 }
@@ -82,11 +87,38 @@ public sealed record AccountProfile(string? Name, string? About, string? AboutEm
 /// <summary>Orchestrates authenticated account functions using the existing service APIs.</summary>
 public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceApi linkedDevices, ProfileService profiles,
     PreKeyRefreshService? preKeys = null, SecureValueRecoveryV2? svr = null, CdsiV2Service? cdsi = null,
-    SignalWebSocket? authenticated = null)
+    SignalWebSocket? authenticated = null, PushServiceSocket? rest = null, UsernameApi? usernames = null)
 {
     /// <summary>Returns the authenticated account's identifiers and service entitlements.</summary>
     public Task<WhoAmIResponse> WhoAmIAsync(CancellationToken cancellationToken = default) =>
         account.WhoAmIAsync(cancellationToken);
+
+    /// <summary>Checks connectivity to the storage service through the configured REST socket.</summary>
+    public Task CheckNetworkConnectionAsync(CancellationToken cancellationToken = default) =>
+        (rest ?? throw new InvalidOperationException("The REST socket is required.")).PingStorageAsync(cancellationToken);
+
+    /// <summary>Cancels active requests on the configured REST socket.</summary>
+    public void CancelInFlightRequests() => rest?.CancelInFlightRequests();
+
+    /// <summary>Returns the first registered identity whose profile reports a different public identity key.</summary>
+    public async Task<ServiceId?> FindInconsistentIdentityAsync(ISignalServiceDataStore stores,
+        CancellationToken cancellationToken = default)
+    {
+        var aci = stores.Aci.ToServiceId();
+        if (!await MatchesProfileIdentityAsync(aci, stores.AciStore, cancellationToken).ConfigureAwait(false))
+            return aci;
+        if (stores.Pni is { } phone && stores.PniStore is { } store &&
+            !await MatchesProfileIdentityAsync(phone.ToServiceId(), store, cancellationToken).ConfigureAwait(false))
+            return phone.ToServiceId();
+        return null;
+    }
+
+    private async Task<bool> MatchesProfileIdentityAsync(ServiceId id, ISignalServiceAccountDataStore store, CancellationToken token)
+    {
+        var result = await profiles.GetProfileAsync(id, cancellationToken: token).ConfigureAwait(false);
+        var local = await store.GetIdentityKeyPairAsync().ConfigureAwait(false);
+        return result.Profile.IdentityKey == Convert.ToBase64String(local.IdentityKey.Serialize());
+    }
 
     /// <summary>Updates the device attributes registered with the service.</summary>
     public Task SetAccountAttributesAsync(AccountAttributes attributes, CancellationToken cancellationToken = default) =>
@@ -126,6 +158,24 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
     /// <summary>Encrypts and sets the specified device's display name.</summary>
     public Task SetDeviceNameAsync(DeviceId device, string name, PublicKey identity, CancellationToken cancellationToken = default) =>
         linkedDevices.SetDeviceNameAsync(device, DeviceNameCipher.Encrypt(Encoding.UTF8.GetBytes(name), identity), cancellationToken);
+
+    /// <summary>Reads linked-device metadata in creation order and decrypts it with the local ACI key.</summary>
+    public async Task<IReadOnlyList<LinkedDeviceDetails>> GetLinkedDevicesAsync(PrivateKey identity,
+        CancellationToken cancellationToken = default) =>
+        (await linkedDevices.GetDevicesAsync(cancellationToken).ConfigureAwait(false)).Where(device => device.Id.Value != 1)
+            .Select(device => LinkedDeviceDetails.Decode(device, identity)).OrderBy(device => device.CreatedAtMilliseconds).ToArray();
+
+    /// <summary>Unlinks a device from the authenticated account.</summary>
+    public Task RemoveLinkedDeviceAsync(DeviceId device, CancellationToken cancellationToken = default) =>
+        linkedDevices.RemoveDeviceAsync(device, cancellationToken);
+
+    /// <summary>Updates the device name and sends an authenticated refresh notification to linked devices.</summary>
+    public async Task<SendMessageResult> SetAndSyncDeviceNameAsync(DeviceId device, string name, PublicKey identity,
+        SignalServiceMessageSender sender, CancellationToken cancellationToken = default)
+    {
+        await SetDeviceNameAsync(device, name, identity, cancellationToken).ConfigureAwait(false);
+        return await sender.SendDeviceNameChangeAsync(device, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Prepares a replacement PNI identity and device-specific keys and encrypted sync updates for a number change.</summary>
     public async Task<PreparedNumberChange> PrepareNumberChangeAsync(E164 number, DeviceId localDevice,
@@ -228,12 +278,32 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
             throw new MalformedServiceResponseException("The username service reserved a hash outside the candidate list.");
     }
 
+    /// <summary>Reserves an explicitly chosen nickname and discriminator.</summary>
+    public async Task<Username> ReserveExactUsernameAsync(string nickname, string discriminator, NicknameLimits? limits = null,
+        CancellationToken cancellationToken = default)
+    {
+        var candidate = Username.FromParts(nickname, discriminator, limits);
+        byte[] hash = candidate.Hash();
+        var chosen = await account.ReserveUsernameAsync([hash], cancellationToken).ConfigureAwait(false);
+        if (!chosen.Span.SequenceEqual(hash))
+            throw new MalformedServiceResponseException("The username service reserved a hash outside the candidate list.");
+        return candidate;
+    }
+
     /// <summary>Confirms a reservation using a proof and publishes a new encrypted username link.</summary>
     public async Task<AccountUsernameLink> ConfirmUsernameAsync(Username username, CancellationToken cancellationToken = default)
     {
         var link = UsernameLink.Create(username.ToString());
         var handle = await account.ConfirmUsernameAsync(username, link.GetEncryptedUsername(), cancellationToken).ConfigureAwait(false);
         return new(username, handle, ByteString.CopyFrom(link.GetEntropy()));
+    }
+
+    /// <summary>Reclaims a restored username and confirms a link using its saved entropy.</summary>
+    public async Task<AccountUsernameLink> ReclaimUsernameAsync(AccountUsernameLink restored, CancellationToken cancellationToken = default)
+    {
+        var link = UsernameLink.Create(restored.Username.ToString(), restored.Entropy.Span);
+        var handle = await account.ConfirmUsernameAsync(restored.Username, link.GetEncryptedUsername(), cancellationToken).ConfigureAwait(false);
+        return new(restored.Username, handle, restored.Entropy);
     }
 
     /// <summary>Creates a new encrypted link, optionally retaining the prior handle and entropy.</summary>
@@ -246,6 +316,32 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
             .ConfigureAwait(false);
         return new(username, handle, ByteString.CopyFrom(link.GetEntropy()));
     }
+
+    /// <summary>Updates the username's capitalization and preserves its current link.</summary>
+    public Task<AccountUsernameLink> UpdateUsernameDisplayAsync(Username updated, AccountUsernameLink previous,
+        CancellationToken cancellationToken = default)
+    {
+        if (updated.Discriminator != previous.Username.Discriminator ||
+            !string.Equals(updated.Nickname, previous.Username.Nickname, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Changing the username requires a new reservation.", nameof(updated));
+        return SetUsernameLinkAsync(updated, previous, cancellationToken);
+    }
+
+    /// <summary>Decrypts a username link and resolves its username to the current account over anonymous chat.</summary>
+    public async Task<UsernameLinkResolution?> ResolveUsernameLinkAsync(UsernameLinkComponents link,
+        CancellationToken cancellationToken = default)
+    {
+        var api = usernames ?? throw new InvalidOperationException("The anonymous username service is required.");
+        var username = await api.GetDecryptedUsernameFromLinkAsync(link.Handle, link.Entropy.Memory, cancellationToken)
+            .ConfigureAwait(false);
+        if (username is null)
+            return null;
+        return new(username, await api.GetAciByUsernameAsync(username, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Checks whether the device has received enough account state to verify its username.</summary>
+    public static bool CanCheckUsernameConsistency(bool isLinkedDevice, long lastStorageSyncTime) =>
+        !isLinkedDevice || lastStorageSyncTime > 0;
 
     /// <summary>Deletes the account's reserved username.</summary>
     public Task DeleteUsernameAsync(CancellationToken cancellationToken = default) => account.DeleteUsernameAsync(cancellationToken);

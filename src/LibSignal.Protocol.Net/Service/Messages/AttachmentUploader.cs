@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/messages/AttachmentUploader.kt,
 // internal/push/http/DigestingRequestBody.kt and internal/push/http/DigestingUploadStream.kt (Signal-Android v8.40.2).
+// Prepared archive retries follow app/src/main/java/org/thoughtcrime/securesms/linkdevice/LinkDeviceRepository.kt.
 
 #nullable enable
 
 using System;
 using System.IO;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +29,52 @@ public sealed class AttachmentUploader(SignalWebSocket authenticated, CdnUploads
     {
         ChatConnection connection = await authenticated.GetChatConnectionAsync(cancellationToken).ConfigureAwait(false);
         return await connection.GetAttachmentUploadFormAsync(size, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<ChatUploadForm> UploadPreparedArchiveAsync(Stream encrypted, CancellationToken token)
+    {
+        long length = encrypted.Length;
+        encrypted.Position = 0;
+        string checksum = Convert.ToBase64String(await SHA256.HashDataAsync(encrypted, token).ConfigureAwait(false));
+        ChatUploadForm? form = null;
+        Uri? location = null;
+        const int attempts = 5;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                form ??= await GetUploadFormAsync((ulong)length, token).ConfigureAwait(false);
+                long offset;
+                if (location is not null)
+                {
+                    offset = await cdn.GetOffsetAsync(form.Cdn, location, length, form.Headers, token).ConfigureAwait(false);
+                }
+                else if (form.Cdn == 3)
+                {
+                    location = CdnUploads.GetTusResumeLocation(form);
+                    encrypted.Position = 0;
+                    offset = await cdn.CreateWithDataAsync(form, encrypted, Math.Min(TusChunkSize, length), length, checksum, token)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    location = await cdn.CreateAsync(form, checksum, token).ConfigureAwait(false);
+                    offset = 0;
+                }
+                await WriteRemainingAsync(form, location, encrypted, length, offset, null, token).ConfigureAwait(false);
+                return form;
+            }
+            catch (CdnUploadException error) when (attempt < attempts && error.Failure == CdnUploadFailure.InvalidResumeLocation)
+            {
+                form = null;
+                location = null;
+            }
+            catch (Exception error) when (attempt < attempts && (error is ChatDisconnectedException or ChatResponseException or HttpRequestException ||
+                error is CdnUploadException { Failure: CdnUploadFailure.Retryable } ||
+                error is ServiceStatusException { StatusCode: >= 500 and <= 599 }))
+            {
+            }
+        }
     }
 
     /// <summary>Prepares, encrypts and uploads an attachment. The upload digest covers the complete ciphertext.</summary>

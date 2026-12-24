@@ -15,6 +15,8 @@ Change history
 
   Confirm primary number changes, retry mismatched linked devices, reconcile interrupted attempts, and apply authenticated number updates on linked devices.
 
+  Resume verification sessions, register with recovery proofs, decrypt linked-device metadata, and exchange authenticated link archives. Encode and resolve shareable username links and support reclaim and case updates.
+
   Extend messaging with story recipient transcripts, PNI routing and signatures, and sealed sender authorization fallback.
 
   Report encryption, delivery, sender key distribution and transcript progress. Support scoped cancellation for in-flight REST requests.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Follows core/util-jvm/src/test/java/org/signal/core/util/crypto/DeviceNameCipherTest.kt and
-// app/src/test/java/org/thoughtcrime/securesms/jobs/PreKeysSyncJobTest.kt (Signal-Android v8.40.2).
+// app/src/test/java/org/thoughtcrime/securesms/jobs/PreKeysSyncJobTest.kt and profiles/manage/UsernameRepositoryTest.kt
+// (Signal-Android v8.40.2).
 
 #nullable enable
 
@@ -19,6 +20,7 @@ using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Protocol.Net.Tests.Net;
 using LibSignal.Service;
+using LibSignal.Service.Account;
 using LibSignal.Service.Crypto;
 using LibSignal.Service.Keys;
 using LibSignal.Service.Link;
@@ -56,6 +58,51 @@ public sealed class AccountWorkflowTests
         Assert.IsNull(DeviceNameCipher.Decrypt(wire.ToByteArray(), identity.PrivateKey));
         Assert.IsNull(DeviceNameCipher.Decrypt([0xff], identity.PrivateKey));
     }
+
+    /// <summary>Decodes creation metadata sealed by official libsignal and authenticates the device and registration IDs.</summary>
+    [TestMethod]
+    public void LinkedDeviceMetadata()
+    {
+        var identity = PrivateKey.Deserialize(Enumerable.Repeat((byte)7, 32).ToArray());
+        var ciphertext = ByteString.CopyFrom(Convert.FromHexString(
+            "01edb7771c935e0a29b9d0ff73bad304f138f4e84757bb0cb98442f2cdd344602499c489c1936e247d0145d810efb2c40c69679b4c76187c70"));
+        var name = ByteString.CopyFrom(DeviceNameCipher.Encrypt("desktop"u8, identity.GetPublicKey()));
+        var device = new LinkedDevice(new DeviceId(2), name, Timestamp.FromDateTimeOffset(Now), 42, ciphertext);
+        var decoded = LinkedDeviceDetails.Decode(device, identity);
+        Assert.AreEqual("desktop", decoded.Name);
+        Assert.AreEqual(Now.ToUnixTimeMilliseconds(), decoded.CreatedAtMilliseconds);
+        Assert.IsNull(LinkedDeviceDetails.Decode(device with { RegistrationId = 43 }, identity).CreatedAtMilliseconds);
+        Assert.IsNull(LinkedDeviceDetails.Decode(device with { Id = new DeviceId(3) }, identity).CreatedAtMilliseconds);
+        Assert.IsNull(LinkedDeviceDetails.Decode(device, PrivateKey.Generate()).CreatedAtMilliseconds);
+        var legacy = new WaitForLinkedDeviceResponse(2, name.ToBase64(), Now.ToUnixTimeMilliseconds(), 42, ciphertext.ToBase64());
+        Assert.AreEqual(decoded, LinkedDeviceDetails.Decode(legacy, identity));
+    }
+
+    /// <summary>Decodes a shareable username link using the specified entropy and network-order handle.</summary>
+    [TestMethod]
+    public void UsernameLinkUrl()
+    {
+        var handle = Guid.Parse("429c14e5-5a47-4433-9fa5-fd93f1ba4411");
+        var entropy = ByteString.CopyFrom(Enumerable.Repeat((byte)252, 32).ToArray());
+        var link = new UsernameLinkComponents(handle, entropy);
+        string url = link.ToUrl();
+        Assert.AreEqual(link, UsernameLinkComponents.Parse(url));
+        Assert.AreEqual(link, UsernameLinkComponents.Parse(url[8..].Replace("/#eu/", "#eu/")));
+        Assert.IsNull(UsernameLinkComponents.Parse(url.Replace("signal.me", "signal.me.invalid")));
+        Assert.IsNull(UsernameLinkComponents.Parse(url[..^1]));
+        Assert.IsNull(UsernameLinkComponents.Parse(url[..^1] + "!"));
+        Assert.IsNull(UsernameLinkComponents.Parse("https://signal.me/#eu/A"));
+        Assert.AreEqual(handle, new Guid(Convert.FromBase64String(url[22..].Replace('-', '+').Replace('_', '/')).AsSpan(32),
+            bigEndian: true));
+    }
+
+    /// <summary>Checks username consistency only after a linked device has received its first storage sync.</summary>
+    [TestMethod]
+    [DataRow(false, 0L, true)]
+    [DataRow(true, 0L, false)]
+    [DataRow(true, 1000L, true)]
+    public void UsernameConsistencyEligibility(bool linked, long lastSync, bool eligible) =>
+        Assert.AreEqual(eligible, SignalServiceAccountManager.CanCheckUsernameConsistency(linked, lastSync));
 
     /// <summary>Claims a secondary device from an authenticated legacy envelope and installs its local stores.</summary>
     [TestMethod]
@@ -161,6 +208,65 @@ public sealed class AccountWorkflowTests
             Assert.AreEqual(expected, JsonNode.Parse(body)![field]!.GetValue<string>());
             return (200, "", Encoding.UTF8.GetBytes(response));
         });
+    }
+
+    /// <summary>Starts a fresh session only after the saved verification session expires.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task RestartsExpiredRegistrationSession(bool expired)
+    {
+        using var fake = new LocalSignalWebSocket();
+        using var http = ServiceApiTests.CreateHttpClient(fake);
+        var api = LocalRegistration(http);
+        var reply = ServiceApiTests.RunHttpAsync(fake, (head, _) =>
+        {
+            StringAssert.StartsWith(head, "GET /v1/verification/session/saved HTTP/1.1");
+            return expired ? (404, "", Array.Empty<byte>()) :
+                (200, "", """{"id":"saved","allowedToRequestCode":true,"verified":false}"""u8.ToArray());
+        });
+        var task = ServiceRegistrationSession.StartOrResumeAsync(api, Number, "saved", Number,
+            pushToken: "push", mcc: "310", mnc: "260", cancellationToken: fake.Token);
+        await reply;
+        if (expired)
+        {
+            await ServiceApiTests.RunHttpAsync(fake, (head, body) =>
+            {
+                StringAssert.StartsWith(head, "POST /v1/verification/session HTTP/1.1");
+                var json = JsonNode.Parse(body)!;
+                Assert.AreEqual("push", json["pushToken"]!.GetValue<string>());
+                Assert.AreEqual("310", json["mcc"]!.GetValue<string>());
+                Assert.AreEqual("260", json["mnc"]!.GetValue<string>());
+                return (200, "", """{"id":"new","allowedToRequestCode":true,"verified":false}"""u8.ToArray());
+            });
+        }
+        Assert.AreEqual(expired ? "new" : "saved", (await task).State.Metadata.Id);
+    }
+
+    /// <summary>Submits registration recovery and a restored registration lock with the prepared device keys.</summary>
+    [TestMethod]
+    public async Task RegistersWithRecoveryPassword()
+    {
+        using var fake = new LocalSignalWebSocket();
+        using var http = ServiceApiTests.CreateHttpClient(fake);
+        var prepared = PreparedPhoneRegistration.Generate();
+        var key = new SvrKey(new byte[32]);
+        var exchange = ServiceApiTests.RunHttpAsync(fake, (head, body) =>
+        {
+            StringAssert.StartsWith(head, "POST /v1/registration HTTP/1.1");
+            var json = JsonNode.Parse(body)!;
+            Assert.AreEqual("recovery", json["recoveryPassword"]!.GetValue<string>());
+            Assert.IsNull(json["sessionId"]);
+            Assert.AreEqual(Convert.ToHexStringLower(key.DeriveRegistrationLock()),
+                json["accountAttributes"]!["registrationLock"]!.GetValue<string>());
+            Assert.AreEqual(prepared.Aci.RegistrationId, json["accountAttributes"]!["registrationId"]!.GetValue<uint>());
+            return (200, "", Encoding.UTF8.GetBytes($$"""{"uuid":"{{Aci}}","pni":"{{Pni.Uuid:D}}","number":"{{Number}}"}"""));
+        });
+        var result = await prepared.RegisterWithRecoveryAsync(LocalRegistration(http), Number, "recovery",
+            new RegistrationAccountAttributesV2(0, true, false, DiscoverableByPhoneNumber: true), key,
+            cancellationToken: fake.Token);
+        await exchange;
+        Assert.AreEqual(Aci.Uuid, result.Aci);
     }
 
     /// <summary>Rotates repeated-use keys after two days and replenishes a low one-time count independently.</summary>

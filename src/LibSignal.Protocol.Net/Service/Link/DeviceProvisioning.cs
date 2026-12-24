@@ -44,6 +44,9 @@ public sealed record ProvisioningAccount(Aci Aci, IdentityKeyPair AciIdentity, P
     AccountEntropyPool? Entropy = null, BackupKey? MediaRootKey = null, ByteString? EphemeralBackupKey = null,
     ByteString? AuthCredentialSalt = null)
 {
+    /// <summary>Returns the ephemeral backup key supplied for link and sync, when available.</summary>
+    public BackupKey? GetTransferArchiveKey() => EphemeralBackupKey is { } key ? new BackupKey(key.Span) : null;
+
     /// <summary>Builds a typed provisioning message with the service's one-use verification code.</summary>
     public ProvisionMessage ToMessage(string verificationCode, string? userAgent = null)
     {
@@ -72,7 +75,12 @@ public sealed record ProvisioningAccount(Aci Aci, IdentityKeyPair AciIdentity, P
         if (ReadReceipts is { } readReceipts) message.ReadReceipts = readReceipts;
         if (Entropy is { } entropy) message.AccountEntropyPool = entropy.ToString();
         if (MediaRootKey is { } mediaRoot) message.MediaRootBackupKey = ByteString.CopyFrom(mediaRoot.Serialize());
-        if (EphemeralBackupKey is { } backupKey) message.EphemeralBackupKey = backupKey;
+        if (EphemeralBackupKey is { } backupKey)
+        {
+            if (backupKey.Length != BackupKey.Length)
+                throw new InvalidOperationException("The link and sync backup key must be 32 bytes.");
+            message.EphemeralBackupKey = backupKey;
+        }
         if (AuthCredentialSalt is { } salt) message.AuthCredentialSalt = salt;
         return message;
     }
@@ -82,6 +90,8 @@ public sealed record ProvisioningAccount(Aci Aci, IdentityKeyPair AciIdentity, P
     {
         if (message.HasProvisioningVersion && message.ProvisioningVersion > (uint)ProvisioningVersion.Current)
             throw new InvalidDataException("This provisioning message requires a newer client.");
+        if (message.HasEphemeralBackupKey && message.EphemeralBackupKey.Length != BackupKey.Length)
+            throw new InvalidDataException("Invalid link and sync backup key.");
         var aci = ServiceIdentifiers.ParseAci(message.Aci, message.AciBinary.Span) ??
             throw new InvalidDataException("A provisioning message must contain an ACI.");
         var pni = ServiceIdentifiers.ParsePni(message.Pni, message.PniBinary.Span);

@@ -58,6 +58,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Persist reserved prekey IDs and the private records before uploading prekeys. Advance active-key metadata after the upload succeeds and retain older keys long enough to decrypt outstanding messages.
 - Read prekey counts before uploading and submit the one-time batches before the repeated-use keys. Keep a pending PNI rotation through partial failures until the PNI maintenance succeeds.
 - Persist number-change identity material before submitting it. Check the server's PNI public identity key during recovery and install linked-device updates only from the account's primary device with a fresh server timestamp.
+- Validate link archives before publishing them and before exposing their frame streams for import. Resume a transient upload failure with the same form and fetch a new form when the resume location expires.
 - Keep account, storage, groups and CDN authorization scoped to their intended requests. Route signed upload locations through the configured CDN authority, and validate both acknowledged upload offsets and resumed download ranges.
 - Preserve the status, headers and body when converting endpoint-specific service errors. Keep storage manifest conflicts in their original binary form and keep backup credential tokens out of diagnostics.
 - Preserve unknown storage identifier numbers and legacy Group v1 entries when rewriting manifests. Derive record keys from the manifest's record IKM when present and use the legacy storage root key derivation otherwise.
