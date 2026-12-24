@@ -154,14 +154,14 @@ public sealed class AttachmentCipherTests
     [DataRow(1024, true, true)]
     public void RegularAttachment(int chunkSize, bool checkEncryptedDigest, bool checkPlaintextHash)
     {
-        foreach (int length in new[] { 0, 1, 16, 541, 1023, 1024, 1025, 65_543 })
+        foreach (int length in new[] { 0, 1, 16, 541, 1023, 1024, 1025, 65_543, Mebibyte })
         {
             byte[] plaintext = Data(length, 29);
             Encrypted encrypted = Encrypt(plaintext, Key, chunkSize);
             var integrity = new AttachmentCipherInputStream.IntegrityCheck(
                 checkEncryptedDigest ? encrypted.Digest : default, checkPlaintextHash ? SHA256.HashData(plaintext) : default);
             using var stream = Open(encrypted, plaintext.Length, Key, integrity, chunkSize);
-            CollectionAssert.AreEqual(plaintext, Read(stream));
+            Assert.IsTrue(Read(stream).AsSpan().SequenceEqual(plaintext), $"Plaintext length {length}");
         }
     }
 
@@ -219,6 +219,8 @@ public sealed class AttachmentCipherTests
     [DataRow(0, 0)]
     [DataRow(2399, 0)]
     [DataRow(2399, 1024)]
+    [DataRow(Mebibyte, 0)]
+    [DataRow(Mebibyte, 64 * 1024)]
     public void ArchivedAttachment(int length, int chunkSize) => CheckArchivedAttachment(Data(length, 41), chunkSize);
 
     private static void CheckArchivedAttachment(byte[] plaintext, int chunkSize)
@@ -310,6 +312,8 @@ public sealed class AttachmentCipherTests
         Encrypted encrypted = Encrypt(plaintext, key, 0, pad: false);
         using var stream = AttachmentCipherInputStream.CreateForStickerData(encrypted.Bytes, packKey);
         CollectionAssert.AreEqual(plaintext, Read(stream));
+        byte[] wrongPackKey = Data(32, 101);
+        Assert.ThrowsExactly<CryptographicException>(() => AttachmentCipherInputStream.CreateForStickerData(encrypted.Bytes, wrongPackKey));
         encrypted.Bytes[^1] ^= 1;
         Assert.ThrowsExactly<CryptographicException>(() => AttachmentCipherInputStream.CreateForStickerData(encrypted.Bytes, packKey));
     }
