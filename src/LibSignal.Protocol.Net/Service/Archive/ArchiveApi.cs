@@ -67,17 +67,18 @@ public sealed record ArchiveMediaPage(IReadOnlyList<ArchiveMediaObject>? StoredM
 public sealed class ArchiveApi(SignalWebSocket authenticated, SignalGrpcClient anonymousGrpc, PushServiceSocket socket)
 {
     /// <summary>Reserves backup IDs for the supplied archive keys.</summary>
-    public Task ReserveBackupIdsAsync(Aci aci, BackupKey? messageKey, BackupKey? mediaKey,
+    public async Task ReserveBackupIdsAsync(Aci aci, BackupKey? messageKey, BackupKey? mediaKey,
         CancellationToken cancellationToken = default)
     {
         static string? Request(Aci account, BackupKey? key) => key is null ? null :
             Convert.ToBase64String(BackupAuthCredentialRequestContext.Create(key, account).Request.Serialize());
 
-        return authenticated.SendJsonAsync(HttpMethod.Put, "/v1/archives/backupid", new
+        var response = await authenticated.SendJsonAsync(HttpMethod.Put, "/v1/archives/backupid", new
         {
             messagesBackupAuthCredentialRequest = Request(aci, messageKey),
             mediaBackupAuthCredentialRequest = Request(aci, mediaKey)
-        }, cancellationToken);
+        }, null, cancellationToken).ConfigureAwait(false);
+        ArchiveStatusException.EnsureSuccess(response, ArchiveOperation.ReserveId);
     }
 
     /// <summary>Fetches a week of backup credentials for each archive type.</summary>
@@ -86,8 +87,10 @@ public sealed class ArchiveApi(SignalWebSocket authenticated, SignalGrpcClient a
         long start = new DateTimeOffset(now.UtcDateTime.Date).ToUnixTimeSeconds();
         string path = FormattableString.Invariant(
             $"/v1/archives/auth?redemptionStartSeconds={start}&redemptionEndSeconds={start + 7 * 86400}");
-        var body = await authenticated.RequestJsonAsync<CredentialsResponse>(HttpMethod.Get, path,
+        var response = await authenticated.RequestAsync(HttpMethod.Get, path,
             cancellationToken: cancellationToken).ConfigureAwait(false);
+        var body = ServiceResponseMapper.ReadJson<CredentialsResponse>(
+            ArchiveStatusException.EnsureSuccess(response, ArchiveOperation.Credentials).Body);
         if (body.Credentials is null || !body.Credentials.TryGetValue("messages", out var messages) ||
             !body.Credentials.TryGetValue("media", out var media))
             throw new MalformedServiceResponseException("The response did not contain both sets of archive credentials.");
@@ -106,9 +109,13 @@ public sealed class ArchiveApi(SignalWebSocket authenticated, SignalGrpcClient a
     }
 
     /// <summary>Reads the account's backup ID rotation limit.</summary>
-    public Task<BackupIdRotationLimit> GetRotationLimitAsync(CancellationToken cancellationToken = default) =>
-        authenticated.RequestJsonAsync<BackupIdRotationLimit>(HttpMethod.Get, "/v1/archives/backupid/limits",
-            cancellationToken: cancellationToken);
+    public async Task<BackupIdRotationLimit> GetRotationLimitAsync(CancellationToken cancellationToken = default)
+    {
+        var response = await authenticated.RequestAsync(HttpMethod.Get, "/v1/archives/backupid/limits",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        return ServiceResponseMapper.ReadJson<BackupIdRotationLimit>(
+            ArchiveStatusException.EnsureSuccess(response, ArchiveOperation.RotationLimit).Body);
+    }
 
     /// <summary>Registers the archive's public signing key.</summary>
     public Task SetPublicKeyAsync(BackupAuthentication authorization, CancellationToken cancellationToken = default) =>
@@ -161,7 +168,8 @@ public sealed class ArchiveApi(SignalWebSocket authenticated, SignalGrpcClient a
         };
         ChatResponse response = await anonymous.RequestAsync(HttpMethod.Get, path, headers: headers,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        return ServiceResponseMapper.ReadJson<ArchiveMediaPage>(ServiceResponseMapper.EnsureStatus(response, 200).Body);
+        return ServiceResponseMapper.ReadJson<ArchiveMediaPage>(
+            ArchiveStatusException.EnsureSuccess(response, ArchiveOperation.ListMedia).Body);
     }
 
     /// <summary>Copies encrypted media into the archive and reports the result for each requested item.</summary>

@@ -242,8 +242,12 @@ public sealed partial class ChatConnection : IAsyncDisposable
     }
 
     /// <summary>Sends a chat request and waits for the response with the matching request ID.</summary>
-    public async Task<ChatResponse> SendAsync(HttpMethod method, string path, ReadOnlyMemory<byte>? body = null,
-        IReadOnlyDictionary<string, string>? headers = null, CancellationToken cancellationToken = default)
+    public Task<ChatResponse> SendAsync(HttpMethod method, string path, ReadOnlyMemory<byte>? body = null,
+        IReadOnlyDictionary<string, string>? headers = null, CancellationToken cancellationToken = default) =>
+        SendAsync(method, path, body, headers, null, cancellationToken);
+
+    internal async Task<ChatResponse> SendAsync(HttpMethod method, string path, ReadOnlyMemory<byte>? body,
+        IReadOnlyDictionary<string, string>? headers, TimeSpan? responseTimeout, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(path);
@@ -268,7 +272,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 request.Headers.Add($"{name}: {value}");
             }
 
-        using var timeout = new CancellationTokenSource(requestTimeout, network.TimeProvider);
+        using var timeout = new CancellationTokenSource(responseTimeout ?? requestTimeout, network.TimeProvider);
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken, stoppedToken);
         var response = new TaskCompletionSource<ChatResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!pending.TryAdd(id, response))

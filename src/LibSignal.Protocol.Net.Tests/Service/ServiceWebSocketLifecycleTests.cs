@@ -139,15 +139,20 @@ public sealed class ServiceWebSocketLifecycleTests
     public async Task LateConnectionCompletion(bool dispose)
     {
         using var fake = new LocalSignalWebSocket();
+        using var replacementServer = new LocalSignalWebSocket();
         var returnConnection = NewGate();
         var connected = NewGate();
+        int attempts = 0;
         Task server = fake.RunAsync(async (ssl, request, token) =>
         {
             using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
             await ObserveCloseAsync(peer, token);
         });
-        await using var socket = new SignalWebSocket(async _ =>
+        await using var socket = new SignalWebSocket(async token =>
         {
+            if (Interlocked.Increment(ref attempts) > 1)
+                return await Connect(replacementServer, token);
+
             ChatConnection connection = await Connect(fake, fake.Token);
             connected.SetResult();
             await returnConnection.Task.WaitAsync(fake.Token);
@@ -161,6 +166,8 @@ public sealed class ServiceWebSocketLifecycleTests
         Task send = socket.RequestAsync(HttpMethod.Get, "/pending", cancellationToken: fake.Token);
         Task closing = dispose ? socket.DisposeAsync().AsTask() : socket.DisconnectAsync(fake.Token);
         Assert.IsFalse(closing.IsCompleted);
+        Task? replacement = dispose ? null : socket.ConnectAsync(replacementServer.Token);
+        Assert.AreEqual(1, attempts);
         returnConnection.SetResult();
 
         await Assert.ThrowsAsync<OperationCanceledException>(() => opening);
@@ -168,6 +175,20 @@ public sealed class ServiceWebSocketLifecycleTests
         await closing;
         await ExpectAsync(listener, State.Disconnected);
         await server;
+        if (replacement is not null)
+        {
+            Task peerClosed = replacementServer.RunAsync(async (ssl, upgrade, token) =>
+            {
+                using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+                await ObserveCloseAsync(peer, token);
+            });
+            await replacement;
+            await ExpectAsync(listener, State.Connecting);
+            await ExpectAsync(listener, State.Connected);
+            Assert.AreEqual(2, attempts);
+            await socket.DisconnectAsync(replacementServer.Token);
+            await peerClosed;
+        }
     }
 
     /// <summary>Preserves the queue and in-flight callbacks past the idle deadline.</summary>
@@ -242,6 +263,7 @@ public sealed class ServiceWebSocketLifecycleTests
     [TestMethod]
     [DataRow(4409, ChatFailureKind.ConnectedElsewhere)]
     [DataRow(4401, ChatFailureKind.ConnectionInvalidated)]
+    [DataRow(1000, ChatFailureKind.Closed)]
     public async Task ReadAndAcknowledgeAfterInterruption(int status, ChatFailureKind failure)
     {
         using var first = new LocalSignalWebSocket();
@@ -279,10 +301,12 @@ public sealed class ServiceWebSocketLifecycleTests
         close.SetResult();
         var error = await Assert.ThrowsExactlyAsync<ChatDisconnectedException>(() => pending);
         Assert.AreEqual(failure, error.Kind);
-        await ExpectAsync(listener, status == 4401 ? State.AuthenticationFailed : State.Failed);
+        await ExpectAsync(listener, State.Disconnected);
         Assert.AreEqual(1, connections);
 
         Assert.AreEqual(200, (await socket.RequestAsync(HttpMethod.Get, "/replacement", cancellationToken: second.Token)).StatusCode);
+        await ExpectAsync(listener, State.Connecting);
+        await ExpectAsync(listener, State.Connected);
         await Assert.ThrowsAsync<OperationCanceledException>(() => message.AcknowledgeAsync(200, first.Token));
         Assert.AreEqual(2, connections);
         await socket.DisconnectAsync(second.Token);

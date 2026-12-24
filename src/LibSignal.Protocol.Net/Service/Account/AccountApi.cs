@@ -51,7 +51,29 @@ public sealed record AccountAttributes(int RegistrationId, int PniRegistrationId
 /// <param name="UsernameHash">The optional reserved username hash.</param>
 /// <param name="Entitlements">Optional backup and badge entitlements.</param>
 public sealed record WhoAmIResponse([property: JsonPropertyName("uuid")] Guid? Aci, Guid? Pni,
-    string? Number, string? UsernameHash, JsonElement? Entitlements);
+    string? Number, string? UsernameHash, JsonElement? Entitlements)
+{
+    /// <summary>The account's decoded badge and backup entitlements, when supplied.</summary>
+    [JsonIgnore]
+    public AccountServiceEntitlements? ServiceEntitlements =>
+        Entitlements?.Deserialize<AccountServiceEntitlements>(ServiceResponseMapper.JsonOptions);
+}
+
+/// <summary>Badge and backup entitlements returned by the account's JSON endpoint.</summary>
+/// <param name="Badges">The account's assigned badges.</param>
+/// <param name="Backup">The account's backup entitlement.</param>
+public sealed record AccountServiceEntitlements(IReadOnlyList<AccountServiceBadge>? Badges, AccountServiceBackup? Backup);
+
+/// <summary>An account badge as reported by the JSON service.</summary>
+/// <param name="Id">The badge identifier.</param>
+/// <param name="Visible">Whether the badge is visible.</param>
+/// <param name="ExpirationSeconds">The badge expiration as Unix seconds.</param>
+public sealed record AccountServiceBadge(string? Id, bool? Visible, long? ExpirationSeconds);
+
+/// <summary>The account's assigned backup entitlement.</summary>
+/// <param name="BackupLevel">The assigned backup level.</param>
+/// <param name="ExpirationSeconds">The entitlement expiration as Unix seconds.</param>
+public sealed record AccountServiceBackup(long? BackupLevel, long? ExpirationSeconds);
 
 /// <summary>The identity state returned after successful registration or a number change.</summary>
 /// <param name="Aci">The account identifier.</param>
@@ -124,14 +146,21 @@ public sealed class AccountApi(SignalWebSocket authenticated, SignalGrpcClient g
 
     /// <summary>Submits an encoded change-number request to update the account's number.</summary>
     public Task<VerifyAccountResponse> ChangeNumberAsync(JsonElement request, CancellationToken cancellationToken = default) =>
-        authenticated.RequestJsonAsync<VerifyAccountResponse>(HttpMethod.Put, "/v2/accounts/number", request,
-            cancellationToken: cancellationToken);
+        ChangeNumberCoreAsync(request, cancellationToken);
 
     /// <summary>Updates the phone number and submits the PNI updates for the account's linked devices.</summary>
     public Task<VerifyAccountResponse> ChangeNumberAsync(ChangePhoneNumberRequest request,
         CancellationToken cancellationToken = default) =>
-        authenticated.RequestJsonAsync<VerifyAccountResponse>(HttpMethod.Put, "/v2/accounts/number", request.ToWire(),
-            cancellationToken: cancellationToken);
+        ChangeNumberCoreAsync(request.ToWire(), cancellationToken);
+
+    private async Task<VerifyAccountResponse> ChangeNumberCoreAsync(object request, CancellationToken token)
+    {
+        ChatResponse response = await authenticated.SendJsonAsync(HttpMethod.Put, "/v2/accounts/number", request, null, token)
+            .ConfigureAwait(false);
+        if (response.StatusCode != 200)
+            throw AccountStatusException.ForNumberChange(response);
+        return ServiceResponseMapper.ReadJson<VerifyAccountResponse>(response.Body);
+    }
 
     /// <summary>Reserves one of the proposed username hashes.</summary>
     public Task<ByteString> ReserveUsernameAsync(IEnumerable<ReadOnlyMemory<byte>> hashes, CancellationToken cancellationToken = default) =>
@@ -147,9 +176,12 @@ public sealed class AccountApi(SignalWebSocket authenticated, SignalGrpcClient g
             zkProof = PushServiceSocket.Base64Url(username.GenerateProof()),
             encryptedUsername = PushServiceSocket.Base64Url(encryptedUsername.Span)
         };
-        var response = await authenticated.RequestJsonAsync<ConfirmUsernameResponse>(HttpMethod.Put,
-            "/v1/accounts/username_hash/confirm", body, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return response.UsernameLinkHandle ?? throw new MalformedServiceResponseException("The username link handle is missing.");
+        ChatResponse response = await authenticated.SendJsonAsync(HttpMethod.Put,
+            "/v1/accounts/username_hash/confirm", body, null, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode != 200)
+            throw AccountStatusException.ForUsernameConfirmation(response);
+        return ServiceResponseMapper.ReadJson<ConfirmUsernameResponse>(response.Body).UsernameLinkHandle ??
+            throw new MalformedServiceResponseException("The username link handle is missing.");
     }
 
     /// <summary>Deletes the username and its link.</summary>

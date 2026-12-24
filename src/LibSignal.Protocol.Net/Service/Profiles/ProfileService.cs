@@ -133,8 +133,11 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
                 fingerprint = Convert.ToBase64String(SHA256.HashData(pair.Value.Serialize()).AsSpan(0, 4))
             }).ToArray()
         };
-        var response = await unauthenticated.RequestJsonAsync<IdentityCheckResponse>(HttpMethod.Post,
-            "/v1/profile/identity_check/batch", request, cancellationToken: cancellationToken).ConfigureAwait(false);
+        ChatResponse reply = await unauthenticated.SendJsonAsync(HttpMethod.Post,
+            "/v1/profile/identity_check/batch", request, null, cancellationToken).ConfigureAwait(false);
+        if (reply.StatusCode is not (200 or 202 or 204))
+            throw LegacyServiceStatusException.Map(reply);
+        var response = ServiceResponseMapper.ReadJson<IdentityCheckResponse>(reply.Body);
         var results = new Dictionary<ServiceId, IdentityKey>();
         try
         {
@@ -150,6 +153,13 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
             throw new MalformedServiceResponseException("The response contains a malformed identity key.", error);
         }
         return results;
+    }
+
+    /// <summary>Checks anonymously whether the account is registered for the given service identifier.</summary>
+    public async Task<bool> AccountExistsAsync(ServiceId serviceId, CancellationToken cancellationToken = default)
+    {
+        ChatConnection connection = await unauthenticated.GetChatConnectionAsync(cancellationToken).ConfigureAwait(false);
+        return await connection.AccountExistsAsync(serviceId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Encrypts and writes profile fields, returning the form when a new avatar will be uploaded.</summary>
@@ -172,7 +182,8 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
         };
         ChatResponse response = await authenticated.SendJsonAsync(HttpMethod.Put, "/v1/profile", request, null,
             cancellationToken).ConfigureAwait(false);
-        ServiceResponseMapper.EnsureStatus(response, 200);
+        if (response.StatusCode != 200)
+            throw ProfileStatusException.Create(response);
         if (!hasAvatar || keepAvatar)
             return null;
 
@@ -219,7 +230,7 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
         ProfileKey key, long maximumCiphertextSize, CancellationToken cancellationToken = default)
     {
         using var encrypted = new MemoryStream();
-        await socket.DownloadAsync(0, path, encrypted, maximumCiphertextSize, cancellationToken: cancellationToken)
+        await socket.DownloadProfileAvatarAsync(path, encrypted, maximumCiphertextSize, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         encrypted.Position = 0;
         return new ProfileCipherInputStream(encrypted, key, leaveOpen: true);
@@ -227,7 +238,9 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
 
     private ProfileAndCredential Decode(ChatResponse response, ProfileKeyCredentialRequestContext? context)
     {
-        var profile = ServiceResponseMapper.ReadJson<SignalServiceProfile>(ServiceResponseMapper.EnsureStatus(response, 200).Body);
+        if (response.StatusCode is not (200 or 202 or 204))
+            throw LegacyServiceStatusException.Map(response);
+        var profile = ServiceResponseMapper.ReadJson<SignalServiceProfile>(response.Body);
         if (context is null || profile.Credential is null)
             return new(profile, null);
 

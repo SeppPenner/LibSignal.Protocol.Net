@@ -195,7 +195,7 @@ public sealed class RegistrationApi(PushServiceSocket socket, TimeProvider? time
             RestoreMethod.Decline => "DECLINE",
             _ => throw new ArgumentOutOfRangeException(nameof(method))
         };
-        var response = await socket.RequestAsync(HttpMethod.Put, "/v1/devices/restore_account/" + Uri.EscapeDataString(token),
+        var response = await socket.RequestAsync(HttpMethod.Put, "/v1/devices/restore_account/" + PushServiceSocket.FormEncode(token),
             PushServiceSocket.JsonContent(new { method = value }), cancellationToken: cancellationToken).ConfigureAwait(false);
         ServiceResponseMapper.EnsureStatus(response);
     }

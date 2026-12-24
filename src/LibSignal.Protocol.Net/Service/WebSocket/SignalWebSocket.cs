@@ -86,9 +86,8 @@ public sealed class SignalWebSocket : IAsyncDisposable
         get
         {
             WebSocketConnectionState snapshot = state;
-            return snapshot == WebSocketConnectionState.Connected && current?.Connection.Completion is
-                { IsCompletedSuccessfully: true } completion
-                ? FailureState(completion.Result) : snapshot;
+            return snapshot == WebSocketConnectionState.Connected && current?.Connection.Completion.IsCompleted == true
+                ? WebSocketConnectionState.Disconnected : snapshot;
         }
     }
 
@@ -129,6 +128,18 @@ public sealed class SignalWebSocket : IAsyncDisposable
         LibSignalChatConnection adapter = await GetConnectionAsync(cancellationToken).ConfigureAwait(false);
         return await adapter.SendAsync(method, path, body, headers, cancellationToken).ConfigureAwait(false);
     }
+
+    internal async Task<T> PollJsonAsync<T>(HttpMethod method, string path, TimeSpan? timeout, CancellationToken token)
+    {
+        LibSignalChatConnection adapter = await GetConnectionAsync(token).ConfigureAwait(false);
+        ChatResponse response = await adapter.SendAsync(method, path, null, null, token, timeout).ConfigureAwait(false);
+        if (response.StatusCode is < 200 or > 299 or 204)
+            throw new ServiceStatusException(response);
+        return ServiceResponseMapper.ReadJson<T>(response.Body);
+    }
+
+    internal static TimeSpan? LongPollingTimeout(int seconds) =>
+        seconds > 0 ? TimeSpan.FromSeconds(Math.Min(seconds, uint.MaxValue / 1000)) : null;
 
     /// <summary>Decodes a JSON response from a service request.</summary>
     public async Task<T> RequestJsonAsync<T>(HttpMethod method, string path, object? body = null,
@@ -413,12 +424,12 @@ public sealed class SignalWebSocket : IAsyncDisposable
 
     private async Task ObserveCompletionAsync(LibSignalChatConnection adapter)
     {
-        Exception? error = await adapter.Connection.Completion.ConfigureAwait(false);
+        await ((Task)adapter.Connection.Completion).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
             if (ReferenceEquals(adapter, current))
-                PublishState(FailureState(error));
+                PublishState(WebSocketConnectionState.Disconnected);
         }
         finally
         {
@@ -470,7 +481,8 @@ public sealed class SignalWebSocket : IAsyncDisposable
     {
         if (current is not { } adapter)
             return;
-        PublishState(WebSocketConnectionState.Disconnecting);
+        if (adapter.Connection.IsConnected)
+            PublishState(WebSocketConnectionState.Disconnecting);
         current = null;
         if (!disposed)
             idleTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);

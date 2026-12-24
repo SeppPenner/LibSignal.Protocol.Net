@@ -17,7 +17,9 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
+using LibSignal.Core;
 using LibSignal.Net;
+using LibSignal.Service.Message;
 using LibSignal.Service.Messages;
 using LibSignal.Service.Svr;
 
@@ -86,6 +88,21 @@ public sealed class PushServiceSocket
         return content;
     }
 
+    /// <summary>Sends device ciphertexts through the legacy HTTPS fallback.</summary>
+    public async Task<SendMessageResponse> SendMessageAsync(ServiceId destination, ulong timestamp,
+        IReadOnlyList<ChatDeviceMessage> messages, bool story, SealedSendAuthorization? authorization = null,
+        bool online = false, bool urgent = true, CancellationToken cancellationToken = default)
+    {
+        string path = $"/v1/messages/{destination}?story={QueryBoolean(story)}";
+        using HttpContent content = JsonContent(MessageApi.BuildBody(destination, timestamp, messages, online, urgent));
+        ChatResponse response = await RequestAsync(HttpMethod.Put, path, content,
+            sealedSender: authorization, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is not (200 or 202 or 204 or 207))
+            throw MessageStatusException.Create(response, destination, rest: true);
+        var result = ServiceResponseMapper.ReadJson<SendMessageResponse>(response.Body);
+        return result with { SentUnidentified = authorization is not null };
+    }
+
     /// <summary>Downloads an attachment or archived media object using the path for its remote identifier type.</summary>
     public Task DownloadAttachmentAsync(uint cdn, SignalServiceAttachmentRemoteId remoteId, Stream destination,
         long maximumSize, long offset = 0, IReadOnlyDictionary<string, string>? headers = null,
@@ -94,7 +111,7 @@ public sealed class PushServiceSocket
         string path = remoteId switch
         {
             SignalServiceAttachmentRemoteId.V2 item => FormattableString.Invariant($"attachments/{item.CdnId}"),
-            SignalServiceAttachmentRemoteId.V4 item => "attachments/" + Uri.EscapeDataString(item.CdnKey),
+            SignalServiceAttachmentRemoteId.V4 item => "attachments/" + FormEncode(item.CdnKey),
             SignalServiceAttachmentRemoteId.Backup item => "backups/" + item.MediaCdnPath.Trim('/') + "/" +
                 Uri.EscapeDataString(item.MediaId),
             _ => throw new ArgumentException("Unsupported CDN object identifier.", nameof(remoteId))
@@ -295,6 +312,10 @@ public sealed class PushServiceSocket
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     internal static string QueryBoolean(bool value) => value ? "true" : "false";
+
+    internal static string FormEncode(string value) => Uri.EscapeDataString(value)
+        .Replace("%20", "+", StringComparison.Ordinal).Replace("%2A", "*", StringComparison.Ordinal)
+        .Replace("~", "%7E", StringComparison.Ordinal);
 
     internal HttpClient GetCdn(uint number) => cdns.TryGetValue(number, out var cdn) ? cdn
         : throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"CDN {number} is not configured."));

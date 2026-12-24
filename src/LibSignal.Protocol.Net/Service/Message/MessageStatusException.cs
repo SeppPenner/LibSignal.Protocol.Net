@@ -4,10 +4,10 @@
 
 #nullable enable
 
-using System;
 using System.Collections.Generic;
 using LibSignal.Core;
 using LibSignal.Net;
+using LibSignal.Service.Registration;
 
 namespace LibSignal.Service.Message;
 
@@ -27,7 +27,15 @@ public enum MessageSendFailure
     /// <summary>The sender must provide a proof before resending.</summary>
     ProofRequired,
     /// <summary>The server rejected the send.</summary>
-    ServerRejected
+    ServerRejected,
+    /// <summary>The HTTPS server reported the account's device limit.</summary>
+    DeviceLimitExceeded,
+    /// <summary>The HTTPS server reported an unmet request expectation.</summary>
+    ExpectationFailed,
+    /// <summary>The HTTPS server reported a registration lock.</summary>
+    RegistrationLocked,
+    /// <summary>The HTTPS server requires a newer client.</summary>
+    ClientExpired
 }
 
 /// <summary>The proof challenge issued by the service.</summary>
@@ -56,9 +64,16 @@ public sealed class MessageStatusException : ServiceStatusException
     /// <summary>The proof challenge supplied by the server.</summary>
     public ProofRequiredResponse? ProofRequired { get; private init; }
 
-    internal static ServiceStatusException Create(ChatResponse response, ServiceId recipient) => response.StatusCode switch
+    /// <summary>The account device counts, when the device limit was exceeded.</summary>
+    public DeviceLimit? DeviceLimit { get; private init; }
+
+    /// <summary>The account lock details supplied by the REST service.</summary>
+    public RegistrationLockDetails? RegistrationLock { get; private init; }
+
+    internal static ServiceStatusException Create(ChatResponse response, ServiceId recipient, bool rest = false) => response.StatusCode switch
     {
         401 => new MessageStatusException(response, recipient, MessageSendFailure.Unauthorized),
+        403 when rest => new MessageStatusException(response, recipient, MessageSendFailure.Unauthorized),
         404 => new MessageStatusException(response, recipient, MessageSendFailure.UnregisteredRecipient),
         409 => new MessageStatusException(response, recipient, MessageSendFailure.MismatchedDevices)
         {
@@ -69,11 +84,21 @@ public sealed class MessageStatusException : ServiceStatusException
             StaleDevices = ServiceResponseMapper.ReadJson<StaleDeviceList>(response.Body)
         },
         413 or 429 => new MessageStatusException(response, recipient, MessageSendFailure.RateLimited),
+        411 when rest => new MessageStatusException(response, recipient, MessageSendFailure.DeviceLimitExceeded)
+        {
+            DeviceLimit = ServiceResponseMapper.ReadJson<DeviceLimit>(response.Body)
+        },
+        417 when rest => new MessageStatusException(response, recipient, MessageSendFailure.ExpectationFailed),
+        423 when rest => new MessageStatusException(response, recipient, MessageSendFailure.RegistrationLocked)
+        {
+            RegistrationLock = ServiceResponseMapper.ReadJson<RegistrationLockDetails>(response.Body)
+        },
         428 => new MessageStatusException(response, recipient, MessageSendFailure.ProofRequired)
         {
             ProofRequired = ServiceResponseMapper.ReadJson<ProofRequiredResponse>(response.Body)
         },
         508 => new MessageStatusException(response, recipient, MessageSendFailure.ServerRejected),
+        499 when rest => new MessageStatusException(response, recipient, MessageSendFailure.ClientExpired),
         _ => new ServiceStatusException(response)
     };
 }

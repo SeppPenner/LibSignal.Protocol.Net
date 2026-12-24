@@ -17,7 +17,7 @@ public enum WebSocketConnectionState
     Connected,
     /// <summary>The connection is closing.</summary>
     Disconnecting,
-    /// <summary>The server rejected or invalidated the device's credentials.</summary>
+    /// <summary>The server rejected the device's credentials during the upgrade.</summary>
     AuthenticationFailed,
     /// <summary>The server requires an updated client.</summary>
     RemoteDeprecated,

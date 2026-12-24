@@ -88,7 +88,13 @@ public static class AttachmentPreparation
         {
             try
             {
-                cipher.Write(metadata.Span);
+                for (int offset = 0; offset < metadata.Length;)
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    int count = Math.Min(8192, metadata.Length - offset);
+                    cipher.Write(metadata.Span.Slice(offset, count));
+                    offset += count;
+                }
                 CopyExact(input, cipher, dataLength, attachment.Progress, stop.Token);
                 Span<byte> padding = stackalloc byte[4096];
                 padding.Clear();

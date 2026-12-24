@@ -52,29 +52,16 @@ public sealed class MessageApi(SignalWebSocket authenticated, SignalWebSocket un
         CancellationToken cancellationToken = default)
     {
         string path = $"/v1/messages/{destination}?story={PushServiceSocket.QueryBoolean(story)}";
-        object BuildBody(IReadOnlyList<ChatDeviceMessage> payload) => new
-        {
-            destination = destination.ToString(),
-            timestamp,
-            online,
-            urgent,
-            messages = payload.Select(message => new
-            {
-                type = (int)message.Type,
-                destinationDeviceId = message.DeviceId.Value,
-                destinationRegistrationId = message.RegistrationId,
-                content = Convert.ToBase64String(message.Content.Span)
-            }).ToArray()
-        };
 
         bool unidentified = authorization is not null;
         SignalWebSocket socket = unidentified ? unauthenticated : authenticated;
-        ChatResponse response = await socket.SendJsonAsync(HttpMethod.Put, path, BuildBody(messages),
+        ChatResponse response = await socket.SendJsonAsync(HttpMethod.Put, path, BuildBody(destination, timestamp, messages, online, urgent),
             authorization, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == 401 && unidentified && authenticatedFallback is not null)
         {
             unidentified = false;
-            response = await authenticated.SendJsonAsync(HttpMethod.Put, path, BuildBody(authenticatedFallback), null,
+            response = await authenticated.SendJsonAsync(HttpMethod.Put, path,
+                BuildBody(destination, timestamp, authenticatedFallback, online, urgent), null,
                 cancellationToken).ConfigureAwait(false);
         }
         if (response.StatusCode != 200)
@@ -82,6 +69,22 @@ public sealed class MessageApi(SignalWebSocket authenticated, SignalWebSocket un
         var result = ServiceResponseMapper.ReadJson<SendMessageResponse>(response.Body);
         return result with { SentUnidentified = unidentified };
     }
+
+    internal static object BuildBody(ServiceId destination, ulong timestamp, IReadOnlyList<ChatDeviceMessage> messages,
+        bool online, bool urgent) => new
+        {
+            destination = destination.ToString(),
+            timestamp,
+            online,
+            urgent,
+            messages = messages.Select(message => new
+            {
+                type = (int)message.Type,
+                destinationDeviceId = message.DeviceId.Value,
+                destinationRegistrationId = message.RegistrationId,
+                content = Convert.ToBase64String(message.Content.Span)
+            }).ToArray()
+        };
 
     /// <summary>Sends one sealed envelope to multiple recipients and returns any unregistered recipients.</summary>
     public async Task<IReadOnlyList<ServiceId>> SendGroupMessageAsync(ReadOnlyMemory<byte> body, ulong timestamp,

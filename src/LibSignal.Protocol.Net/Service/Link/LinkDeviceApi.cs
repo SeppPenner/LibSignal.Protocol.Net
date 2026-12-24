@@ -67,7 +67,7 @@ public sealed class LinkDeviceApi(SignalWebSocket authenticated, SignalGrpcClien
         CancellationToken cancellationToken = default)
     {
         byte[] ciphertext = PrimaryProvisioningCipher.Encrypt(publicKey.Span, message);
-        return authenticated.SendJsonAsync(HttpMethod.Put, "/v1/provisioning/" + Uri.EscapeDataString(address),
+        return authenticated.SendJsonAsync(HttpMethod.Put, "/v1/provisioning/" + PushServiceSocket.FormEncode(address),
             new ProvisioningMessage(Convert.ToBase64String(ciphertext)), cancellationToken);
     }
 
@@ -86,9 +86,9 @@ public sealed class LinkDeviceApi(SignalWebSocket authenticated, SignalGrpcClien
     /// <summary>Waits for the secondary device to complete registration.</summary>
     public Task<WaitForLinkedDeviceResponse> WaitForLinkedDeviceAsync(string token, int timeoutSeconds = 30,
         CancellationToken cancellationToken = default) =>
-        authenticated.RequestJsonAsync<WaitForLinkedDeviceResponse>(HttpMethod.Get,
-            FormattableString.Invariant($"/v1/devices/wait_for_linked_device/{Uri.EscapeDataString(token)}?timeout={timeoutSeconds}"),
-            cancellationToken: cancellationToken);
+        authenticated.PollJsonAsync<WaitForLinkedDeviceResponse>(HttpMethod.Get,
+            FormattableString.Invariant($"/v1/devices/wait_for_linked_device/{PushServiceSocket.FormEncode(token)}?timeout={timeoutSeconds}"),
+            SignalWebSocket.LongPollingTimeout(timeoutSeconds), cancellationToken);
 
     /// <summary>Publishes the transfer archive location for the linked device.</summary>
     public Task SetTransferArchiveAsync(DeviceId destination, uint registrationId, uint cdn, string key,
@@ -104,9 +104,9 @@ public sealed class LinkDeviceApi(SignalWebSocket authenticated, SignalGrpcClien
     /// <summary>Waits for the primary device to publish a transfer archive result.</summary>
     public Task<TransferArchiveResponse> WaitForPrimaryDeviceAsync(int timeoutSeconds = 30,
         CancellationToken cancellationToken = default) =>
-        authenticated.RequestJsonAsync<TransferArchiveResponse>(HttpMethod.Get,
+        authenticated.PollJsonAsync<TransferArchiveResponse>(HttpMethod.Get,
             FormattableString.Invariant($"/v1/devices/transfer_archive?timeout={timeoutSeconds}"),
-            cancellationToken: cancellationToken);
+            SignalWebSocket.LongPollingTimeout(timeoutSeconds), cancellationToken);
 
     private Task SetTransferArchiveAsync(DeviceId destination, uint registrationId, object transferArchive, CancellationToken token) =>
         authenticated.SendJsonAsync(HttpMethod.Put, "/v1/devices/transfer_archive", new

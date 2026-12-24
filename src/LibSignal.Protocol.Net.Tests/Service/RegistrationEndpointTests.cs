@@ -94,7 +94,7 @@ public sealed class RegistrationEndpointTests
                 "Accept-Language: de-DE"),
             nameof(RegistrationApi.VerifyCodeAsync) => new("PUT", IdPath + "/code", """{"code":"123-456"}""",
                 new(200, Success), async () => CheckSession(await api.VerifyCodeAsync(Id, "123-456", token)),
-                [new(400, Failure: RegistrationFailure.InvalidTransport), new(403), Missing,
+                [new(400, Failure: RegistrationFailure.InvalidTransport), new(403, Legacy: LegacyServiceFailure.Unauthorized), Missing,
                     new(409, Verified, RegistrationFailure.AlreadyVerified),
                     new(409, Expired, RegistrationFailure.MustRequestNewCode),
                     new(409, Success, RegistrationFailure.SessionConflict), new(409, "{}"), .. PollAndDeliveryErrors]),
@@ -124,16 +124,22 @@ public sealed class RegistrationEndpointTests
         };
 
         await ExecuteAsync(scenario.Success, scenario.Invoke);
-        foreach (Reply error in scenario.Errors)
+        Reply[] errors = endpoint is nameof(RegistrationApi.SetRestoreMethodAsync) or nameof(RegistrationApi.CheckSvr2CredentialsAsync)
+            or nameof(RegistrationApi.CheckSvr3CredentialsAsync) ? scenario.Errors : [.. scenario.Errors, .. LegacyErrors];
+        foreach (Reply error in errors)
         {
             await ExecuteAsync(error, async () =>
             {
                 var failure = await Assert.ThrowsAsync<ServiceStatusException>(scenario.Invoke);
                 Assert.AreEqual(error.Status, failure.StatusCode);
                 Assert.AreEqual(8L, failure.RetryAfterSeconds);
+                if (error.Legacy is { } legacy)
+                {
+                    Assert.AreEqual(legacy, ((LegacyServiceStatusException)failure).Failure);
+                    return;
+                }
                 if (error.Failure is null)
                 {
-                    Assert.IsInstanceOfType<ServiceStatusException>(failure);
                     Assert.AreEqual(typeof(ServiceStatusException), failure.GetType());
                     return;
                 }
@@ -200,9 +206,15 @@ public sealed class RegistrationEndpointTests
         new(429, Success, RegistrationFailure.RateLimited), new(429, "{}"),
         new(440, DeliveryError, RegistrationFailure.DeliveryFailed), new(440, "{}")
     ];
+    private static readonly Reply[] LegacyErrors =
+    [
+        new(413, Legacy: LegacyServiceFailure.RateLimited), new(417, Legacy: LegacyServiceFailure.ExpectationFailed),
+        new(428, """{"token":"proof","options":["captcha"]}""", Legacy: LegacyServiceFailure.ProofRequired),
+        new(499, Legacy: LegacyServiceFailure.ClientExpired), new(508, Legacy: LegacyServiceFailure.ServerRejected)
+    ];
 
     private sealed record Scenario(string Verb, string Path, string? Body, Reply Success, Func<Task> Invoke,
         Reply[] Errors, string? ExtraHeader = null);
 
-    private sealed record Reply(int Status, string? Json = null, RegistrationFailure? Failure = null);
+    private sealed record Reply(int Status, string? Json = null, RegistrationFailure? Failure = null, LegacyServiceFailure? Legacy = null);
 }

@@ -530,8 +530,8 @@ sanitizer before writing ciphertext.
 
 ## Stage 9b verification
 
-Debug and Release build with zero warnings. Each configuration passes 2,319 unit
-cases and 84 interop cases, with zero skips. Stage 9b adds 149 managed unit cases.
+Debug and Release build with zero warnings. Each configuration passes 2,405 unit
+cases and 84 interop cases, with zero skips. Stage 9b adds 235 managed unit cases.
 
 The service WebSocket wraps the managed chat connection. The adapter exposes connection
 state transitions, health callbacks, keepalive leases, delivery batches and acknowledgement callbacks.
@@ -572,6 +572,11 @@ the result against a local TLS server.
 | `CdnUploads` | `CdnEndpointTests.Endpoint` selects applicable CDN numbers from the upload methods and checks headers, exact body bytes, offsets, signed forms and upload errors. |
 | `MessageApi` | `MessageEndpointTests.Endpoint` checks single- and multi-recipient sends and spam reports, including typed device mismatch, unregistered recipients, proof challenges and rate limits. |
 | `GroupsV2Api`, `StorageServiceApi` | `StorageEndpointTests.Endpoint` checks service credentials, manifests, record operations, group state, avatar form, changes and history, member revision, join info and external credentials. Fixtures cover distinct group conflicts, timestamp requirements and binary storage errors. |
+| `AccountApi`, `LinkDeviceApi`, `KeysApi`, `ProfileService`, `PaymentsApi`, `CertificateApi` | `ChatServiceEndpointTests.Endpoint` checks the WebSocket paths, long-poll responses, profile avatar transport, and typed account, profile and key errors. `SignalGrpcServiceTests.AndroidAccountAndDeviceEndpoint` checks device and account operations and both steps of v2 provisioning. |
+| `ArchiveApi` | `ArchiveEndpointTests.Endpoint` checks signed anonymous media listing, backup credential issuance, ID reservation and rotation, and the CDN download. `SignalGrpcServiceTests.AndroidArchiveGrpcEndpoint` checks the other archive requests, including signed presentations, anonymous authorization, media stream failures, and oversized upload forms. |
+| `AttachmentUploader`, `CdsiV2Service`, `SecureValueRecoveryV2`, `SecureValueRecoveryV3`, `ProvisioningSocket` | `AttachmentEndpointTests.Endpoint` exercises upload form and resume failures for every upload overload. `EnclaveAuthorizationEndpointTests.Endpoint` checks the three chat credential paths. `EnclaveClientTests` and `ServiceApiTests` exercise CDSI token persistence, SVR2 resume and deletion, and link and re-registration provisioning. |
+| `CallingApi`, `ProvisioningApi`, `RateLimitChallengeApi`, `RemoteConfigApi`, `UsernameApi` | `NetworkEndpointTests.Endpoint` checks the endpoints moved into Android's network module. Cases check survey protobuf presence and timestamps, calling and provisioning requests, challenge payloads, entity-tag cache hits, and anonymous username lookups. |
+| `LoginPurchaseApi` | `LoginPurchaseEndpointTests.Endpoint` checks unauthenticated configuration and receipt issuance, including pending purchases and processor errors. |
 
 `ServiceApiTests` checks signed archive headers against a local credential issuer,
 preserves registration session details on error, and exercises SVR2 PIN backup and restore

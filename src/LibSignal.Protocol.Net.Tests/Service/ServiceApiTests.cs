@@ -40,6 +40,7 @@ using LibSignal.Service.Payments;
 using LibSignal.Service.Profiles;
 using LibSignal.Service.Proto.Groups;
 using LibSignal.Service.Proto.Provisioning;
+using LibSignal.Service.Proto.Registration;
 using LibSignal.Service.Proto.Storage;
 using LibSignal.Service.Provisioning;
 using LibSignal.Service.Registration;
@@ -430,11 +431,13 @@ public sealed class ServiceApiTests
 
     /// <summary>Backs up and exposes a PIN-protected key, then restores it through the SVR2 service.</summary>
     [TestMethod]
-    public async Task Svr2PinBackup()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Svr2PinBackup(bool resumeExposure)
     {
         using var fake = new LocalSignalWebSocket();
         await using var authenticated = ServiceTransportTests.OpenChat(fake, true);
-        var enclave = new Svr2Fake();
+        var enclave = new Svr2Fake(resumeExposure);
         var service = new SecureValueRecoveryV2(authenticated, 42, (credentials, _) =>
         {
             Assert.AreEqual("svr", credentials.Username);
@@ -443,17 +446,23 @@ public sealed class ServiceApiTests
         });
         Task server = fake.RunAsync(async (ssl, upgrade, token) =>
         {
+            StringAssert.Contains(upgrade, "Basic ZGV2aWNlOnNlY3JldA==");
             using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
-            await RequestAsync(peer, "GET", "/v2/svr/auth", 200, """{"username":"svr","password":"access-token"}""", token);
+            for (int i = 0; i < (resumeExposure ? 3 : 2); i++)
+                await RequestAsync(peer, "GET", "/v2/svr/auth", 200, """{"username":"svr","password":"access-token"}""", token);
         });
         var key = new SvrKey(Enumerable.Repeat((byte)23, 32).ToArray());
         Svr2BackupSession backup = await service.SetPinAsync("  1234  ", key, cancellationToken: fake.Token);
-        Assert.IsTrue(backup.IsComplete);
-        await service.ResumeAsync(backup, fake.Token);
+        Assert.AreEqual(!resumeExposure, backup.IsComplete);
+        var saved = Svr2BackupSession.Deserialize(backup.Serialize());
+        await service.ResumeAsync(saved, fake.Token);
+        Assert.IsTrue(saved.IsComplete);
         var restored = await service.RestoreAsync("1234", new EnclaveAuth("svr", "access-token"), fake.Token);
         Assert.AreEqual(9U, restored.TriesRemaining);
         CollectionAssert.AreEqual(key.Serialize(), restored.Key.Serialize());
-        Assert.AreEqual(3, enclave.Requests);
+        await service.DeleteAsync(fake.Token);
+        Assert.AreEqual(resumeExposure ? 5 : 4, enclave.Requests);
+        Assert.AreEqual(1, enclave.Deletions);
         await server;
     }
 
@@ -600,13 +609,17 @@ public sealed class ServiceApiTests
 
     /// <summary>Receives a provisional address, acknowledges both frames, and decrypts the linking payload.</summary>
     [TestMethod]
-    public async Task ProvisioningRoundTrip()
+    [DataRow("linkdevice", false, "nopni,nopni2")]
+    [DataRow("linkdevice", true, "backup5,nopni,nopni2")]
+    [DataRow("rereg", false, "nopni")]
+    public async Task ProvisioningRoundTrip(string host, bool linkAndSync, string capabilities)
     {
         using var fake = new LocalSignalWebSocket();
         var encrypted = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task server = fake.RunAsync(async (ssl, upgrade, token) =>
         {
             StringAssert.StartsWith(upgrade, "GET /v1/websocket/provisioning/ HTTP/1.1");
+            Assert.DoesNotContain("authorization:", upgrade.ToLowerInvariant());
             using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
             await ServiceTransportTests.PushAsync(peer, "/v1/address", 20,
                 new ProvisioningAddress { Address = "opaque + id" }.ToByteString(), token);
@@ -620,14 +633,24 @@ public sealed class ServiceApiTests
         });
         await using var socket = await ProvisioningSocket.ConnectAsync(HttpsAuthority(fake),
             ServiceTransportTests.NetworkOptions(fake), fake.Token);
-        Uri qr = await socket.GetLinkUriAsync(true, fake.Token);
-        Assert.AreEqual("linkdevice", qr.Host);
+        Uri qr = host == "rereg" ? await socket.GetReregistrationUriAsync(fake.Token) :
+            await socket.GetLinkUriAsync(linkAndSync, fake.Token);
+        Assert.AreEqual(host, qr.Host);
         StringAssert.Contains(qr.Query, "uuid=opaque%20%2B%20id");
-        StringAssert.Contains(qr.Query, "capabilities=backup5,nopni,nopni2");
+        StringAssert.Contains(qr.Query, "capabilities=" + capabilities);
         string publicKey = Uri.UnescapeDataString(qr.Query.Split('&')[1]["pub_key=".Length..]);
-        var message = new ProvisionMessage { ProvisioningCode = "link-code" };
-        encrypted.SetResult(PrimaryProvisioningCipher.Encrypt(Convert.FromBase64String(publicKey), message));
-        Assert.AreEqual(message, await socket.ReceiveLinkMessageAsync(fake.Token));
+        if (host == "rereg")
+        {
+            var message = new RegistrationProvisionMessage { Aci = ByteString.CopyFrom(AccountId.ToByteArray(bigEndian: true)) };
+            encrypted.SetResult(PrimaryProvisioningCipher.Encrypt(Convert.FromBase64String(publicKey), message));
+            Assert.AreEqual(message, await socket.ReceiveRegistrationMessageAsync(fake.Token));
+        }
+        else
+        {
+            var message = new ProvisionMessage { ProvisioningCode = "link-code" };
+            encrypted.SetResult(PrimaryProvisioningCipher.Encrypt(Convert.FromBase64String(publicKey), message));
+            Assert.AreEqual(message, await socket.ReceiveLinkMessageAsync(fake.Token));
+        }
         await server;
     }
 
@@ -661,11 +684,12 @@ public sealed class ServiceApiTests
             await stream.WriteAsync(result.Body, token);
         });
 
-    private sealed class Svr2Fake : ISvr2Protocol
+    private sealed class Svr2Fake(bool failFirstExposure) : ISvr2Protocol
     {
         private ByteString? encrypted;
         private ByteString? accessKey;
         internal int Requests { get; private set; }
+        internal int Deletions { get; private set; }
 
         public Task<Svr2.Response> ExchangeAsync(Svr2.Request request, CancellationToken cancellationToken = default)
         {
@@ -681,7 +705,14 @@ public sealed class ServiceApiTests
             if (request.Expose is { } expose)
             {
                 Assert.AreEqual(encrypted, expose.Data);
+                if (failFirstExposure && Requests == 2)
+                    throw new IOException("Fixture interrupted backup exposure.");
                 return Task.FromResult(new Svr2.Response { Expose = new Svr2.ExposeResponse { Status = Svr2.ExposeResponse.Types.Status.Ok } });
+            }
+            if (request.Delete is not null)
+            {
+                Deletions++;
+                return Task.FromResult(new Svr2.Response { Delete = new Svr2.DeleteResponse() });
             }
             Assert.AreEqual(accessKey, request.Restore.Pin);
             return Task.FromResult(new Svr2.Response

@@ -13,9 +13,11 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Protocol.Net.Tests.Net;
 using LibSignal.Service;
+using LibSignal.Service.Message;
 using LibSignal.Service.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -44,6 +46,11 @@ public sealed class PushEndpointTests
         var token = fake.Token;
         var signed = new Dictionary<string, string> { ["Authorization"] = "Basic signed" };
         var location = new UriBuilder(fake.Uri) { Scheme = "https", Path = "/calling" }.Uri;
+        if (endpoint == nameof(PushServiceSocket.SendMessageAsync))
+        {
+            await CheckRestMessageAsync(fake, socket);
+            return;
+        }
         Scenario scenario = endpoint switch
         {
             nameof(PushServiceSocket.RequestAsync) => new("POST", "/raw?version=1", "Basic ZGV2aWNlOnNlY3JldA==", true,
@@ -202,6 +209,72 @@ public sealed class PushEndpointTests
                     CollectionAssert.AreEqual(new byte[] { 1, 2 }, bytes);
                     return (201, "", []);
                 });
+        }
+    }
+
+    private static async Task CheckRestMessageAsync(LocalSignalWebSocket fake, PushServiceSocket socket)
+    {
+        const string account = "12345678-1234-1234-1234-123456789012";
+        var recipient = new Aci(Guid.Parse(account)).ToServiceId();
+        var statusCases = new (int Status, string Body, MessageSendFailure? Failure)[]
+        {
+            (200, """{"needsSync":true}""", null),
+            (202, """{"needsSync":true}""", null),
+            (207, """{"needsSync":true}""", null),
+            (401, "", MessageSendFailure.Unauthorized),
+            (403, "", MessageSendFailure.Unauthorized),
+            (404, "", MessageSendFailure.UnregisteredRecipient),
+            (409, """{"missingDevices":[3],"extraDevices":[8]}""", MessageSendFailure.MismatchedDevices),
+            (410, """{"staleDevices":[2]}""", MessageSendFailure.StaleDevices),
+            (411, """{"current":5,"max":5}""", MessageSendFailure.DeviceLimitExceeded),
+            (413, "", MessageSendFailure.RateLimited),
+            (417, "", MessageSendFailure.ExpectationFailed),
+            (423, """{"length":4,"timeRemaining":3000}""", MessageSendFailure.RegistrationLocked),
+            (428, """{"token":"challenge","options":["captcha"]}""", MessageSendFailure.ProofRequired),
+            (429, "", MessageSendFailure.RateLimited),
+            (499, "", MessageSendFailure.ClientExpired),
+            (508, "", MessageSendFailure.ServerRejected)
+        };
+        foreach (var reply in statusCases)
+        {
+            bool sealedSend = reply.Status == 202;
+            int type = sealedSend ? 6 : 1;
+            Task server = ServiceApiTests.RunHttpAsync(fake, (head, requestBytes) =>
+            {
+                StringAssert.StartsWith(head, $"PUT /v1/messages/{account}?story=false HTTP/1.1");
+                if (sealedSend)
+                {
+                    Assert.DoesNotContain("authorization:", head.ToLowerInvariant());
+                    StringAssert.Contains(head.ToLowerInvariant(), "unidentified-access-key:");
+                }
+                else
+                    StringAssert.Contains(head, "Authorization: Basic ZGV2aWNlOnNlY3JldA==");
+                StringAssert.Contains(head, "X-Signal-Agent: fixture");
+                StringAssert.Contains(head, "Content-Type: application/json");
+                var json = JsonNode.Parse(requestBytes)!;
+                Assert.AreEqual(account, json["destination"]!.GetValue<string>());
+                Assert.AreEqual(42, json["timestamp"]!.GetValue<int>());
+                Assert.AreEqual(type, json["messages"]![0]!["type"]!.GetValue<int>());
+                Assert.AreEqual("AQID", json["messages"]![0]!["content"]!.GetValue<string>());
+                return (reply.Status, "Retry-After: 6\r\n", Encoding.UTF8.GetBytes(reply.Body));
+            });
+            Task<SendMessageResponse> pending = socket.SendMessageAsync(recipient, 42,
+                [new ChatDeviceMessage((ChatEnvelopeType)type, new DeviceId(2), 5, new byte[] { 1, 2, 3 })],
+                false, sealedSend ? SealedSendAuthorization.Unrestricted : null, cancellationToken: fake.Token);
+            if (reply.Failure is { } failure)
+            {
+                var error = await Assert.ThrowsExactlyAsync<MessageStatusException>(() => pending);
+                Assert.AreEqual(failure, error.Failure);
+                Assert.AreEqual(reply.Status, error.StatusCode);
+                Assert.AreEqual(6L, error.RetryAfterSeconds);
+                if (reply.Status == 411)
+                    Assert.AreEqual(5, error.DeviceLimit!.Max);
+                if (reply.Status == 423)
+                    Assert.AreEqual(3000, error.RegistrationLock!.TimeRemaining);
+            }
+            else
+                Assert.AreEqual(new SendMessageResponse(true, sealedSend), await pending);
+            await server;
         }
     }
 

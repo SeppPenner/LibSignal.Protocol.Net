@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/keys/KeysApi.kt,
-// api/account/PreKeyUpload.kt and internal/push/PreKeyState.kt, PreKeyResponse.kt, PreKeyResponseItem.kt,
+// lib/network/src/main/java/org/signal/network/api/KeysApiV2.kt, api/account/PreKeyUpload.kt
+// and internal/push/PreKeyState.kt, PreKeyResponse.kt, PreKeyResponseItem.kt,
 // PreKeyEntity.kt, KyberPreKeyEntity.kt (Signal-Android v8.40.2).
 
 #nullable enable
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Core;
@@ -72,12 +75,38 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
             throw new MalformedServiceResponseException("The response did not contain a valid prekey bundle for the device.");
     }
 
+    /// <summary>Checks that the server holds the expected public identity and both repeated-use prekeys.</summary>
+    public async Task CheckRepeatedUseKeysConsistencyAsync(ServiceIdKind identityType, IdentityKey identity,
+        SignedPreKeyRecord signedPreKey, KyberPreKeyRecord lastResortPreKey, CancellationToken cancellationToken = default)
+    {
+        string identityName = IdentityQuery(identityType).ToUpperInvariant();
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(identity.Serialize());
+        Span<byte> id = stackalloc byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(id, unchecked((int)signedPreKey.Id));
+        digest.AppendData(id);
+        digest.AppendData(signedPreKey.PublicKey.Serialize());
+        BinaryPrimitives.WriteInt64BigEndian(id, unchecked((int)lastResortPreKey.Id));
+        digest.AppendData(id);
+        digest.AppendData(lastResortPreKey.PublicKey.Serialize());
+
+        ChatResponse response = await authenticated.SendJsonAsync(HttpMethod.Post, "/v2/keys/check",
+            new { identityType = identityName, digest = Encode(digest.GetHashAndReset()) }, null, cancellationToken)
+            .ConfigureAwait(false);
+        if (response.StatusCode == 409)
+            throw new RepeatedUseKeysMismatchException(response);
+        ServiceResponseMapper.EnsureStatus(response, 200);
+    }
+
     private async Task<IReadOnlyList<PreKeyBundle>> FetchAsync(ServiceId destination, string device,
         SealedSendAuthorization? authorization, CancellationToken token)
     {
         SignalWebSocket socket = authorization is null ? authenticated : unauthenticated;
-        KeyResponse response = await socket.RequestJsonAsync<KeyResponse>(HttpMethod.Get,
-            $"/v2/keys/{destination}/{device}", authorization: authorization, cancellationToken: token).ConfigureAwait(false);
+        ChatResponse result = await socket.SendJsonAsync(HttpMethod.Get,
+            $"/v2/keys/{destination}/{device}", null, authorization, token).ConfigureAwait(false);
+        if (result.StatusCode != 200)
+            throw PreKeyStatusException.Create(result);
+        KeyResponse response = ServiceResponseMapper.ReadJson<KeyResponse>(result.Body);
         try
         {
             var identity = IdentityKey.Deserialize(ServiceResponseMapper.DecodeBase64(response.IdentityKey));

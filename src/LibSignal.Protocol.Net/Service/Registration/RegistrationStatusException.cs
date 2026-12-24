@@ -131,11 +131,13 @@ public sealed class RegistrationStatusException : ServiceStatusException
         };
         if (failure is { } mapped)
             return new RegistrationStatusException(response, mapped, session);
-        if (method != HttpMethod.Patch && response.StatusCode == (verificationCode ? 440 : 502) &&
-            ServiceResponseMapper.TryReadJson<VerificationCodeDeliveryFailure>(response.Body) is { Reason: not null } delivery)
-            return new RegistrationStatusException(response, RegistrationFailure.DeliveryFailed, delivery: delivery);
+        if (method != HttpMethod.Patch && response.StatusCode == (verificationCode ? 440 : 502))
+            return ServiceResponseMapper.TryReadJson<VerificationCodeDeliveryFailure>(response.Body) is { Reason: not null } delivery
+                ? new RegistrationStatusException(response, RegistrationFailure.DeliveryFailed, delivery: delivery) : raw;
 
-        return raw;
+        if (response.StatusCode == 409 || verificationCode && response.StatusCode == 429)
+            return raw;
+        return LegacyServiceStatusException.Map(response);
     }
 
     internal static ServiceStatusException ForAccount(ChatResponse response, DateTimeOffset now)
@@ -154,7 +156,7 @@ public sealed class RegistrationStatusException : ServiceStatusException
             deviceLimit: ServiceResponseMapper.ReadJson<DeviceLimit>(response.Body)),
         422 => new RegistrationStatusException(response, RegistrationFailure.InvalidDeviceRegistration),
         429 => new RegistrationStatusException(response, RegistrationFailure.RateLimited),
-        _ => new ServiceStatusException(response)
+        _ => LegacyServiceStatusException.Map(response)
     };
 
     private static bool RequiresChallenge(IReadOnlyList<string>? requested)

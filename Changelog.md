@@ -59,6 +59,10 @@ Change history
 
   Add typed backup credential checks, CDN backup metadata and avatar retrieval, and calling requests with temporary redirects. Decode message, registration, storage and CDN upload errors at their endpoints and exercise their public methods against local services.
 
+  Add the HTTPS message fallback, account and archive error conversions, legacy push models, and linked-device polling timeouts. Verify the remaining account, profile, prekey, archive, provisioning and enclave paths over local WebSocket, HTTP and gRPC fixtures.
+
+  Port Android's calling, rate-limit challenge, conditional remote configuration, username lookup, re-registration provisioning and Signal Login purchase endpoints.
+
   Verify SGX collateral masks, certificate paths and signing keys. Expand chat message response coverage and reject malformed device mismatches and invalid sync-send responses.
 
   Port backup unit cases covering chat styles, quotes, link previews, reactions, stickers, shared contacts, gift badges, folders, notification profiles, timestamps and encrypted framing. Record upstream test module coverage in the porting ledger.

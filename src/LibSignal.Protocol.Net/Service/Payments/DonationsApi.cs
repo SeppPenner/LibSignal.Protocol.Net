@@ -8,7 +8,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -199,7 +198,7 @@ public sealed partial class DonationsApi
         throw new ServiceStatusException(response);
     }
 
-    private static string Encode(string value) => WebUtility.UrlEncode(value);
+    private static string Encode(string value) => PushServiceSocket.FormEncode(value);
 
     private static Dictionary<string, string> PermitHeaders(string permit) => new() { ["Donation-Permit"] = permit };
 

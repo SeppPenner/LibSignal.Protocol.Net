@@ -97,12 +97,12 @@ internal sealed class LibSignalChatConnection : IAsyncDisposable
     }
 
     internal async Task<ChatResponse> SendAsync(HttpMethod method, string path, ReadOnlyMemory<byte>? body,
-        IReadOnlyDictionary<string, string>? headers, CancellationToken token)
+        IReadOnlyDictionary<string, string>? headers, CancellationToken token, TimeSpan? responseTimeout = null)
     {
         Interlocked.Increment(ref pendingRequests);
         try
         {
-            ChatResponse response = await Connection.SendAsync(method, path, body, headers, token).ConfigureAwait(false);
+            ChatResponse response = await Connection.SendAsync(method, path, body, headers, responseTimeout, token).ConfigureAwait(false);
             if (response.StatusCode is >= 400 and < 600)
                 healthMonitor?.OnMessageError(response.StatusCode, identified);
             return response;
