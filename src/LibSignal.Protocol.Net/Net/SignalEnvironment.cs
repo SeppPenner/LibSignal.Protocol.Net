@@ -15,10 +15,14 @@ namespace LibSignal.Net;
 /// <summary>A service authority and the upstream static DNS fallback for it.</summary>
 public sealed class SignalServiceEndpoint
 {
-    internal SignalServiceEndpoint(Uri address, IEnumerable<string> staticAddresses)
+    /// <summary>Defines an HTTPS service authority and optional static DNS fallback addresses.</summary>
+    public SignalServiceEndpoint(Uri address, IEnumerable<string>? staticAddresses = null)
     {
+        ArgumentNullException.ThrowIfNull(address);
+        if (address is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0 })
+            throw new ArgumentException("Expected an HTTPS service authority.", nameof(address));
         Address = address;
-        StaticAddresses = Array.AsReadOnly(staticAddresses.Select(IPAddress.Parse).ToArray());
+        StaticAddresses = Array.AsReadOnly((staticAddresses ?? []).Select(IPAddress.Parse).ToArray());
     }
 
     /// <summary>The HTTPS authority used for the Host header and TLS verification.</summary>

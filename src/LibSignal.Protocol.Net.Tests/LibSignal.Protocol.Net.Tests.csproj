@@ -40,6 +40,7 @@
     <EmbeddedResource Include="Attest\Data\*" LogicalName="Attest.Data.%(Filename)%(Extension)" />
     <EmbeddedResource Include="KeyTrans\Vectors\*.dat" LogicalName="KeyTrans.%(Filename)%(Extension)" />
     <None Update="MessageBackup\Resources\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Service\Resources\emudhra-impacted-intermediates.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

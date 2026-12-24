@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/websocket/SignalWebSocket.kt,
+// WebSocketFactory.java and WebSocketUnavailableException.java (Signal-Android v8.40.2).
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using LibSignal.Net;
+
+namespace LibSignal.Service.WebSocket;
+
+/// <summary>Opens a fresh chat connection when the service socket needs one.</summary>
+public delegate Task<ChatConnection> WebSocketFactory(CancellationToken cancellationToken);
+
+/// <summary>Manages one authenticated or unauthenticated Signal service WebSocket.</summary>
+public sealed class SignalWebSocket : IAsyncDisposable
+{
+    private readonly SemaphoreSlim lifecycle = new(1, 1);
+    private readonly object connectionAttemptLock = new();
+    private readonly WebSocketFactory factory;
+    private readonly Func<bool> canConnect;
+    private readonly IHealthMonitor? healthMonitor;
+    private readonly TimeProvider timeProvider;
+    private readonly TimeSpan idleTimeout;
+    private readonly ITimer? idleTimer;
+    private readonly HashSet<string> keepAliveTokens = new(StringComparer.Ordinal);
+    private CancellationTokenSource? connectionAttempt;
+    private long lastUse;
+    private volatile LibSignalChatConnection? current;
+    private volatile WebSocketConnectionState state;
+    private bool disposed;
+
+    /// <summary>Creates a service socket using the supplied chat connection factory.</summary>
+    public SignalWebSocket(WebSocketFactory factory, bool identified, IHealthMonitor? healthMonitor = null,
+        Func<bool>? canConnect = null, TimeProvider? timeProvider = null, TimeSpan? idleTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        this.factory = factory;
+        this.healthMonitor = healthMonitor;
+        this.canConnect = canConnect ?? (() => true);
+        this.timeProvider = timeProvider ?? TimeProvider.System;
+        IsIdentified = identified;
+        this.idleTimeout = idleTimeout ?? Timeout.InfiniteTimeSpan;
+        if (this.idleTimeout != Timeout.InfiniteTimeSpan)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(this.idleTimeout, TimeSpan.Zero, nameof(idleTimeout));
+            idleTimer = this.timeProvider.CreateTimer(state => _ = ExpireIdleAsync(), null,
+                Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>Creates a service socket over the supplied network and chat options.</summary>
+    public static SignalWebSocket Create(SignalNetwork network, ChatConnectionOptions? chat = null,
+        IHealthMonitor? healthMonitor = null, Func<bool>? canConnect = null, TimeProvider? timeProvider = null,
+        TimeSpan? idleTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        return new(token => network.ConnectChatAsync(chat, token), chat?.Credentials is not null,
+            healthMonitor, canConnect, timeProvider, idleTimeout);
+    }
+
+    /// <summary>Whether this socket authenticates its WebSocket upgrade as a device.</summary>
+    public bool IsIdentified { get; }
+
+    /// <summary>Whether the current chat connection uses a direct service route.</summary>
+    public bool IsConnectedDirectly => current?.Connection.IsConnectedDirectly == true;
+
+    /// <summary>The current connection state.</summary>
+    public WebSocketConnectionState State
+    {
+        get
+        {
+            WebSocketConnectionState snapshot = state;
+            return snapshot == WebSocketConnectionState.Connected && current?.Connection.Completion is
+                { IsCompletedSuccessfully: true } completion
+                ? FailureState(completion.Result) : snapshot;
+        }
+    }
+
+    /// <summary>Opens the socket if a connection is needed.</summary>
+    public async Task ConnectAsync(CancellationToken cancellationToken = default) =>
+        _ = await GetConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Sends a framed HTTP request and receives the original service response.</summary>
+    public async Task<ChatResponse> RequestAsync(HttpMethod method, string path, ReadOnlyMemory<byte>? body = null,
+        IReadOnlyDictionary<string, string>? headers = null, CancellationToken cancellationToken = default)
+    {
+        LibSignalChatConnection adapter = await GetConnectionAsync(cancellationToken).ConfigureAwait(false);
+        return await adapter.SendAsync(method, path, body, headers, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Decodes a JSON response from a service request.</summary>
+    public async Task<T> RequestJsonAsync<T>(HttpMethod method, string path, object? body = null,
+        SealedSendAuthorization? authorization = null, CancellationToken cancellationToken = default)
+    {
+        ChatResponse response = await SendJsonAsync(method, path, body, authorization, cancellationToken)
+            .ConfigureAwait(false);
+        return ServiceResponseMapper.ReadJson<T>(ServiceResponseMapper.EnsureStatus(response).Body);
+    }
+
+    /// <summary>Sends a service request with an optional JSON body and checks its status.</summary>
+    public async Task SendJsonAsync(HttpMethod method, string path, object? body = null,
+        CancellationToken cancellationToken = default) =>
+        ServiceResponseMapper.EnsureStatus(await SendJsonAsync(method, path, body, null, cancellationToken)
+            .ConfigureAwait(false));
+
+    internal Task<ChatResponse> SendJsonAsync(HttpMethod method, string path, object? body,
+        SealedSendAuthorization? authorization, CancellationToken token)
+    {
+        if (authorization is not null && IsIdentified)
+            throw new InvalidOperationException("Sealed sender authorization requires an unauthenticated socket.");
+
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        ReadOnlyMemory<byte>? bytes = null;
+        if (body is not null)
+        {
+            bytes = JsonSerializer.SerializeToUtf8Bytes(body, ServiceResponseMapper.JsonOptions);
+            headers.Add("content-type", "application/json");
+        }
+
+        if (authorization is { Header: { } header, Value: { } value })
+            headers.Add(header, value);
+        return RequestAsync(method, path, bytes, headers, token);
+    }
+
+    /// <summary>Probes the service and reports the result to the health monitor.</summary>
+    public async Task SendKeepAliveAsync(CancellationToken cancellationToken = default)
+    {
+        LibSignalChatConnection adapter = await GetConnectionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await adapter.KeepAliveAsync(timeProvider, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or TimeoutException or System.Net.WebSockets.WebSocketException)
+        {
+            await lifecycle.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (ReferenceEquals(adapter, current))
+                    await CloseConnectionAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                lifecycle.Release();
+            }
+            throw;
+        }
+    }
+
+    /// <summary>Registers a named lease that keeps the socket open until removed.</summary>
+    public async Task RegisterKeepAliveTokenAsync(string name, bool connect = true, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        await lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            keepAliveTokens.Add(name);
+            idleTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+        finally
+        {
+            lifecycle.Release();
+        }
+
+        if (connect && canConnect())
+            await ConnectAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Releases a named lease and restarts the idle deadline when the last lease is released.</summary>
+    public async Task RemoveKeepAliveTokenAsync(string name, CancellationToken cancellationToken = default)
+    {
+        await lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (keepAliveTokens.Remove(name) && current is not null)
+                ResetIdleDeadline();
+        }
+        finally
+        {
+            lifecycle.Release();
+        }
+    }
+
+    /// <summary>Reads deliveries and queue-empty notifications on the existing connection. Use one reader.</summary>
+    public IAsyncEnumerable<ChatEvent> ReadDeliveriesAsync(CancellationToken cancellationToken = default)
+    {
+        if (!canConnect())
+            throw new WebSocketUnavailableException();
+        return (current ?? throw new IOException("No open connection.")).ReadDeliveriesAsync(cancellationToken);
+    }
+
+    /// <summary>Closes the current connection. A later request can open another connection.</summary>
+    public async Task DisconnectAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        CancelConnectionAttempt();
+        await lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await CloseConnectionAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            lifecycle.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        CancelConnectionAttempt();
+        await lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (disposed)
+                return;
+            disposed = true;
+            idleTimer?.Dispose();
+            await CloseConnectionAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            lifecycle.Release();
+        }
+    }
+
+    internal async Task<ChatConnection> GetChatConnectionAsync(CancellationToken token) =>
+        (await GetConnectionAsync(token).ConfigureAwait(false)).Connection;
+
+    private async Task<LibSignalChatConnection> GetConnectionAsync(CancellationToken token)
+    {
+        await lifecycle.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!canConnect())
+                throw new WebSocketUnavailableException();
+
+            if (current is { Connection.IsConnected: true } existing)
+            {
+                ResetIdleDeadline();
+                return existing;
+            }
+
+            await CloseConnectionAsync().ConfigureAwait(false);
+            state = WebSocketConnectionState.Connecting;
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+            lock (connectionAttemptLock)
+                connectionAttempt = attempt;
+            try
+            {
+                ChatConnection connection = await factory(attempt.Token).ConfigureAwait(false);
+                var adapter = new LibSignalChatConnection(connection, healthMonitor, IsIdentified);
+                current = adapter;
+                state = WebSocketConnectionState.Connected;
+                ResetIdleDeadline();
+                return adapter;
+            }
+            catch (SignalUpgradeException error) when (error.IsServerRejection)
+            {
+                state = FailureState(error);
+                var headers = error.Headers.SelectMany(pair => pair.Value.Select(value => $"{pair.Key}: {value}")).ToArray();
+                throw new ServiceStatusException(new ChatResponse((int)error.StatusCode, null, headers, null));
+            }
+            catch (Exception error)
+            {
+                state = FailureState(error);
+                throw;
+            }
+            finally
+            {
+                lock (connectionAttemptLock)
+                    connectionAttempt = null;
+            }
+        }
+        finally
+        {
+            lifecycle.Release();
+        }
+    }
+
+    private void CancelConnectionAttempt()
+    {
+        lock (connectionAttemptLock)
+        {
+            if (connectionAttempt is { } attempt)
+                _ = attempt.CancelAsync();
+        }
+    }
+
+    private void ResetIdleDeadline()
+    {
+        lastUse = timeProvider.GetTimestamp();
+        if (keepAliveTokens.Count == 0)
+            idleTimer?.Change(idleTimeout, Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task ExpireIdleAsync()
+    {
+        await lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (disposed || current is not { } adapter || keepAliveTokens.Count != 0)
+                return;
+            TimeSpan elapsed = timeProvider.GetElapsedTime(lastUse);
+            if (elapsed < idleTimeout)
+                idleTimer?.Change(idleTimeout - elapsed, Timeout.InfiniteTimeSpan);
+            else if (adapter.HasPendingRequests || adapter.DeliveryInProgress && elapsed - idleTimeout < TimeSpan.FromMinutes(2))
+                idleTimer?.Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+            else
+                await CloseConnectionAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            lifecycle.Release();
+        }
+    }
+
+    private async Task CloseConnectionAsync()
+    {
+        if (current is not { } adapter)
+            return;
+        state = WebSocketConnectionState.Disconnecting;
+        current = null;
+        if (!disposed)
+            idleTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        try
+        {
+            await adapter.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            state = WebSocketConnectionState.Disconnected;
+        }
+    }
+
+    private static WebSocketConnectionState FailureState(Exception? error) => error switch
+    {
+        SignalUpgradeException { Kind: ChatFailureKind.DeviceDeregistered } or
+            ChatDisconnectedException { Kind: ChatFailureKind.ConnectionInvalidated } =>
+            WebSocketConnectionState.AuthenticationFailed,
+        SignalUpgradeException { Kind: ChatFailureKind.AppExpired } => WebSocketConnectionState.RemoteDeprecated,
+        null or OperationCanceledException => WebSocketConnectionState.Disconnected,
+        _ => WebSocketConnectionState.Failed
+    };
+}
+
+/// <summary>The caller's connection policy currently prevents opening the socket.</summary>
+public sealed class WebSocketUnavailableException : IOException
+{
+    internal WebSocketUnavailableException() : base("The service WebSocket is unavailable.") { }
+}

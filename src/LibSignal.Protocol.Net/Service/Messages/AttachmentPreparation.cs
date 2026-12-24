@@ -6,6 +6,7 @@
 
 using System;
 using System.IO;
+using System.Threading;
 using LibSignal.Media;
 using LibSignal.Protocol;
 using LibSignal.Service.Crypto;
@@ -21,7 +22,7 @@ public static class AttachmentPreparation
     /// </summary>
     public static (long PlaintextSize, AttachmentDigest Digest) EncryptForUpload(SignalServiceAttachmentStream attachment,
         Stream destination, ReadOnlySpan<byte> key, Stream? incrementalDigestOutput = null, uint? cumulativeMdatBoxSize = null,
-        ReadOnlySpan<byte> iv = default)
+        ReadOnlySpan<byte> iv = default, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(attachment);
         ArgumentNullException.ThrowIfNull(destination);
@@ -29,7 +30,8 @@ public static class AttachmentPreparation
         if (incrementalDigestOutput is not null &&
             (!incrementalDigestOutput.CanWrite || ReferenceEquals(incrementalDigestOutput, destination)))
             throw new ArgumentException("Expected a separate writable digest stream.", nameof(incrementalDigestOutput));
-        attachment.CancellationToken.ThrowIfCancellationRequested();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(attachment.CancellationToken, cancellationToken);
+        stop.Token.ThrowIfCancellationRequested();
         var type = attachment.ContentType;
         bool mp4 = string.Equals(type, "video/mp4", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(type, "audio/mp4", StringComparison.OrdinalIgnoreCase);
@@ -41,7 +43,7 @@ public static class AttachmentPreparation
             : null;
         if (snapshot is not null)
         {
-            CopyExact(input, snapshot, attachment.Length, attachment, reportProgress: false);
+            CopyExact(input, snapshot, attachment.Length, null, stop.Token);
             snapshot.Position = 0;
             input = snapshot;
         }
@@ -80,12 +82,12 @@ public static class AttachmentPreparation
             try
             {
                 cipher.Write(metadata.Span);
-                CopyExact(input, cipher, dataLength, attachment, reportProgress: true);
+                CopyExact(input, cipher, dataLength, attachment.Progress, stop.Token);
                 Span<byte> padding = stackalloc byte[4096];
                 padding.Clear();
                 for (long remaining = paddedSize - plaintextSize; remaining > 0;)
                 {
-                    attachment.CancellationToken.ThrowIfCancellationRequested();
+                    stop.Token.ThrowIfCancellationRequested();
                     int count = (int)Math.Min(padding.Length, remaining);
                     cipher.Write(padding[..count]);
                     remaining -= count;
@@ -104,19 +106,18 @@ public static class AttachmentPreparation
         return (plaintextSize, new AttachmentDigest(cipher.TransmittedDigest!.Value, macs.ToArray(), chunkSize));
     }
 
-    private static void CopyExact(Stream input, Stream output, long length, SignalServiceAttachmentStream attachment, bool reportProgress)
+    private static void CopyExact(Stream input, Stream output, long length, IProgress<long>? progress, CancellationToken token)
     {
         Span<byte> buffer = stackalloc byte[8192];
         long copied = 0;
         while (copied < length)
         {
-            attachment.CancellationToken.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
             int count = (int)Math.Min(buffer.Length, length - copied);
             input.ReadExactly(buffer[..count]);
             output.Write(buffer[..count]);
             copied += count;
-            if (reportProgress)
-                attachment.Progress?.Report(copied);
+            progress?.Report(copied);
         }
     }
 }

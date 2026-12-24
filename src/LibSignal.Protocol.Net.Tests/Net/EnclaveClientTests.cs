@@ -17,6 +17,7 @@ using LibSignal.Attest.Noise;
 using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Net.Proto.Cdsi;
+using LibSignal.Service.Cds;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.Protocol.Net.Tests.Net;
@@ -89,10 +90,19 @@ public sealed class EnclaveClientTests
                 remote.Enqueue(new EnclaveFrame(WebSocketMessageType.Close, CloseCode: 1000));
             }
         };
-        await using var client = new CdsiClient(await remote.ConnectAsync());
-        VerifyToken(await client.SendRequestAsync(new CdsiLookupRequest(numbers, [], [])));
-        Assert.AreEqual(1, remote.RequestCount);
-        CdsiLookupResponse response = await client.CollectAsync();
+        var credentials = new EnclaveAuth("test-user", "test-token");
+        var service = new CdsiV2Service(async (authorization, _) =>
+        {
+            Assert.AreSame(credentials, authorization);
+            return new CdsiClient(await remote.ConnectAsync());
+        });
+        CdsiLookupResponse response = await service.GetRegisteredUsersAsync(credentials,
+            new CdsiLookupRequest(numbers, [], []), (issuedToken, _) =>
+            {
+                VerifyToken(issuedToken.ToArray());
+                Assert.AreEqual(1, remote.RequestCount);
+                return Task.CompletedTask;
+            });
         Assert.HasCount(count, response.Records);
         Assert.AreEqual(count, response.DebugPermitsUsed);
         Assert.AreEqual(numbers[^1], response.Records[^1].Number);

@@ -20,6 +20,8 @@ public sealed class SignalNetwork
     private readonly SignalEnvironment environment;
     private readonly SignalNetworkOptions options;
 
+    internal SignalEnvironment Environment => environment;
+
     /// <summary>Configures connections for the selected Signal environment.</summary>
     public SignalNetwork(SignalEnvironment environment, SignalNetworkOptions? options = null)
     {

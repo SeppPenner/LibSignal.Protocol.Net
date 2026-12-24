@@ -26,6 +26,8 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
     internal (IPAddress Target, IPAddress Local)? NetworkAddresses { get; private set; }
 
+    internal bool IsDirect { get; private set; }
+
     internal static async Task<SignalWebSocket> ConnectAsync(Uri uri, SignalSockets routes,
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken,
         bool useHttp2 = false, IReadOnlyList<SignalCensorshipRoutes.Route>? configuredRoutes = null,
@@ -80,6 +82,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
                 SignalWebSocket connected = await ConnectSingleAsync(connectUri,
                     sockets.CreateHandler(route, uri, userAgent, useHttp2, usePreconnect), network, connectHeaders, attempt,
                     useHttp2: route.DomainFront?.Http2 ?? useHttp2, requireConfirmation: useHttp2).ConfigureAwait(false);
+                connected.IsDirect = network.Proxy is null && route.Reflector is null && route.DomainFront is null;
                 if (sockets.LocalAddress is { } local)
                     connected.NetworkAddresses = (peer.Address, local);
                 return connected;

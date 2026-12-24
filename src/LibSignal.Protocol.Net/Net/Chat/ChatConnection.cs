@@ -211,6 +211,9 @@ public sealed partial class ChatConnection : IAsyncDisposable
     /// <summary>Whether the chat connection is still accepting requests.</summary>
     public bool IsConnected => Volatile.Read(ref stopped) == 0;
 
+    /// <summary>Whether this connection uses a direct route to the chat service.</summary>
+    public bool IsConnectedDirectly => IsConnected && socket.IsDirect;
+
     /// <summary>Completes on disconnect with the failure cause, or null when closed locally.</summary>
     public Task<Exception?> Completion => completion;
 
