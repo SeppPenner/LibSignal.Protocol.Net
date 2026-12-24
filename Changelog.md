@@ -49,6 +49,8 @@ Change history
 
   Add Android service WebSocket lifecycle and health callbacks, HTTPS registration and CDN transport, resumable attachment uploads, and service APIs for accounts, keys, messages, profiles, linked devices, storage, Groups v2, CDSI, SVR2, and archives. Verify the service requests using local TLS HTTP and WebSocket servers.
 
+  Add localized donation configuration, subscriber management, Stripe and PayPal payment requests, receipt credential polling and archive receipt redemption. Preserve payment processor and failed charge details in typed HTTP 440 and 402 exceptions.
+
   Verify SGX collateral masks, certificate paths and signing keys. Expand chat message response coverage and reject malformed device mismatches and invalid sync-send responses.
 
   Port backup unit cases covering chat styles, quotes, link previews, reactions, stickers, shared contacts, gift badges, folders, notification profiles, timestamps and encrypted framing. Record upstream test module coverage in the porting ledger.

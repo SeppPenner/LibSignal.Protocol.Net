@@ -549,6 +549,21 @@ the Android v1 provisioning messages. The post-quantum path uses the Stage 7 gRP
 provisioning stream and Stage 6 hybrid cipher. Payment, donation and delivery certificate
 methods cover selected generic service calls.
 
+`DonationsApiTests.Endpoint` generates its cases from the public methods on
+`DonationsApi`. Each case checks the WebSocket request, its authentication mode and
+the result against a local TLS server.
+
+| API methods | Request paths and error fixtures |
+|---|---|
+| `GetDonationsConfigurationAsync`, `GetBankMandateAsync` | `GET /v1/subscription/configuration` and `GET /v1/subscription/bank_mandate/{type}` send the locale and decode the localized response. |
+| `GetSubscriptionAsync`, `PutSubscriptionAsync`, `CreateSubscriberAsync`, `DeleteSubscriptionAsync` | `/v1/subscription/{subscriberId}` preserves the padded identifier, the empty PUT body and the create-only permit. All four cover 403 and 404. |
+| `UpdateSubscriptionLevelAsync` | `PUT /v1/subscription/{subscriberId}/level/{level}/{currency}/{idempotencyKey}` covers escaped parameters, HTTP 440 and its malformed-payload fallback. |
+| `CreateStripeOneTimePaymentIntentAsync`, `CreateStripeSubscriptionPaymentMethodAsync` | `POST /v1/subscription/boost/create` and `POST /v1/subscription/{subscriberId}/create_payment_method?type={type}` check the permit, intent payload or JSON string, and client secret. |
+| `CreatePayPalOneTimePaymentIntentAsync`, `ConfirmPayPalOneTimePaymentIntentAsync`, `CreatePayPalPaymentMethodAsync` | The boost create and confirm paths cover HTTP 400 and 409. Confirm also covers HTTP 440. The subscriber payment method path covers HTTP 403 and 404. |
+| `SubmitReceiptCredentialsAsync`, `SubmitBoostReceiptCredentialsAsync` | Both `receipt_credentials` paths check serialized zkgroup bytes, HTTP 204 pending issuance, and HTTP 402 with valid and malformed error payloads. |
+| `SetDefaultStripeSubscriptionPaymentMethodAsync`, `SetDefaultIdealSubscriptionPaymentMethodAsync`, `SetDefaultPayPalSubscriptionPaymentMethodAsync`, `LinkPlayBillingPurchaseTokenAsync` | Subscriber POSTs check escaped identifiers and their JSON string body. |
+| `RedeemReceiptAsync`, `RedeemArchivesReceiptAsync`, `CreatePermitsAsync` | The authenticated donation and archive requests serialize receipts and permits in padded base64. Permit creation covers HTTP 429. |
+
 `ServiceApiTests` checks signed archive headers against a local credential issuer,
 preserves registration session details on error, and exercises SVR2 PIN backup and restore
 through an injected enclave exchange. The CDSI wrapper reuses the recorded and local
@@ -569,8 +584,7 @@ enclave tests in `EnclaveClientTests`.
 - Several internal request and response models and endpoint-specific exception conversions
   still need parity work. The managed transport preserves raw status responses for those
   cases. Local loopback tests exercise representative methods of the API classes. Full
-  request and response coverage for every endpoint remains open, including payment
-  processor errors and the remaining generic donation and subscription requests.
+  request and response coverage for the other API classes remains open.
 - The direct Android REST authorities ship with the service API. The Android-specific
   CDN and storage front catalogs still need parity work.
 - `GroupsV2Api` exposes encrypted protobufs for group state, history, join info and changes.

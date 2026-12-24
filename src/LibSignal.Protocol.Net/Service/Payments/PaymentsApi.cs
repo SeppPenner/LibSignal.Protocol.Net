@@ -41,8 +41,23 @@ public sealed class PaymentsApi(SignalWebSocket authenticated)
 }
 
 /// <summary>Exchanges donation permits and redeems issued receipts.</summary>
-public sealed class DonationsApi(SignalWebSocket authenticated)
+public sealed partial class DonationsApi
 {
+    private readonly SignalWebSocket authenticated;
+    private readonly SignalWebSocket? unauthenticated;
+
+    /// <summary>Creates a client for account-authenticated donation permit and redemption requests.</summary>
+    public DonationsApi(SignalWebSocket authenticated) => this.authenticated = authenticated;
+
+    /// <summary>Creates a client for authenticated donation requests and anonymous payment and subscription requests.</summary>
+    public DonationsApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated) : this(authenticated)
+    {
+        ArgumentNullException.ThrowIfNull(unauthenticated);
+        if (unauthenticated.IsIdentified)
+            throw new ArgumentException("Payment and subscription requests require an unauthenticated socket.", nameof(unauthenticated));
+        this.unauthenticated = unauthenticated;
+    }
+
     /// <summary>Redeems a donation receipt and selects the issued badge's visibility.</summary>
     public Task RedeemReceiptAsync(ReceiptCredentialPresentation presentation, bool visible, bool primary,
         CancellationToken cancellationToken = default) =>
