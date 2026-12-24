@@ -103,7 +103,8 @@ public sealed partial class SignalGrpcServiceTests
             Request = expectedRequest, UnidentifiedAccessKey = ByteString.CopyFrom(key.DeriveAccessKey()),
         }, new Profile.GetProfileAnonymousResponse { Profile = result }, expectAuthorization: false)
             : new Reply(ProfilePath + "GetProfile", expectedRequest, new Profile.GetProfileResponse { Profile = result }, expectAuthorization: true);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         var fetched = anonymous
             ? await client.GetAnonymousProfileAsync(aci, key, SealedSendAuthorization.WithAccessKey(key.DeriveAccessKey()), AvatarUrls)
             : await client.GetProfileAsync(aci, key, AvatarUrls);
@@ -160,7 +161,8 @@ public sealed partial class SignalGrpcServiceTests
                 Assert.AreEqual(profile with { BadgeIds = null }, fetched.Profile with { BadgeIds = null });
             }
         }, expectAuthorization: true);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         var hash = await client.SetProfileAsync(aci, key, profile, AvatarUrls, priorHash, key.GetVersion(aci));
         Assert.AreEqual(sentHash, hash);
     }
@@ -177,7 +179,8 @@ public sealed partial class SignalGrpcServiceTests
             ExpectedVersionWriteConflict = new() { CurrentProfileVersion = ByteString.CopyFrom(new byte[length]) },
         };
         using var fake = new Reply(ProfilePath + "SetProfile", new Profile.SetProfileRequest(), response, _ => { });
-        using var client = fake.CreateClient();
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: false);
         Task<ByteString> Set() => client.SetProfileAsync(new Aci(Guid.Empty), new ProfileKey(new byte[32]), new SignalProfile(), AvatarUrls);
         if (length == 31)
             await Assert.ThrowsExactlyAsync<InvalidDataException>(Set);
@@ -203,7 +206,8 @@ public sealed partial class SignalGrpcServiceTests
             response.AvatarCredential = ByteString.CopyFrom(request.Issue(aci, key.GetPublicKey(), 17, redemptionTime,
                 server, new byte[32]).Serialize());
         }, expectAuthorization: true);
-        using var authenticated = issuer.CreateClient(authenticated: true);
+        await using var issuerServer = await LoopbackGrpcService.StartAsync(issuer);
+        using var authenticated = issuerServer.CreateClient(authenticated: true);
         var credential = await authenticated.GetAvatarCredentialAsync(aci, key, 17, server.GetPublicParams(), redemptionTime);
         var presentation = credential.Present(server.GetPublicParams(), new byte[32]);
         var form = new LibSignal.Net.Grpc.Common.S3UploadForm { Key = "avatar", Credential = "credential", Policy = "policy", Signature = "signature" };
@@ -211,7 +215,8 @@ public sealed partial class SignalGrpcServiceTests
         {
             AvatarCredentialPresentation = ByteString.CopyFrom(presentation.Serialize()), UploadLength = 666,
         }, new Profile.GetAvatarUploadFormResponse { AvatarUploadForm = form }, expectAuthorization: false);
-        using var anonymous = upload.CreateClient(authenticated: true);
+        await using var uploadServer = await LoopbackGrpcService.StartAsync(upload);
+        using var anonymous = uploadServer.CreateClient(authenticated: true);
         Assert.AreEqual(form, await anonymous.GetAvatarUploadFormAsync(presentation, 666));
     }
 

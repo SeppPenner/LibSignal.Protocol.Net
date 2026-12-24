@@ -37,6 +37,7 @@ using Messages = LibSignal.Net.Grpc.Messages;
 using ProvisioningRpc = LibSignal.Net.Grpc.Provisioning;
 using Purchase = LibSignal.Net.Grpc.Purchase;
 using Remote = LibSignal.Net.Grpc.RemoteConfiguration;
+using Requirements = LibSignal.Net.Grpc.Require;
 
 namespace LibSignal.Protocol.Net.Tests.Net;
 
@@ -91,7 +92,7 @@ public sealed partial class SignalGrpcServiceTests
     /// <summary>Enumerates unary methods in the Signal service descriptors.</summary>
     public static IEnumerable<object[]> UnaryMethods => UnaryDescriptors.Select(method => new object[] { method.FullName });
 
-    /// <summary>Checks the request type, wire path and response type of each typed unary call.</summary>
+    /// <summary>Checks the path, authentication, response and status of each typed unary call over TLS.</summary>
     [TestMethod]
     [DynamicData(nameof(UnaryMethods))]
     public async Task UnaryMethodUsesDescriptor(string fullName)
@@ -100,15 +101,24 @@ public sealed partial class SignalGrpcServiceTests
         string name = RenamedMethods.GetValueOrDefault(descriptor.Service.Name + "." + descriptor.Name, descriptor.Name + "Async");
         IMessage request = descriptor.InputType.Parser.ParseFrom(Array.Empty<byte>());
         IMessage response = descriptor.OutputType.Parser.ParseFrom(Array.Empty<byte>());
-        using var fake = new Reply($"/{descriptor.Service.FullName}/{descriptor.Name}", request, response);
-        using var client = fake.CreateClient();
+        bool authenticated = descriptor.Service.GetOptions()?.GetExtension(Requirements.RequireExtensions.Auth) !=
+            Requirements.Auth.OnlyAnonymous;
+        using var fake = new Reply($"/{descriptor.Service.FullName}/{descriptor.Name}", request, response,
+            expectAuthorization: authenticated);
+        using var rejected = new Reply(fake.Path, request, response, expectAuthorization: authenticated, streamReplies: [], grpcStatus: 16);
+        await using var server = await LoopbackGrpcService.StartAsync(fake, rejected);
+        using var client = server.CreateClient(authenticated: true);
         var method = typeof(SignalGrpcClient).GetMethod(name, [descriptor.InputType.ClrType, typeof(CancellationToken)]);
         Assert.IsNotNull(method);
         Assert.AreEqual(typeof(Task<>).MakeGenericType(descriptor.OutputType.ClrType), method.ReturnType);
         var task = (Task)method.Invoke(client, [request, CancellationToken.None])!;
         await task;
         Assert.AreEqual(response, method.ReturnType.GetProperty("Result")!.GetValue(task));
+        var error = await Assert.ThrowsExactlyAsync<SignalGrpcException>(async () =>
+            await (Task)method.Invoke(client, [request, CancellationToken.None])!);
+        Assert.AreEqual(16, error.StatusCode);
         Assert.AreEqual(1, fake.Calls);
+        Assert.AreEqual(1, rejected.Calls);
     }
 
     /// <summary>Encodes the reported account, network-order message GUID and optional spam token.</summary>
@@ -752,6 +762,7 @@ public sealed partial class SignalGrpcServiceTests
         : HttpMessageHandler
     {
         internal int Calls { get; private set; }
+        internal string Path { get; } = path;
 
         internal SignalGrpcClient CreateClient(TimeProvider? clock = null, bool authenticated = false)
         {
@@ -766,7 +777,7 @@ public sealed partial class SignalGrpcServiceTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
-            Assert.AreEqual(path, request.RequestUri!.AbsolutePath);
+            Assert.AreEqual(Path, request.RequestUri!.AbsolutePath);
             Assert.AreEqual(HttpMethod.Post, request.Method);
             Assert.AreEqual(HttpVersion.Version20, request.Version);
             if (expectAuthorization is { } sendAuthorization)

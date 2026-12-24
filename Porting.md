@@ -584,10 +584,12 @@ the result against a local TLS server.
 The Android APIs that delegate directly to libsignal share the managed gRPC and enclave
 implementations. `SignalGrpcServiceTests.UnaryMethodUsesDescriptor` enumerates the corresponding
 account, MFA, device, profiles, keys, remote configuration, attachment, messaging, user lookup
-and anonymous archive descriptors. The service-specific cases in `SignalGrpcAccountTests.cs`,
-`SignalGrpcProfileTests.cs`, `SignalGrpcBackupTests.cs` and `ChatGrpcMessageTests.cs` cover
-populated requests and variant outcomes. The legacy profile fixtures independently check
-the versioned paths, anonymous authorization and issuance of the requested credential.
+and anonymous archive descriptors. An in-process TLS server checks each unary call over HTTP/2,
+including the authorization header, protobuf frame and gRPC status trailers. The Android account,
+provisioning and archive fixtures use the same server for populated requests and endpoint errors,
+as do the account, MFA, profile and messaging conversion cases. `SignalGrpcBackupTests.cs`
+also exercises batched media calls. The legacy profile fixtures check the versioned paths,
+anonymous authorization and issuance of the requested credential.
 
 `ServiceApiTests` checks signed archive headers against a local credential issuer,
 preserves registration session details on error, and exercises SVR2 PIN backup and restore

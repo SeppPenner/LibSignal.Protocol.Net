@@ -7,7 +7,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -109,7 +108,8 @@ public sealed partial class SignalGrpcServiceTests
         };
 
         using (var fake = new Reply(test.Path, test.Request, test.Success, expectAuthorization: true))
-        using (var client = fake.CreateClient(authenticated: true))
+        await using (var server = await LoopbackGrpcService.StartAsync(fake))
+        using (var client = server.CreateClient(authenticated: true))
         {
             await test.Invoke(client);
             Assert.AreEqual(1, fake.Calls);
@@ -117,7 +117,8 @@ public sealed partial class SignalGrpcServiceTests
 
         using (var fake = new Reply(test.Path, test.Request, test.Failure ?? test.Success, expectAuthorization: true,
             grpcStatus: test.Failure is null ? 16 : 0))
-        using (var client = fake.CreateClient(authenticated: true))
+        await using (var server = await LoopbackGrpcService.StartAsync(fake))
+        using (var client = server.CreateClient(authenticated: true))
         {
             var error = await Assert.ThrowsAsync<Exception>(() => test.Invoke(client));
             Assert.AreEqual(test.ExceptionType ?? typeof(SignalGrpcException), error.GetType());
@@ -153,9 +154,8 @@ public sealed partial class SignalGrpcServiceTests
                     Assert.AreEqual(address, envelope.Address);
                     Assert.AreEqual(message, ProvisionMessage.Parser.ParseFrom(receiver.Decrypt(envelope.Message.Span).Message));
                 }, expectAuthorization: true);
-            using var route = new RoutedReply(fetch, send);
-            using var client = new SignalGrpcClient(new Uri("https://localhost"), new HttpMessageInvoker(route, false),
-                new Dictionary<string, string> { ["authorization"] = "Basic dGVzdDp0ZXN0" }, new SignalNetworkOptions(), ownsTransport: true);
+            await using var server = await LoopbackGrpcService.StartAsync(fetch, send);
+            using var client = server.CreateClient(authenticated: true);
             var api = new LinkDeviceApi(socket, client);
             if (failure == 0)
                 Assert.IsTrue((await api.ProvisionPostQuantumAsync(qr, message)).Envelope.Length > 0);
@@ -171,13 +171,4 @@ public sealed partial class SignalGrpcServiceTests
     private sealed record AndroidGrpcCase(string Path, IMessage Request, IMessage Success, Func<SignalGrpcClient, Task> Invoke,
         IMessage? Failure = null, Type? ExceptionType = null);
 
-    private sealed class RoutedReply(Reply fetch, Reply send) : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            using var handler = new HttpMessageInvoker(request.RequestUri!.AbsolutePath.EndsWith("/SendProvisioningMessage",
-                StringComparison.Ordinal) ? send : fetch, false);
-            return await handler.SendAsync(request, cancellationToken);
-        }
-    }
 }

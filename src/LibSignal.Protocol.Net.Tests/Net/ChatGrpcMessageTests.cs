@@ -65,7 +65,8 @@ public sealed partial class SignalGrpcServiceTests
                 break;
         }
         using var fake = new Reply(AuthMessages + (sync ? "SendSyncMessage" : "SendMessage"), request, response, expectAuthorization: true);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         Task Send() => ChatConnection.SendSingleGrpcAsync(client, MessagePni, MessageTimestamp,
             [new(ChatEnvelopeType.DoubleRatchet, new DeviceId(2), 23, new byte[] { 254, 254 })], null, false, true, sync, default);
         switch (scenario)
@@ -138,7 +139,8 @@ public sealed partial class SignalGrpcServiceTests
         using var fake = new Reply(AnonymousMessages + (story ? "SendStory" : "SendSingleRecipientMessage"), story
             ? new Rpc.SendStoryMessageRequest { Destination = destination, Messages = bundle, Urgent = true } : request,
             response, expectAuthorization: false);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         Task Send() => ChatConnection.SendSingleGrpcAsync(client, MessagePni, MessageTimestamp,
             [new(ChatEnvelopeType.UnidentifiedSender, new DeviceId(2), 23, new byte[] { 254, 254 })], authorization, false, true, false, default);
         switch (scenario)
@@ -210,7 +212,8 @@ public sealed partial class SignalGrpcServiceTests
         }
         using var fake = new Reply(AnonymousMessages + (group ? "SendMultiRecipientMessage" : "SendMultiRecipientStory"),
             request, response, expectAuthorization: false, grpcStatus: scenario == "internal error" ? 13 : 0);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         Task<IReadOnlyList<ServiceId>> Send() => ChatConnection.SendMultiGrpcAsync(client, message.Payload.Memory, MessageTimestamp,
             group ? SealedSendAuthorization.WithGroupToken(token) : SealedSendAuthorization.Story, group, true, default);
         switch (scenario)

@@ -54,7 +54,8 @@ public sealed partial class SignalGrpcServiceTests
             identifiers.ServiceIdentifiers.Add(identifiers.ServiceIdentifiers[scenario == 4 ? 0 : 2].Clone());
         using var fake = new Reply(AccountsPath + "GetAccountIdentity", new Account.GetAccountIdentityRequest(),
             new Account.GetAccountIdentityResponse { AccountIdentifiers = scenario == 2 ? null : identifiers }, expectAuthorization: true);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         if (scenario >= 2)
         {
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.GetAccountIdentityAsync());
@@ -79,7 +80,8 @@ public sealed partial class SignalGrpcServiceTests
         };
         using var fake = new Reply(AccountsPath + "GetCapabilities", new Account.GetCapabilitiesRequest(),
             new Account.GetCapabilitiesResponse { Capabilities = capabilities });
-        using var client = fake.CreateClient();
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: false);
         Assert.IsTrue((await client.GetAccountCapabilitiesAsync()).SetEquals([Common.DeviceCapability.Storage, Common.DeviceCapability.Transfer]));
     }
 
@@ -98,7 +100,8 @@ public sealed partial class SignalGrpcServiceTests
             BadgeId = malformed ? "" : "badge", ExpirationEpochSeconds = 1771545600, Visible = true,
         });
         using var fake = new Reply(AccountsPath + "GetEntitlements", new Account.GetEntitlementsRequest(), response, expectAuthorization: true);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         if (malformed)
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.GetEntitlementsAsync());
         else
@@ -118,7 +121,8 @@ public sealed partial class SignalGrpcServiceTests
     {
         using var fake = new Reply(AccountsPath + "GetAccountDataReport", new Account.GetAccountDataReportRequest(),
             new Account.GetAccountDataReportResponse { Json = json, Text = report }, expectAuthorization: true);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         if (valid)
             Assert.AreEqual(new AccountDataReport(json, report), await client.GetAccountDataReportAsync());
         else
@@ -152,7 +156,8 @@ public sealed partial class SignalGrpcServiceTests
             response.TooManyMfaKeys = new();
         using var fake = new Reply(AccountsPath + "GenerateTotpKey", new Account.GenerateTotpKeyRequest(), response,
             expectAuthorization: true);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         if (scenario == 0)
         {
             PendingTotpKey key = await client.GenerateTotpKeyAsync();
@@ -186,7 +191,8 @@ public sealed partial class SignalGrpcServiceTests
                 Assert.AreEqual(metadata.Name, decrypted.Name);
                 Assert.AreEqual(24000uL, decrypted.CreatedAtMilliseconds);
             });
-        using var client = fake.CreateClient();
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: false);
         if (keyId <= 127)
             Assert.AreEqual(keyId, (await client.ConfirmTotpKeyAsync(123456, metadata, svrKey)).Value);
         else
@@ -209,7 +215,8 @@ public sealed partial class SignalGrpcServiceTests
             parameters.AllowedAlgorithms.Add(-7);
         using var fake = new Reply(AccountsPath + "StartWebAuthnRegistration", new Account.StartWebAuthnRegistrationRequest(),
             new Account.StartWebAuthnRegistrationResponse { Params = parameters });
-        using var client = fake.CreateClient();
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: false);
         if (invalidOnly)
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.StartWebAuthnRegistrationAsync());
         else
@@ -236,7 +243,8 @@ public sealed partial class SignalGrpcServiceTests
                 response.WebauthnAuthenticationParameters.AllowedCredentialIds.Add(ByteString.CopyFromUtf8("credential"));
         }
         using var fake = new Reply(AccountsPath + "StartMfaVerification", new Account.StartMfaVerificationRequest(), response);
-        using var client = fake.CreateClient();
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: false);
         if (scenario == 2)
         {
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.StartMfaVerificationAsync());
@@ -270,7 +278,8 @@ public sealed partial class SignalGrpcServiceTests
             request.TotpPassword = 123456;
         using var fake = new Reply(AccountsPath + "FinishMfaVerification", request,
             new Account.FinishMfaVerificationResponse { Success = success }, expectAuthorization: true);
-        using var client = fake.CreateClient(authenticated: true);
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: true);
         Task Finish() => webAuthn ? client.FinishMfaVerificationAsync(Json) : client.FinishMfaVerificationAsync(123456);
         if (success)
             await Finish();
@@ -292,7 +301,8 @@ public sealed partial class SignalGrpcServiceTests
         response.Keys.Add(1, new() { Type = GrpcMfaKeyType.Webauthn, MetadataCiphertext = ByteString.CopyFrom(new byte[160]) });
         response.Keys.Add(0, new() { Type = GrpcMfaKeyType.Totp });
         using var fake = new Reply(AccountsPath + "ListMfaKeys", new Account.ListMfaKeysRequest(), response);
-        using var client = fake.CreateClient();
+        await using var fakeServer = await LoopbackGrpcService.StartAsync(fake);
+        using var client = fakeServer.CreateClient(authenticated: false);
         if (invalidId)
         {
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.ListMfaKeysAsync(svrKey));

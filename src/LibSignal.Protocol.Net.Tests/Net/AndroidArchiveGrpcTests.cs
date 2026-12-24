@@ -119,7 +119,8 @@ public sealed partial class SignalGrpcServiceTests
         };
 
         using (var fixture = new Reply(AnonymousBackupsPath + test.Rpc, test.Request, test.Success, VerifyRequest, expectAuthorization: false))
-        using (var grpc = fixture.CreateClient(authenticated: true))
+        await using (var local = await LoopbackGrpcService.StartAsync(fixture))
+        using (var grpc = local.CreateClient(authenticated: true))
         {
             await test.Invoke(new ArchiveApi(unused, grpc, null!));
             Assert.AreEqual(1, fixture.Calls);
@@ -128,7 +129,8 @@ public sealed partial class SignalGrpcServiceTests
         string? closure = test.Failure is null ? EncodeBackupStreamClosure(false) : null;
         using (var fixture = new Reply(AnonymousBackupsPath + test.Rpc, test.Request, test.Failure ?? test.Success, VerifyRequest,
             expectAuthorization: false, streamReplies: closure is null ? null : [], streamClosure: closure))
-        using (var grpc = fixture.CreateClient(authenticated: true))
+        await using (var local = await LoopbackGrpcService.StartAsync(fixture))
+        using (var grpc = local.CreateClient(authenticated: true))
         {
             await Assert.ThrowsExactlyAsync<BackupAuthenticationException>(() =>
                 (test.InvokeFailedStream ?? test.Invoke)(new ArchiveApi(unused, grpc, null!)));
@@ -146,7 +148,8 @@ public sealed partial class SignalGrpcServiceTests
                     Assert.IsNotNull(form.Messages);
                     Assert.AreEqual(100UL, form.UploadLength);
                 }, expectAuthorization: false);
-            using var grpc = fixture.CreateClient(authenticated: true);
+            await using var local = await LoopbackGrpcService.StartAsync(fixture);
+            using var grpc = local.CreateClient(authenticated: true);
             await Assert.ThrowsExactlyAsync<BackupUploadTooLargeException>(() =>
                 new ArchiveApi(unused, grpc, null!).GetUploadFormAsync(auth, 100, false));
         }
