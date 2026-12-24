@@ -56,6 +56,95 @@ decoded.CopyTo(destination);
 
 Supply a separate digest stream and a chunk size on encryption to generate incremental MACs. On decryption, pass the concatenated incremental MACs and the same chunk size. Read to the end to validate the final authentication data and any supplied plaintext hash. Use the archive and sticker entry points for their respective ciphertext formats.
 
+## Send authenticated service requests
+
+Use separate chat sockets for device-authenticated requests and sealed sender requests. For Android-compatible usernames, `CredentialsProvider` omits the device suffix for the primary device.
+
+```csharp
+using LibSignal.Core;
+using LibSignal.Net;
+using LibSignal.Service;
+using LibSignal.Service.Account;
+using LibSignal.Service.Keys;
+using LibSignal.Service.WebSocket;
+
+var network = new SignalNetwork(environment);
+var chatOptions = new ChatConnectionOptions
+{
+    Credentials = deviceCredentials,
+    ReceiveStories = true
+};
+await using var identified = SignalWebSocket.Create(network, chatOptions);
+await using var unidentified = SignalWebSocket.Create(network);
+using var authenticatedGrpc = network.CreateGrpcClient(chatOptions);
+
+var account = new AccountApi(identified, authenticatedGrpc);
+var who = await account.WhoAmIAsync(cancellationToken);
+var keys = new KeysApi(identified, unidentified);
+PreKeyCounts counts = await keys.GetPreKeyCountsAsync(ServiceIdKind.Aci, cancellationToken);
+```
+
+Call `ConnectAsync` before reading deliveries. Use `ReadDeliveriesAsync` to stream raw events or `ReadMessageBatchAsync` to decode batches of envelopes from the existing connection. Acknowledge each `ChatIncomingMessage` through its `AcknowledgeAsync` callback. The stream reports `ChatQueueEmpty`, and the batching method returns false at that point. When you configure an idle timeout, use a named keepalive token to hold the connection open while the application needs it.
+
+`MessageApi` sends the ciphertexts from `SignalServiceCipher`. Provide sealed sender authorization on individual anonymous sends. Pass separately prepared identified ciphertexts as `authenticatedFallback` to retry an anonymous HTTP 401 on the identified socket. Use a group-send token or story authorization for multi-recipient envelopes.
+
+### Map service failures
+
+Service methods return `Task` or `Task<T>`. Capture the outcome as a value when the caller needs to branch on failure.
+
+```csharp
+var result = await NetworkResult<WhoAmIResponse>.CaptureAsync(account.WhoAmIAsync, cancellationToken);
+if (result is NetworkResult<WhoAmIResponse>.StatusCodeError { Error.StatusCode: 429 } rateLimited)
+    Console.WriteLine(rateLimited.Error.RetryAfterSeconds);
+```
+
+| Android result | C# outcome |
+|---|---|
+| `Success` | Returned value or completed task |
+| `StatusCodeError` | `ServiceStatusException` with the status, case-insensitive headers, and body |
+| `NetworkError` | Transport or timeout exception |
+| `ApplicationError` | `MalformedServiceResponseException` or a parser exception |
+
+Use the status and the endpoint together. A message send's HTTP 409 carries `MismatchedDevices`, and a storage write's HTTP 409 reports a manifest conflict. Read applicable JSON error payloads with `ReadJson<T>()`. `RegistrationStatusException` and `GroupStatusException` also report endpoint-specific reasons. The gRPC and enclave APIs retain their typed `LibSignal.Net` exceptions. Cancellation propagates through the task. Use `Map` and `ThenAsync` for success-only transformations and C# pattern matching for failure handling.
+
+## Access storage, groups, and CDNs
+
+Build separate reusable HTTPS clients for the Signal REST authority, storage service, and each CDN. `SignalNetwork.CreateHttpClient` applies your environment's TLS trust and routing policies. The caller owns the clients passed to `PushServiceSocket`.
+
+```csharp
+using LibSignal.Service.GroupsV2;
+using LibSignal.Service.Messages;
+using LibSignal.Service.Storage;
+
+var endpoints = ServiceEndpoints.Production;
+using var rest = network.CreateHttpClient(endpoints.Service);
+using var storageHttp = network.CreateHttpClient(endpoints.Storage);
+using var cdn0 = network.CreateHttpClient(endpoints.Cdns[0]);
+using var cdn2 = network.CreateHttpClient(endpoints.Cdns[2]);
+using var cdn3 = network.CreateHttpClient(endpoints.Cdns[3]);
+var push = new PushServiceSocket(rest, storageHttp,
+    new Dictionary<uint, HttpClient> { [0] = cdn0, [2] = cdn2, [3] = cdn3 },
+    credentialsProvider.GetRestCredentials);
+
+var storage = new StorageServiceApi(identified, push);
+string storageAuthorization = await storage.GetAuthAsync(cancellationToken);
+var latest = await storage.GetManifestAsync(storageAuthorization, cancellationToken);
+
+var groups = new GroupsV2Api(identified, push);
+var groupAuthorization = GroupsV2AuthorizationString.Create(group, publicParams, credential);
+var groupResponse = await groups.GetGroupAsync(groupAuthorization, cancellationToken);
+
+var uploads = new AttachmentUploader(identified, new CdnUploads(push));
+var uploaded = await uploads.UploadAsync(localAttachment, attachmentKey, incremental: true,
+    cancellationToken: cancellationToken);
+```
+
+The storage API works with encrypted manifest and record protobufs. The groups API works with encrypted group states and changes. Build group Basic authorization from a verified group credential. Use `ContentRange` and `NextRevision` to advance a paginated group history.
+
+The attachment uploader prepares one authenticated ciphertext and computes its digest before sending it. Persist the resume metadata through `saveResumeState` to continue a transfer later. Resume with the same original attachment and the saved key and IV. CDN 2 reports offsets with an inclusive byte range, and CDN 3 reports them with `Upload-Offset`. Downloads with an existing prefix validate the response range before writing to the destination.
+
+Use `RegistrationApi` for the Android HTTPS verification and registration paths. `LinkDeviceApi` exposes device management and archive transfer coordination. `ProvisioningSocket` supports the Android provisional WebSocket, and its post-quantum entry point uses the gRPC provisioning stream. Use `ArchiveApi` to obtain and verify backup credentials and operate on their archives.
+
 ## Sanitize an MP4 attachment
 
 ```csharp

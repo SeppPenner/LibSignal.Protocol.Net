@@ -20,9 +20,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
+using LibSignal.AccountKeys;
 using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Net.Proto.Chat;
+using LibSignal.Protocol;
 using LibSignal.Protocol.Net.Tests.Net;
 using LibSignal.Service;
 using LibSignal.Service.Account;
@@ -43,8 +45,10 @@ using LibSignal.Service.Provisioning;
 using LibSignal.Service.Registration;
 using LibSignal.Service.Storage;
 using LibSignal.Service.Svr;
+using LibSignal.ZkCredential;
 using LibSignal.ZkGroup;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Svr2 = LibSignal.Net.Proto.Svr2;
 
 namespace LibSignal.Protocol.Net.Tests.Service;
 
@@ -99,7 +103,8 @@ public sealed class ServiceApiTests
                 token);
         });
         using HttpClient http = CreateHttpClient(fake);
-        using var grpc = new SignalNetwork(SignalEnvironment.Production, ServiceTransportTests.NetworkOptions(fake)).CreateGrpcClient();
+        using var grpc = new SignalGrpcClient(HttpsAuthority(fake), http, new Dictionary<string, string>(),
+            ServiceTransportTests.NetworkOptions(fake), ownsTransport: false);
         var push = new PushServiceSocket(http, http, new Dictionary<uint, HttpClient> { [3] = http });
         await using var authenticated = ServiceTransportTests.OpenChat(fake, true);
         await using var anonymous = ServiceTransportTests.OpenChat(fake, false);
@@ -181,6 +186,62 @@ public sealed class ServiceApiTests
         await Task.WhenAll(first, second);
     }
 
+    /// <summary>Uploads the signed last-resort KEM prekey and reads a bundle using the same wire fields.</summary>
+    [TestMethod]
+    public async Task PreKeyWireBundle()
+    {
+        using var fake = new LocalSignalWebSocket();
+        var identity = IdentityKeyPair.Generate();
+        KeyPair ec = KeyPair.Generate();
+        var signed = new SignedPreKeyRecord(10, new Timestamp(0), ec, identity.PrivateKey.CalculateSignature(ec.PublicKey.Serialize()));
+        var kyber = KyberPreKeyRecord.Generate(KemKeyType.Kyber1024, 17, identity.PrivateKey);
+        string encodedKey = Convert.ToBase64String(kyber.PublicKey.Serialize()).TrimEnd('=');
+        string encodedSignature = Convert.ToBase64String(kyber.Signature.Span).TrimEnd('=');
+        Task server = fake.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var upload = await RequestAsync(peer, "PUT", "/v2/keys?identity=aci", 204, null, token);
+            using var payload = JsonDocument.Parse(upload.Body.Memory);
+            JsonElement lastResort = payload.RootElement.GetProperty("pqLastResortPreKey");
+            Assert.AreEqual(17, lastResort.GetProperty("keyId").GetInt32());
+            Assert.AreEqual(encodedKey, lastResort.GetProperty("publicKey").GetString());
+            Assert.AreEqual(encodedSignature, lastResort.GetProperty("signature").GetString());
+            Assert.IsFalse(payload.RootElement.TryGetProperty("pqPreKeys", out _));
+            Assert.AreEqual(10, payload.RootElement.GetProperty("signedPreKey").GetProperty("keyId").GetInt32());
+
+            var body = new
+            {
+                identityKey = Convert.ToBase64String(identity.IdentityKey.Serialize()).TrimEnd('='),
+                devices = new[]
+                {
+                    new
+                    {
+                        deviceId = 2,
+                        registrationId = 5,
+                        signedPreKey = new
+                        {
+                            keyId = 10,
+                            publicKey = Convert.ToBase64String(ec.PublicKey.Serialize()).TrimEnd('='),
+                            signature = Convert.ToBase64String(signed.Signature.Span).TrimEnd('=')
+                        },
+                        pqPreKey = new { keyId = 17, publicKey = encodedKey, signature = encodedSignature }
+                    }
+                }
+            };
+            await RequestAsync(peer, "GET", $"/v2/keys/{AccountId}/2", 200, JsonSerializer.Serialize(body), token);
+        });
+        await using var authenticated = ServiceTransportTests.OpenChat(fake, true);
+        await using var unauthenticated = ServiceTransportTests.OpenChat(fake, false);
+        var keys = new KeysApi(authenticated, unauthenticated);
+        await keys.SetPreKeysAsync(new PreKeyUpload(ServiceIdKind.Aci, signed, LastResortKyberPreKey: kyber), fake.Token);
+        PreKeyBundle bundle = await keys.GetPreKeyAsync(new Aci(AccountId).ToServiceId(), new DeviceId(2), fake.Token);
+        Assert.AreEqual(17U, bundle.KyberPreKeyId);
+        Assert.AreEqual(5U, bundle.RegistrationId);
+        Assert.AreEqual(identity.IdentityKey, bundle.IdentityKey);
+        CollectionAssert.AreEqual(kyber.PublicKey.Serialize(), bundle.KyberPreKey.Serialize());
+        await server;
+    }
+
     /// <summary>Checks storage, group pagination and Android registration against local HTTPS.</summary>
     [TestMethod]
     public async Task RestEndpoints()
@@ -238,6 +299,162 @@ public sealed class ServiceApiTests
         var page = await api.GetHistoryAsync(23, 5, true, 180, authorization, server.Token);
         Assert.AreEqual(46, page.NextRevision);
         await exchange;
+
+        exchange = RunHttpAsync(server, (head, bytes) =>
+        {
+            StringAssert.StartsWith(head, "PATCH /v2/groups/?inviteLinkPassword=AQI HTTP/1.1");
+            Assert.AreEqual(26U, GroupChange.Types.Actions.Parser.ParseFrom(bytes).Version);
+            return (400, "X-Signal-Timestamp: 1\r\n", """{"message":"stale revision"}"""u8.ToArray());
+        });
+        var rejected = await Assert.ThrowsExactlyAsync<GroupStatusException>(() =>
+            api.PatchGroupAsync(new GroupChange.Types.Actions { Version = 26 }, authorization, new byte[] { 1, 2 }, server.Token));
+        Assert.AreEqual(400, rejected.StatusCode);
+        Assert.AreEqual(GroupFailure.PatchRejected, rejected.Failure);
+        Assert.AreEqual("stale revision", rejected.ServerDetail);
+        await exchange;
+    }
+
+    /// <summary>Keeps the retry delay and verification session on service-side rate limits and conflicts.</summary>
+    [TestMethod]
+    [DataRow(409, false, (int)RegistrationFailure.ChallengeRequired)]
+    [DataRow(409, true, (int)RegistrationFailure.MustRequestNewCode)]
+    [DataRow(429, false, (int)RegistrationFailure.RateLimited)]
+    [DataRow(440, false, (int)RegistrationFailure.DeliveryFailed)]
+    public async Task RegistrationErrorResponse(int status, bool submit, int failure)
+    {
+        using var server = new LocalSignalWebSocket();
+        using var client = CreateHttpClient(server);
+        var registration = new RegistrationApi(new PushServiceSocket(client, client, new Dictionary<uint, HttpClient>()));
+        Task exchange = RunHttpAsync(server, (head, bytes) =>
+        {
+            StringAssert.StartsWith(head, $"{(submit ? "PUT" : "POST")} /v1/verification/session/id/code HTTP/1.1");
+            using var json = JsonDocument.Parse(bytes);
+            if (submit)
+                Assert.AreEqual("123456", json.RootElement.GetProperty("code").GetString());
+            else
+            {
+                Assert.AreEqual("sms", json.RootElement.GetProperty("transport").GetString());
+                Assert.AreEqual("android-2021-03", json.RootElement.GetProperty("client").GetString());
+                StringAssert.Contains(head.ToLowerInvariant(), "accept-language: en-us");
+            }
+            return status == 440 ? (440, "", """{"permanentFailure":true,"reason":"unreachable"}"""u8.ToArray())
+                : (status, "Retry-After: 13\r\n", """{"id":"id","verified":false,"requestedInformation":["captcha"]}"""u8.ToArray());
+        });
+        var error = await Assert.ThrowsExactlyAsync<RegistrationStatusException>(() => submit
+            ? registration.VerifyCodeAsync("id", "123456", server.Token)
+            : registration.RequestCodeAsync("id", VerificationTransport.Sms, true, "en-US", server.Token));
+        Assert.AreEqual(status, error.StatusCode);
+        Assert.AreEqual((RegistrationFailure)failure, error.Failure);
+        if (status == 440)
+            Assert.AreEqual(new VerificationCodeDeliveryFailure("unreachable", true), error.DeliveryFailure);
+        else
+        {
+            Assert.AreEqual("id", error.Session?.Metadata.Id);
+            Assert.AreEqual(13L, error.Session?.RetryAfterSeconds);
+        }
+        await exchange;
+    }
+
+    /// <summary>Uploads the signed form fields and ciphertext as multipart data on CDN 0.</summary>
+    [TestMethod]
+    public async Task Cdn0Avatar()
+    {
+        using var server = new LocalSignalWebSocket();
+        using var client = CreateHttpClient(server);
+        var api = new CdnUploads(new PushServiceSocket(client, client, new Dictionary<uint, HttpClient> { [0] = client }));
+        var form = new AvatarUploadAttributes
+        {
+            Key = "avatar/object",
+            Acl = "private",
+            Credential = "credential",
+            Algorithm = "AWS4-HMAC-SHA256",
+            Date = "20261224T000000Z",
+            Policy = "policy",
+            Signature = "signature"
+        };
+        Task exchange = RunHttpAsync(server, (head, bytes) =>
+        {
+            StringAssert.StartsWith(head, "POST / HTTP/1.1");
+            StringAssert.Contains(head.ToLowerInvariant(), "content-type: multipart/form-data; boundary=");
+            string multipart = Encoding.ASCII.GetString(bytes);
+            StringAssert.Contains(multipart, "name=x-amz-signature");
+            StringAssert.Contains(multipart, "avatar/object");
+            StringAssert.Contains(multipart, "opaque-avatar-ciphertext");
+            return (204, "", []);
+        });
+        Assert.AreEqual(form.Key, await api.UploadAvatarAsync(form, "opaque-avatar-ciphertext"u8.ToArray(),
+            cancellationToken: server.Token));
+        await exchange;
+    }
+
+    /// <summary>Signs the anonymous archive request and parses an archive media page.</summary>
+    [TestMethod]
+    public async Task ArchiveMediaPresentation()
+    {
+        const ulong redemption = 1771545600;
+        using var fake = new LocalSignalWebSocket();
+        using var http = CreateHttpClient(fake);
+        using var grpc = new SignalGrpcClient(HttpsAuthority(fake), http, new Dictionary<string, string>(),
+            ServiceTransportTests.NetworkOptions(fake), ownsTransport: false);
+        await using var authenticated = ServiceTransportTests.OpenChat(fake, true);
+        await using var anonymous = ServiceTransportTests.OpenChat(fake, false);
+        var archive = new ArchiveApi(authenticated, grpc, new PushServiceSocket(http, http, new Dictionary<uint, HttpClient>()));
+        var account = new Aci(AccountId);
+        var backupKey = new BackupKey(new byte[32]);
+        var parameters = GenericServerSecretParams.Generate(new byte[32], CredentialMode.Legacy);
+        var credential = BackupAuthCredentialRequestContext.Create(backupKey, account).Request
+            .Issue(parameters, redemption, BackupLevel.Paid, BackupCredentialType.Media, new byte[32]);
+        var access = new ArchiveServiceAccess(new ArchiveServiceCredential(credential.Serialize(), redemption), backupKey,
+            BackupCredentialType.Media);
+        BackupAuthentication authorization = access.Authenticate(account, parameters.GetPublicParams());
+        Task server = fake.RunAsync(async (ssl, upgrade, token) =>
+        {
+            Assert.DoesNotContain("authorization:", upgrade.ToLowerInvariant());
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var request = await RequestAsync(peer, "GET", "/v1/archives/media?limit=3&cursor=next%2Fpage", 200,
+                """{"storedMediaObjects":[{"cdn":3,"mediaId":"media","objectLength":123}],"cursor":"more"}""", token);
+            const string proofName = "X-Signal-ZK-Auth: ";
+            const string signatureName = "X-Signal-ZK-Auth-Signature: ";
+            byte[] proof = Convert.FromBase64String(request.Headers.Single(header => header.StartsWith(proofName, StringComparison.Ordinal))
+                [proofName.Length..]);
+            byte[] signature = Convert.FromBase64String(request.Headers.Single(header => header.StartsWith(signatureName, StringComparison.Ordinal))
+                [signatureName.Length..]);
+            Assert.IsTrue(backupKey.DeriveEcKey(account).GetPublicKey().VerifySignature(proof, signature));
+            Assert.IsTrue(BackupAuthCredentialPresentation.Deserialize(proof).Verify(parameters, redemption));
+        });
+        var media = await archive.ListMediaPageAsync(anonymous, authorization, 3, "next/page", fake.Token);
+        Assert.AreEqual("more", media.Cursor);
+        Assert.AreEqual(new ArchiveMediaObject(3, "media", 123), media.StoredMediaObjects!.Single());
+        await server;
+    }
+
+    /// <summary>Backs up and exposes a PIN-protected key, then restores it through the SVR2 service.</summary>
+    [TestMethod]
+    public async Task Svr2PinBackup()
+    {
+        using var fake = new LocalSignalWebSocket();
+        await using var authenticated = ServiceTransportTests.OpenChat(fake, true);
+        var enclave = new Svr2Fake();
+        var service = new SecureValueRecoveryV2(authenticated, 42, (credentials, _) =>
+        {
+            Assert.AreEqual("svr", credentials.Username);
+            Assert.AreEqual("access-token", credentials.Password);
+            return Task.FromResult<ISvr2Protocol>(enclave);
+        });
+        Task server = fake.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            await RequestAsync(peer, "GET", "/v2/svr/auth", 200, """{"username":"svr","password":"access-token"}""", token);
+        });
+        var key = new SvrKey(Enumerable.Repeat((byte)23, 32).ToArray());
+        Svr2BackupSession backup = await service.SetPinAsync("  1234  ", key, cancellationToken: fake.Token);
+        Assert.IsTrue(backup.IsComplete);
+        await service.ResumeAsync(backup, fake.Token);
+        var restored = await service.RestoreAsync("1234", new EnclaveAuth("svr", "access-token"), fake.Token);
+        Assert.AreEqual(9U, restored.TriesRemaining);
+        CollectionAssert.AreEqual(key.Serialize(), restored.Key.Serialize());
+        Assert.AreEqual(3, enclave.Requests);
+        await server;
     }
 
     /// <summary>Checks signed CDN requests, a partial download, and both resumable upload dialects.</summary>
@@ -443,4 +660,34 @@ public sealed class ServiceApiTests
             await stream.WriteAsync(response, token);
             await stream.WriteAsync(result.Body, token);
         });
+
+    private sealed class Svr2Fake : ISvr2Protocol
+    {
+        private ByteString? encrypted;
+        private ByteString? accessKey;
+        internal int Requests { get; private set; }
+
+        public Task<Svr2.Response> ExchangeAsync(Svr2.Request request, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Requests++;
+            if (request.Backup is { } backup)
+            {
+                Assert.AreEqual(10U, backup.MaxTries);
+                encrypted = backup.Data;
+                accessKey = backup.Pin;
+                return Task.FromResult(new Svr2.Response { Backup = new Svr2.BackupResponse { Status = Svr2.BackupResponse.Types.Status.Ok } });
+            }
+            if (request.Expose is { } expose)
+            {
+                Assert.AreEqual(encrypted, expose.Data);
+                return Task.FromResult(new Svr2.Response { Expose = new Svr2.ExposeResponse { Status = Svr2.ExposeResponse.Types.Status.Ok } });
+            }
+            Assert.AreEqual(accessKey, request.Restore.Pin);
+            return Task.FromResult(new Svr2.Response
+            {
+                Restore = new Svr2.RestoreResponse { Status = Svr2.RestoreResponse.Types.Status.Ok, Tries = 9, Data = encrypted }
+            });
+        }
+    }
 }

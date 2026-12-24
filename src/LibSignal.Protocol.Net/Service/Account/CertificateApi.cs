@@ -8,7 +8,6 @@ using System;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using LibSignal.Service.Keys;
 using LibSignal.Service.WebSocket;
 
 namespace LibSignal.Service.Account;
@@ -24,7 +23,7 @@ public sealed class CertificateApi(SignalWebSocket authenticated)
             cancellationToken: cancellationToken).ConfigureAwait(false);
         try
         {
-            return KeysApi.Decode(wire.Certificate);
+            return ServiceResponseMapper.DecodeBase64(wire.Certificate);
         }
         catch (FormatException error)
         {

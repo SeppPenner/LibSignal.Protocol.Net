@@ -80,7 +80,7 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
             $"/v2/keys/{destination}/{device}", authorization: authorization, cancellationToken: token).ConfigureAwait(false);
         try
         {
-            var identity = IdentityKey.Deserialize(Decode(response.IdentityKey));
+            var identity = IdentityKey.Deserialize(ServiceResponseMapper.DecodeBase64(response.IdentityKey));
             var bundles = new List<PreKeyBundle>();
             foreach (DeviceKeys entry in response.Devices ?? [])
             {
@@ -90,10 +90,12 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
                     continue;
 
                 (uint, PublicKey)? oneTime = entry.PreKey is { } ec
-                    ? ((uint)ec.KeyId, PublicKey.Deserialize(Decode(ec.PublicKey))) : null;
+                    ? ((uint)ec.KeyId, PublicKey.Deserialize(ServiceResponseMapper.DecodeBase64(ec.PublicKey))) : null;
                 bundles.Add(new PreKeyBundle(entry.RegistrationId, new DeviceId(entry.DeviceId), oneTime,
-                    (uint)signed.KeyId, PublicKey.Deserialize(Decode(signed.PublicKey)), Decode(signed.Signature),
-                    (uint)kem.KeyId, KemPublicKey.Deserialize(Decode(kem.PublicKey)), Decode(kem.Signature), identity));
+                    (uint)signed.KeyId, PublicKey.Deserialize(ServiceResponseMapper.DecodeBase64(signed.PublicKey)),
+                    ServiceResponseMapper.DecodeBase64(signed.Signature),
+                    (uint)kem.KeyId, KemPublicKey.Deserialize(ServiceResponseMapper.DecodeBase64(kem.PublicKey)),
+                    ServiceResponseMapper.DecodeBase64(kem.Signature), identity));
             }
             return bundles.AsReadOnly();
         }
@@ -117,13 +119,6 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
         new(key.Id, Encode(key.PublicKey.Serialize()), Encode(key.Signature.Span));
 
     private static string Encode(ReadOnlySpan<byte> bytes) => Convert.ToBase64String(bytes).TrimEnd('=');
-
-    internal static byte[] Decode(string? text)
-    {
-        if (text is null)
-            throw new FormatException("Missing base64 data.");
-        return Convert.FromBase64String(text.PadRight(text.Length + ((4 - text.Length % 4) % 4), '='));
-    }
 
     private sealed record KeyEntity(long KeyId, string PublicKey, string? Signature);
     private sealed record DeviceKeys(int DeviceId, uint RegistrationId, KeyEntity? PreKey, KeyEntity? SignedPreKey, KeyEntity? PqPreKey);

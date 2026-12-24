@@ -21,6 +21,7 @@ using LibSignal.Net.Proto.Chat;
 using LibSignal.Protocol.Net.Tests.Net;
 using LibSignal.Service;
 using LibSignal.Service.Message;
+using LibSignal.Service.Messages;
 using LibSignal.Service.WebSocket;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Extensions.Time.Testing;
@@ -257,6 +258,44 @@ public sealed class ServiceTransportTests
         while (socket.State == WebSocketConnectionState.Disconnecting)
             await Task.Delay(TimeSpan.FromMilliseconds(10), fake.Token);
         Assert.AreEqual(WebSocketConnectionState.Disconnected, socket.State);
+    }
+
+    /// <summary>Keeps batches and acknowledgements tied to the socket that delivered the messages.</summary>
+    [TestMethod]
+    public async Task MessageBatches()
+    {
+        using var fake = new LocalSignalWebSocket();
+        await using var socket = OpenChat(fake, true);
+        Assert.ThrowsExactly<IOException>(() => socket.ReadMessageBatchAsync(1, TimeSpan.FromSeconds(5),
+            (_, _) => Task.CompletedTask, fake.Token));
+        Task server = fake.RunAsync(async (ssl, request, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
+            await PushAsync(peer, "/api/v1/message", 30, new LibSignal.Service.Proto.Envelope().ToByteString(), token);
+            await PushAsync(peer, "/api/v1/message", 31, ByteString.CopyFrom(new byte[] { 255 }), token);
+            await PushAsync(peer, "/api/v1/queue/empty", 32, ByteString.Empty, token);
+            for (ulong id = 30; id < 32; id++)
+            {
+                var ack = WebSocketMessage.Parser.ParseFrom(await LocalSignalWebSocket.ReceiveAsync(peer, token));
+                Assert.AreEqual(id, ack.Response.Id);
+            }
+        });
+        await socket.ConnectAsync(fake.Token);
+        int batches = 0;
+        async Task ProcessAsync(IReadOnlyList<EnvelopeResponse> deliveries, CancellationToken token)
+        {
+            batches++;
+            Assert.HasCount(1, deliveries);
+            var incoming = batches == 1
+                ? ((EnvelopeResponse.Parsed)deliveries[0]).Delivery : ((EnvelopeResponse.Unparseable)deliveries[0]).Delivery;
+            await incoming.AcknowledgeAsync(200, token);
+        }
+        var timeout = TimeSpan.FromSeconds(5);
+        Assert.IsTrue(await socket.ReadMessageBatchAsync(1, timeout, ProcessAsync, fake.Token));
+        Assert.IsTrue(await socket.ReadMessageBatchAsync(1, timeout, ProcessAsync, fake.Token));
+        Assert.IsFalse(await socket.ReadMessageBatchAsync(1, timeout, ProcessAsync, fake.Token));
+        Assert.AreEqual(2, batches);
+        await server;
     }
 
     /// <summary>Provides the runner's cancellation token to waiting test operations.</summary>

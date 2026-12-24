@@ -37,7 +37,7 @@ interop tests against the official library green, then commit and push to master
 | 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | partially complete |
 | 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | ported with coverage gaps listed below |
 | 9a | Service protobufs, cryptography, message models, and attachment sanitization | Signal-Android lib/libsignal-service, rust/media, mp4san 0.5.4 and webpsan 0.5.4 | Managed ports of Android and Rust test scenarios | done |
-| 9b | Service APIs on `LibSignal.Net` for prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration and linking | Signal-Android lib/libsignal-service | Ported service tests and a local fake server | open |
+| 9b | Service APIs on `LibSignal.Net` for account, prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration, linking, CDSI, SVR and archives | Signal-Android lib/libsignal-service and lib/network | Ported service scenarios and local TLS HTTP and WebSocket servers | partial |
 | 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | Ported pipeline tests and a local fake server | open |
 | 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Case-by-case upstream parity audit and the full local suite | open |
 | 10 | Local mock Signal server, end-to-end scenarios (register, link a second device, 1:1 and group messages, attachments, profiles, sync, storage service, contact discovery) and an example console client | - | end-to-end tests against the mock server, no real Signal servers | open |
@@ -527,3 +527,57 @@ sanitizer before writing ciphertext.
 - JVM provider setup, Kotlin optional utility tests, and Android transport mocks have no
   direct managed equivalents in Stage 9a. The remaining service transport and pipeline
   tests belong to 9b through 9d.
+
+## Stage 9b verification
+
+Debug and Release build with zero warnings. Each configuration passes 2,209 unit
+cases and 84 interop cases, with zero skips. Stage 9b adds 39 managed unit cases.
+
+The service WebSocket wraps the managed chat connection. The adapter exposes connection
+state, health callbacks, keepalive leases, delivery batches and acknowledgement callbacks.
+`PushServiceSocket` accepts separate HTTPS clients for service, storage and CDN authorities.
+`ServiceEndpoints` provides the Android production and staging direct authorities.
+It preserves the endpoint status, headers, and body for application-level error handling.
+The attachment uploader uses a temporary ciphertext snapshot so a resumed upload can seek
+without changing the attachment digest. A resumed download validates the returned range
+before appending bytes.
+
+`AccountApi`, `KeysApi`, `MessageApi`, `ProfileService`, `RegistrationApi`, `LinkDeviceApi`,
+`StorageServiceApi`, `GroupsV2Api`, `CdsiV2Service`, `SecureValueRecoveryV2` and `ArchiveApi`
+use the existing `LibSignal.Net` and service primitives. The provisional WebSocket accepts
+the Android v1 provisioning messages. The post-quantum path uses the Stage 7 gRPC
+provisioning stream and Stage 6 hybrid cipher. Payment, donation and delivery certificate
+methods cover selected generic service calls.
+
+`ServiceApiTests` checks signed archive headers against a local credential issuer,
+preserves registration session details on error, and exercises SVR2 PIN backup and restore
+through an injected enclave exchange. The CDSI wrapper reuses the recorded and local
+enclave tests in `EnclaveClientTests`.
+
+| Android tests | Managed coverage |
+|---|---|
+| `ContentRange_parse_Test`, `ContentRange_parse_withInvalidStrings_Test`, `GroupMismatchedDevicesTest`, `GroupStaleDevicesTest` | `ServiceTransportTests` checks the same valid range, six invalid inputs, and group device error payloads. |
+| `CredentialsProviderTest` | The managed tests cover primary and linked usernames and the absence of an ACI. `Username` is nullable in C#. The REST helper falls back to the phone number for registration. |
+| `NetworkResultTest` | The managed tests cover the four result cases, propagation, success-only mapping and chaining, and cancellation. The Android error observer tests exercise its Kotlin callback API. |
+| `SignalWebSocketTest`, `LibSignalChatConnectionTest` | The loopback tests cover the existing-connection read precondition, connection cancellation, upgrade errors, health callbacks, direct routes, keepalive leases, delivery batch boundaries and acknowledgements. Existing `LiveSignalTests` cover concurrent replies and native chat closures. Android listener ordering, idle deferral during delivery, logging and the remaining connection-race permutations still need a case-by-case audit. |
+| `DigestingRequestBodyTest`, `DigestingUploadStreamTest` | `ServiceApiTests` compares the original and resumed ciphertext, SHA-256 digest and optional incremental MAC. The managed uploader prepares a seekable ciphertext snapshot. Android single-pass chunk router tests for ordering, progress and cancellation do not yet have equivalent managed cases. |
+| `BlacklistingTrustManagerTest` | `ServiceTrustTests` uses the 16 Android certificates to verify the configured denylist and checks that platform trust failures propagate. JVM trust-manager cache assertions are specific to its delegate. |
+| `SecondaryProvisioningCipherTest` | `ServiceProvisioningTests` exercises the typed link and registration ciphers. `ServiceApiTests` exercises the legacy provisional socket, and `SignalProvisioningSessionTests` covers the hybrid gRPC flow. |
+
+### Coverage still open
+
+- Several internal request and response models and endpoint-specific exception conversions
+  still need parity work. The managed transport preserves raw status responses for those
+  cases. Local loopback tests exercise representative methods of the API classes. Full
+  request and response coverage for every endpoint remains open, including payment
+  processor errors and the remaining generic donation and subscription requests.
+- The direct Android REST authorities ship with the service API. The Android-specific
+  CDN and storage front catalogs still need parity work.
+- `GroupsV2Api` exposes encrypted protobufs for group state, history, join info and changes.
+  Higher-level decrypted group state and change application belong to Stage 9c.
+- The pinned Android source disables legacy SVR3 backup, restore and delete. The managed
+  service exposes the legacy credentials response. The supported SVRB workflow remains
+  available through the existing `LibSignal.Net` clients.
+- The remaining Android service test modules and unported cases stay open in the 9b
+  and 9d inventory. All managed tests run against local servers, fakes, recordings, or
+  the offline Node oracle.

@@ -6,11 +6,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using LibSignal.Net;
+using LibSignal.Service.Messages;
 using LibSignal.Service.WebSocket;
 
 namespace LibSignal.Service;
@@ -25,6 +28,7 @@ internal sealed class LibSignalChatConnection : IAsyncDisposable
     private int queueDrained;
     private int pendingDeliveries;
     private int pendingRequests;
+    private int pendingBatches;
 
     internal LibSignalChatConnection(ChatConnection connection, IHealthMonitor? healthMonitor, bool identified)
     {
@@ -39,10 +43,58 @@ internal sealed class LibSignalChatConnection : IAsyncDisposable
     internal bool HasPendingRequests => Volatile.Read(ref pendingRequests) != 0;
 
     internal bool DeliveryInProgress => identified &&
-        (Volatile.Read(ref queueDrained) == 0 || Volatile.Read(ref pendingDeliveries) != 0);
+        (Volatile.Read(ref queueDrained) == 0 || Volatile.Read(ref pendingDeliveries) != 0 ||
+            Volatile.Read(ref pendingBatches) != 0);
 
     internal IAsyncEnumerable<ChatEvent> ReadDeliveriesAsync(CancellationToken token) =>
         deliveries.Reader.ReadAllAsync(token);
+
+    internal async Task<bool> ReadBatchAsync(int size, Func<IReadOnlyList<EnvelopeResponse>, CancellationToken, Task> process,
+        TimeSpan timeout, TimeProvider timeProvider, CancellationToken token)
+    {
+        var batch = new List<EnvelopeResponse>();
+        ChatEvent first;
+        using (var deadline = new CancellationTokenSource(timeout, timeProvider))
+        using (var read = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token))
+        {
+            try
+            {
+                first = await deliveries.Reader.ReadAsync(read.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException error) when (!token.IsCancellationRequested)
+            {
+                throw new TimeoutException("Timed out waiting for a delivery.", error);
+            }
+            catch (ChannelClosedException error)
+            {
+                if (error.InnerException is { } cause)
+                    ExceptionDispatchInfo.Throw(cause);
+                throw new IOException("The delivery connection closed.", error);
+            }
+        }
+
+        ChatEvent? next = first;
+        while (next is ChatIncomingMessage delivery)
+        {
+            batch.Add(EnvelopeResponse.FromDelivery(delivery));
+            if (batch.Count == size || !deliveries.Reader.TryRead(out next))
+                break;
+        }
+
+        if (batch.Count > 0)
+        {
+            Interlocked.Increment(ref pendingBatches);
+            try
+            {
+                await process(batch.AsReadOnly(), token).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref pendingBatches);
+            }
+        }
+        return next is not ChatQueueEmpty;
+    }
 
     internal async Task<ChatResponse> SendAsync(HttpMethod method, string path, ReadOnlyMemory<byte>? body,
         IReadOnlyDictionary<string, string>? headers, CancellationToken token)

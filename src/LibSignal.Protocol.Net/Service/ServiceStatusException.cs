@@ -14,7 +14,7 @@ using LibSignal.Net;
 namespace LibSignal.Service;
 
 /// <summary>A status rejected by a Signal service endpoint.</summary>
-public sealed class ServiceStatusException : IOException
+public class ServiceStatusException : IOException
 {
     internal ServiceStatusException(ChatResponse response)
         : base($"The service returned HTTP {response.StatusCode}.")

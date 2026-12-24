@@ -49,9 +49,11 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Keep a candidate session or group update isolated until authentication succeeds. Preserve the upstream ordering of identity callbacks, session writes, and prekey consumption.
 - Comments, commit messages, and configuration comments are English. Use regular hyphens and avoid em dashes and en dashes. German text uses real umlauts and ß.
 - Every file that ports official libsignal code starts with an AGPL-3.0-only header naming the upstream Rust source, for example `// Port of rust/protocol/src/kem.rs (libsignal v0.110.0)`. `License.txt` contains the license text and the package requires license acceptance. Use `//` for license header lines.
-- Signal-Android ports use the same header convention and name the upstream file under `lib/libsignal-service` and the Signal-Android tag.
+- Signal-Android ports use the same header convention and name the upstream source path and Signal-Android tag. Include moved sources under `lib/network` when they define the shipped behavior.
 - Keep the service layer's attachment digests bound to the exact transmitted bytes. The incremental MAC includes the IV, ciphertext and trailing full MAC. Keep the optional plaintext hash bound to the bytes before zero padding.
 - Validate the sender certificate before decrypting sealed inner content or mutating session state. Keep service model conversion and envelope validation independent of network I/O.
+- Keep account, storage, groups and CDN authorization scoped to their intended requests. Route signed upload locations through the configured CDN authority, and validate both acknowledged upload offsets and resumed download ranges.
+- Reuse `LibSignal.Net` for chat framing, gRPC, TLS, and attested enclave connections. Preserve the originating connection on delivery acknowledgements. Exercise service request shapes and replies with in-process loopback services.
 - Preserve binary service identifier precedence and UTF-16 body ranges in Android message conversions. For contact sync, advance past the entire raw avatar before reading the next delimited contact.
 - Files ported from curve25519-dalek also retain its BSD-3-Clause notice. Package `ThirdPartyNotices.txt` with the library.
 - Preserve the fixed-width little-endian bincode layouts, version bytes and rejection of trailing bytes for zkgroup wire values. Preserve each SHO domain label, input ordering, and squeeze size. Credential times are Unix epoch seconds.

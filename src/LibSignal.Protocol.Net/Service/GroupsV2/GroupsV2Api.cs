@@ -110,8 +110,8 @@ public sealed class GroupsV2Api(SignalWebSocket authenticated, PushServiceSocket
         };
         ChatResponse response = await socket.RequestStorageAsync(HttpMethod.Get, path, authorization.Value, null, headers,
             cancellationToken).ConfigureAwait(false);
-        ValidateTimestamp(response);
-        ServiceResponseMapper.EnsureStatus(response, 200, 206);
+        if (response.StatusCode is not (200 or 206))
+            throw GroupStatusException.Map(response, HttpMethod.Get, hasGroupStatusRules: true);
         var changes = ServiceResponseMapper.ReadProto(response.Body, GroupChanges.Parser);
         ContentRange? range = response.StatusCode == 206
             ? ContentRange.Parse(ReadHeader(response, "Content-Range")) ??
@@ -143,22 +143,13 @@ public sealed class GroupsV2Api(SignalWebSocket authenticated, PushServiceSocket
     {
         ChatResponse response = await socket.RequestStorageAsync(method, path, authorization.Value, body, null, token)
             .ConfigureAwait(false);
-        if (requireTimestamp)
-            ValidateTimestamp(response);
-        return ServiceResponseMapper.ReadProto(ServiceResponseMapper.EnsureStatus(response, 200).Body, parser);
+        if (response.StatusCode != 200)
+            throw GroupStatusException.Map(response, method, requireTimestamp, path.StartsWith(GroupPath + "join/", StringComparison.Ordinal));
+        return ServiceResponseMapper.ReadProto(response.Body, parser);
     }
 
     private static string? ReadHeader(ChatResponse response, string name) =>
         response.Headers.FirstOrDefault(line => line.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase))?
             [(name.Length + 1)..].Trim();
 
-    private static void ValidateTimestamp(ChatResponse response)
-    {
-        // Android runs the endpoint-specific header check for failed storage requests.
-        if (response.StatusCode is < 200 or >= 300 || response.StatusCode == 204)
-        {
-            if (ReadHeader(response, "X-Signal-Timestamp") is null)
-                throw new MalformedServiceResponseException("The group service error is missing its timestamp header.");
-        }
-    }
 }

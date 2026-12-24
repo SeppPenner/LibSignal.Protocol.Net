@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -19,7 +20,6 @@ using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Protocol;
 using LibSignal.Service.Crypto;
-using LibSignal.Service.Keys;
 using LibSignal.Service.Proto.Groups;
 using LibSignal.ZkGroup;
 using SignalWebSocket = LibSignal.Service.WebSocket.SignalWebSocket;
@@ -141,7 +141,7 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
             foreach (var item in response.Elements ?? [])
             {
                 if (item.Uuid is null || ServiceId.Parse(item.Uuid) is not { } address || !identities.ContainsKey(address) ||
-                    !results.TryAdd(address, IdentityKey.Deserialize(KeysApi.Decode(item.IdentityKey))))
+                    !results.TryAdd(address, IdentityKey.Deserialize(ServiceResponseMapper.DecodeBase64(item.IdentityKey))))
                     throw new MalformedServiceResponseException("The response contains an invalid identity check result.");
             }
         }
@@ -192,6 +192,39 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
         };
     }
 
+    /// <summary>Encrypts a profile avatar and uploads it using the signed CDN 0 form.</summary>
+    public async Task<string> UploadAvatarAsync(CdnUploads uploads, AvatarUploadAttributes form, ProfileKey key, Stream avatar,
+        string contentType, CancellationToken cancellationToken = default)
+    {
+        using var encrypted = new MemoryStream();
+        using (var cipher = new ProfileCipherOutputStream(encrypted, key, leaveOpen: true))
+        {
+            try
+            {
+                await avatar.CopyToAsync(cipher, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                cipher.Abort();
+                throw;
+            }
+        }
+
+        return await uploads.UploadAvatarAsync(form, encrypted.GetBuffer().AsMemory(0, checked((int)encrypted.Length)),
+            contentType, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Downloads and authenticates a profile avatar before returning its plaintext.</summary>
+    public async Task<ProfileCipherInputStream> DownloadAvatarAsync(PushServiceSocket socket, string path,
+        ProfileKey key, long maximumCiphertextSize, CancellationToken cancellationToken = default)
+    {
+        using var encrypted = new MemoryStream();
+        await socket.DownloadAsync(0, path, encrypted, maximumCiphertextSize, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        encrypted.Position = 0;
+        return new ProfileCipherInputStream(encrypted, key, leaveOpen: true);
+    }
+
     private ProfileAndCredential Decode(ChatResponse response, ProfileKeyCredentialRequestContext? context)
     {
         var profile = ServiceResponseMapper.ReadJson<SignalServiceProfile>(ServiceResponseMapper.EnsureStatus(response, 200).Body);
@@ -200,7 +233,7 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
 
         try
         {
-            var credential = ExpiringProfileKeyCredentialResponse.Deserialize(KeysApi.Decode(profile.Credential));
+            var credential = ExpiringProfileKeyCredentialResponse.Deserialize(ServiceResponseMapper.DecodeBase64(profile.Credential));
             long now = (timeProvider ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
             return new(profile, context.Receive(server, credential, checked((ulong)now)));
         }

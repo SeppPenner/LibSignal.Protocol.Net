@@ -12,7 +12,6 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Net;
-using LibSignal.Service.Keys;
 using LibSignal.ZkGroup;
 using SignalWebSocket = LibSignal.Service.WebSocket.SignalWebSocket;
 
@@ -62,7 +61,7 @@ public sealed class DonationsApi(SignalWebSocket authenticated)
             .ConfigureAwait(false);
         try
         {
-            return KeysApi.Decode(response.Encoded);
+            return ServiceResponseMapper.DecodeBase64(response.Encoded);
         }
         catch (FormatException error)
         {

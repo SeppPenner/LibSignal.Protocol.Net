@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Net;
+using LibSignal.Service.Messages;
 
 namespace LibSignal.Service.WebSocket;
 
@@ -192,17 +193,25 @@ public sealed class SignalWebSocket : IAsyncDisposable
 
     /// <summary>Reads deliveries and queue-empty notifications on the existing connection. Use one reader.</summary>
     public IAsyncEnumerable<ChatEvent> ReadDeliveriesAsync(CancellationToken cancellationToken = default)
+        => GetExistingConnection().ReadDeliveriesAsync(cancellationToken);
+
+    /// <summary>
+    /// Reads one delivery batch on the existing connection. The callback acknowledges messages after processing.
+    /// Returns false when the server's queue-empty notification was read.
+    /// </summary>
+    public Task<bool> ReadMessageBatchAsync(int maximumSize, TimeSpan timeout,
+        Func<IReadOnlyList<EnvelopeResponse>, CancellationToken, Task> process, CancellationToken cancellationToken = default)
     {
-        if (!canConnect())
-            throw new WebSocketUnavailableException();
-        return (current ?? throw new IOException("No open connection.")).ReadDeliveriesAsync(cancellationToken);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumSize);
+        ArgumentNullException.ThrowIfNull(process);
+        return GetExistingConnection().ReadBatchAsync(maximumSize, process, timeout, timeProvider, cancellationToken);
     }
 
     /// <summary>Closes the current connection. A later request can open another connection.</summary>
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        CancelConnectionAttempt();
+        await CancelConnectionAttemptAsync().ConfigureAwait(false);
         await lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -217,7 +226,7 @@ public sealed class SignalWebSocket : IAsyncDisposable
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
-        CancelConnectionAttempt();
+        await CancelConnectionAttemptAsync().ConfigureAwait(false);
         await lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -235,6 +244,13 @@ public sealed class SignalWebSocket : IAsyncDisposable
 
     internal async Task<ChatConnection> GetChatConnectionAsync(CancellationToken token) =>
         (await GetConnectionAsync(token).ConfigureAwait(false)).Connection;
+
+    private LibSignalChatConnection GetExistingConnection()
+    {
+        if (!canConnect())
+            throw new WebSocketUnavailableException();
+        return current ?? throw new IOException("No open connection.");
+    }
 
     private async Task<LibSignalChatConnection> GetConnectionAsync(CancellationToken token)
     {
@@ -288,13 +304,10 @@ public sealed class SignalWebSocket : IAsyncDisposable
         }
     }
 
-    private void CancelConnectionAttempt()
+    private Task CancelConnectionAttemptAsync()
     {
         lock (connectionAttemptLock)
-        {
-            if (connectionAttempt is { } attempt)
-                _ = attempt.CancelAsync();
-        }
+            return connectionAttempt?.CancelAsync() ?? Task.CompletedTask;
     }
 
     private void ResetIdleDeadline()

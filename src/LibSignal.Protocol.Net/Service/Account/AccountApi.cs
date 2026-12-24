@@ -127,6 +127,12 @@ public sealed class AccountApi(SignalWebSocket authenticated, SignalGrpcClient g
         authenticated.RequestJsonAsync<VerifyAccountResponse>(HttpMethod.Put, "/v2/accounts/number", request,
             cancellationToken: cancellationToken);
 
+    /// <summary>Updates the phone number and submits the PNI updates for the account's linked devices.</summary>
+    public Task<VerifyAccountResponse> ChangeNumberAsync(ChangePhoneNumberRequest request,
+        CancellationToken cancellationToken = default) =>
+        authenticated.RequestJsonAsync<VerifyAccountResponse>(HttpMethod.Put, "/v2/accounts/number", request.ToWire(),
+            cancellationToken: cancellationToken);
+
     /// <summary>Reserves one of the proposed username hashes.</summary>
     public Task<ByteString> ReserveUsernameAsync(IEnumerable<ReadOnlyMemory<byte>> hashes, CancellationToken cancellationToken = default) =>
         grpc.ReserveUsernameHashAsync(hashes, cancellationToken);

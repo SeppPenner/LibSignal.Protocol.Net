@@ -122,13 +122,13 @@ public sealed class RegistrationApi(PushServiceSocket socket, TimeProvider? time
             _ => throw new ArgumentOutOfRangeException(nameof(transport))
         };
         var body = new { transport = mode, client = smsRetrieverSupported ? "android-2021-03" : "android" };
-        return SessionAsync(HttpMethod.Post, PathFor(sessionId) + "/code", body, acceptedLanguage, cancellationToken);
+        return SessionAsync(HttpMethod.Post, PathFor(sessionId) + "/code", body, acceptedLanguage, cancellationToken, verificationCode: true);
     }
 
     /// <summary>Submits the verification code received by the user.</summary>
     public Task<RegistrationSessionMetadataResponse> VerifyCodeAsync(string sessionId, string code,
         CancellationToken cancellationToken = default) =>
-        SessionAsync(HttpMethod.Put, PathFor(sessionId) + "/code", new { code }, null, cancellationToken);
+        SessionAsync(HttpMethod.Put, PathFor(sessionId) + "/code", new { code }, null, cancellationToken, verificationCode: true);
 
     /// <summary>Registers an account using a verified session or recovery password and installs both identities' keys.</summary>
     public async Task<VerifyAccountResponse> RegisterAccountAsync(string? sessionId, string? recoveryPassword,
@@ -157,7 +157,9 @@ public sealed class RegistrationApi(PushServiceSocket socket, TimeProvider? time
         };
         ChatResponse response = await socket.RequestAsync(HttpMethod.Post, "/v1/registration",
             PushServiceSocket.JsonContent(body), cancellationToken: cancellationToken).ConfigureAwait(false);
-        return ServiceResponseMapper.ReadJson<VerifyAccountResponse>(ServiceResponseMapper.EnsureStatus(response, 200).Body);
+        if (response.StatusCode != 200)
+            throw RegistrationStatusException.ForAccount(response, clock.GetUtcNow());
+        return ServiceResponseMapper.ReadJson<VerifyAccountResponse>(response.Body);
     }
 
     /// <summary>Registers the linked device with the verification code from its provisioning message.</summary>
@@ -216,17 +218,19 @@ public sealed class RegistrationApi(PushServiceSocket socket, TimeProvider? time
     }
 
     private async Task<RegistrationSessionMetadataResponse> SessionAsync(HttpMethod method, string path, object? body,
-        string? language, CancellationToken token)
+        string? language, CancellationToken token, bool verificationCode = false)
     {
         var headers = language is null ? null : new Dictionary<string, string> { ["Accept-Language"] = language };
         ChatResponse response = await socket.RequestAsync(method, path, body is null ? null : PushServiceSocket.JsonContent(body),
             headers, cancellationToken: token).ConfigureAwait(false);
-        var metadata = ServiceResponseMapper.ReadJson<RegistrationSessionMetadata>(
-            ServiceResponseMapper.EnsureStatus(response, 200).Body);
+        DateTimeOffset received = clock.GetUtcNow();
+        if (response.StatusCode != 200)
+            throw RegistrationStatusException.ForSession(response, method, verificationCode, received);
+        var metadata = ServiceResponseMapper.ReadJson<RegistrationSessionMetadata>(response.Body);
         if (string.IsNullOrEmpty(metadata.Id))
             throw new MalformedServiceResponseException("The registration response is missing its session identifier.");
         ulong? retry = ChatConnection.ReadNumericHeader(response.Headers, "Retry-After");
-        return new(metadata, clock.GetUtcNow(), retry <= long.MaxValue ? (long?)retry : null);
+        return new(metadata, received, retry <= long.MaxValue ? (long?)retry : null);
     }
 
     private static string PathFor(string id) => Session + '/' + Uri.EscapeDataString(id);

@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -15,7 +16,6 @@ using System.Threading.Tasks;
 using LibSignal.AccountKeys;
 using LibSignal.Core;
 using LibSignal.Net;
-using LibSignal.Service.Keys;
 using LibSignal.ZkGroup;
 using SignalWebSocket = LibSignal.Service.WebSocket.SignalWebSocket;
 
@@ -51,6 +51,17 @@ public sealed record ArchiveServiceAccess(ArchiveServiceCredential Credential, B
 /// <param name="HasPermitsRemaining">Whether the service has an available rotation permit.</param>
 /// <param name="RetryAfterSeconds">The delay until another rotation attempt is allowed.</param>
 public sealed record BackupIdRotationLimit(bool? HasPermitsRemaining, long? RetryAfterSeconds);
+
+/// <summary>One object stored in the backup media archive.</summary>
+/// <param name="Cdn">The CDN holding the media.</param>
+/// <param name="MediaId">The encoded archive media identifier.</param>
+/// <param name="ObjectLength">The length of the encrypted media object in bytes.</param>
+public sealed record ArchiveMediaObject(uint Cdn, string MediaId, ulong ObjectLength);
+
+/// <summary>A page of media returned by the archive service's chat endpoint.</summary>
+/// <param name="StoredMediaObjects">The objects included in the page.</param>
+/// <param name="Cursor">The cursor for the following page, if any.</param>
+public sealed record ArchiveMediaPage(IReadOnlyList<ArchiveMediaObject>? StoredMediaObjects, string? Cursor);
 
 /// <summary>Reserves backup IDs and manages authenticated and anonymous archive requests.</summary>
 public sealed class ArchiveApi(SignalWebSocket authenticated, SignalGrpcClient anonymousGrpc, PushServiceSocket socket)
@@ -91,7 +102,7 @@ public sealed class ArchiveApi(SignalWebSocket authenticated, SignalGrpcClient a
         }
 
         static ArchiveServiceCredential[] Read(IEnumerable<CredentialBody> values) =>
-            values.Select(item => new ArchiveServiceCredential(KeysApi.Decode(item.Credential), item.RedemptionTime)).ToArray();
+            values.Select(item => new ArchiveServiceCredential(ServiceResponseMapper.DecodeBase64(item.Credential), item.RedemptionTime)).ToArray();
     }
 
     /// <summary>Reads the account's backup ID rotation limit.</summary>
@@ -123,7 +134,7 @@ public sealed class ArchiveApi(SignalWebSocket authenticated, SignalGrpcClient a
 
     /// <summary>Downloads the encrypted message archive at the supplied CDN location.</summary>
     public Task DownloadMessageBackupAsync(MessageBackupInfo location, IReadOnlyDictionary<string, string> headers,
-        System.IO.Stream destination, long maximumSize, long offset = 0, CancellationToken cancellationToken = default) =>
+        Stream destination, long maximumSize, long offset = 0, CancellationToken cancellationToken = default) =>
         socket.DownloadAsync(location.Cdn,
             $"backups/{Uri.EscapeDataString(location.BackupDirectory)}/{Uri.EscapeDataString(location.BackupName)}",
             destination, maximumSize, offset, headers, cancellationToken: cancellationToken);
@@ -132,6 +143,26 @@ public sealed class ArchiveApi(SignalWebSocket authenticated, SignalGrpcClient a
     public Task<BackupMediaPage> ListMediaAsync(BackupAuthentication authorization, uint? limit = null, string? cursor = null,
         CancellationToken cancellationToken = default) => anonymousGrpc.ListBackupMediaAsync(authorization, cursor, limit,
             cancellationToken);
+
+    /// <summary>Lists one archive media page through the Android-compatible chat endpoint.</summary>
+    public async Task<ArchiveMediaPage> ListMediaPageAsync(SignalWebSocket anonymous, BackupAuthentication authorization,
+        uint limit, string? cursor = null, CancellationToken cancellationToken = default)
+    {
+        if (anonymous.IsIdentified)
+            throw new ArgumentException("Archive listing requires an anonymous chat connection.", nameof(anonymous));
+        string path = FormattableString.Invariant($"/v1/archives/media?limit={limit}");
+        if (!string.IsNullOrEmpty(cursor))
+            path += "&cursor=" + Uri.EscapeDataString(cursor);
+        var presentation = authorization.Present();
+        var headers = new Dictionary<string, string>
+        {
+            ["X-Signal-ZK-Auth"] = Convert.ToBase64String(presentation.Presentation.Span),
+            ["X-Signal-ZK-Auth-Signature"] = Convert.ToBase64String(presentation.PresentationSignature.Span)
+        };
+        ChatResponse response = await anonymous.RequestAsync(HttpMethod.Get, path, headers: headers,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        return ServiceResponseMapper.ReadJson<ArchiveMediaPage>(ServiceResponseMapper.EnsureStatus(response, 200).Body);
+    }
 
     /// <summary>Copies encrypted media into the archive and reports the result for each requested item.</summary>
     public IAsyncEnumerable<CopyBackupMediaOutcome> CopyMediaAsync(BackupAuthentication authorization,

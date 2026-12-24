@@ -15,7 +15,6 @@ using System.Threading.Tasks;
 using LibSignal.AccountKeys;
 using LibSignal.Attest;
 using LibSignal.Net;
-using LibSignal.Service.Keys;
 using SignalWebSocket = LibSignal.Service.WebSocket.SignalWebSocket;
 
 namespace LibSignal.Service.Svr;
@@ -106,7 +105,7 @@ public sealed class SecureValueRecoveryV3(SignalWebSocket authenticated)
             if (response.Username is null || response.Password is null)
                 throw new MalformedServiceResponseException("The SVR3 response lacks credentials.");
             return new(new EnclaveAuth(response.Username, response.Password),
-                response.ShareSet is null ? null : KeysApi.Decode(response.ShareSet));
+                response.ShareSet is null ? null : ServiceResponseMapper.DecodeBase64(response.ShareSet));
         }
         catch (FormatException error)
         {
