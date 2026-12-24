@@ -47,6 +47,9 @@ public sealed class SignalNetwork
     /// <summary>Invalidates cached DNS responses and connection outcomes after a network change.</summary>
     public void NotifyNetworkChanged() => options.NotifyNetworkChanged();
 
+    /// <summary>Sets whether new DNS requests and route lookups can use IPv6.</summary>
+    public void SetIpv6Enabled(bool enabled) => options.Resolver.SetIpv6Enabled(enabled);
+
     /// <summary>Creates a pinned HTTP/2 client for gRPC methods on the chat service.</summary>
     public SignalGrpcClient CreateGrpcClient(ChatConnectionOptions? chat = null)
     {

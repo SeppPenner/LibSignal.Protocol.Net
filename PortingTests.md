@@ -20,12 +20,12 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `search_permutations_integration_test` | open | Body comparison pending. |
-| `search_with_version_integration_test` | open | Body comparison pending. |
-| `distinguished_integration_test` | open | Body comparison pending. |
-| `monitor_permutations_integration_test` | open | Body comparison pending. |
-| `search_with_wrong_identity_key_integration` | open | Body comparison pending. |
-| `search_for_account_that_isnt` | open | Body comparison pending. |
+| `search_permutations_integration_test` | not applicable | Requires staging transparency searches over both transports for an ACI with optional E164 and username hash. |
+| `search_with_version_integration_test` | not applicable | Queries the deployed staging log for an earlier key version over WebSocket and gRPC. |
+| `distinguished_integration_test` | not applicable | Fetches the current staging distinguished head with or without a previous one over both transports. |
+| `monitor_permutations_integration_test` | not applicable | Queries the deployed staging log for a monitored ACI with optional E164 and username hash over both transports. |
+| `search_with_wrong_identity_key_integration` | not applicable | Checks the deployed staging service denies searches with an incorrect identity key over both transports. |
+| `search_for_account_that_isnt` | not applicable | Checks the deployed staging service denies searches for an absent account over both transports. |
 
 ### `rust/net/chat/src/api/keytrans/monitor_and_search.rs`
 
@@ -534,61 +534,61 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `works_correctly_when_both_results_are_within_resolution_delay` | open | Body comparison pending. |
-| `works_correctly_when_second_response_is_after_resolution_delay` | open | Body comparison pending. |
-| `works_correctly_if_transport_only_returns_one_response` | open | Body comparison pending. |
-| `works_correctly_if_transport_returns_third_response` | open | Body comparison pending. |
-| `returns_second_result_if_first_result_fails` | open | Body comparison pending. |
-| `returns_error_if_both_results_fail` | open | Body comparison pending. |
-| `cache_results_returned_if_not_expired` | open | Body comparison pending. |
-| `cache_ttl_limited` | open | Body comparison pending. |
-| `results_cached_even_if_received_late` | open | Body comparison pending. |
-| `returns_error_if_failed_to_connect_to_transport` | open | Body comparison pending. |
-| `returns_error_if_transport_never_sends_results` | open | Body comparison pending. |
-| `respects_ipv6_filter_for_dns_server_itself` | open | Body comparison pending. |
-| `outcomes_recorded` | open | Body comparison pending. |
-| `cache_cleared_on_network_event` | open | Body comparison pending. |
-| `outstanding_lookups_before_network_event_do_not_end_up_in_cache` | open | Body comparison pending. |
+| `works_correctly_when_both_results_are_within_resolution_delay` | ported | `SignalDnsTests.DohResponsesWithinGrace` tests both arrival orders, retaining both families within 50 ms and serving the second lookup from cache. |
+| `works_correctly_when_second_response_is_after_resolution_delay` | ported | `SignalDnsTests.DohCachesLateReply` checks each family can appear alone when it wins and the other arrives after the grace period. |
+| `works_correctly_if_transport_only_returns_one_response` | ported | `SignalDnsTests.DohMissingFamily` accepts the IPv4 result when the other family reports no data. |
+| `works_correctly_if_transport_returns_third_response` | not applicable | The Rust transport test passes a stream that can yield more than one result for the same DNS query. The managed HTTP transport completes one task per family and has no third response callback. |
+| `returns_second_result_if_first_result_fails` | ported | `SignalDnsTests.DohMissingFamily` succeeds with IPv6 after a failed IPv4 result and a delay beyond the grace period. |
+| `returns_error_if_both_results_fail` | ported | `SignalDnsTests.DohMissingFamily` returns no addresses when both family requests fail. |
+| `cache_results_returned_if_not_expired` | covered | `SignalDnsTests.CachedResultExpires` checks cache reuse before expiry and the changed answer when a fresh query runs. |
+| `cache_ttl_limited` | covered | `SignalDnsTests.CachedResultExpires` checks a 3,000-second answer is cached only through the 300-second limit. |
+| `results_cached_even_if_received_late` | ported | `SignalDnsTests.DohCachesLateReply` waits beyond the grace period, then checks the next call returns both addresses from the original two family queries. |
+| `returns_error_if_failed_to_connect_to_transport` | ported | `SignalDnsTests.DohServerAddressPolicy` checks the original connection error reaches the transport caller when all permitted routes fail. |
+| `returns_error_if_transport_never_sends_results` | ported | `SignalDnsTests.ResolverSequence` checks the caller deadline returns no addresses when the HTTPS DNS transport does not reply in time. |
+| `respects_ipv6_filter_for_dns_server_itself` | ported | `SignalDnsTests.DohServerAddressPolicy` checks both flag values and the exact set of Cloudflare endpoints attempted. |
+| `outcomes_recorded` | ported | `SignalDnsTests.DohServerOutcomesAffectNextLookup` fails IPv6, succeeds over IPv4 and checks the next connection starts only the successful IPv4 route. |
+| `cache_cleared_on_network_event` | covered | `SignalDnsTests.CachedResultExpires` invalidates the cache with `OnNetworkChanged` and confirms the next lookup queries transport. |
+| `outstanding_lookups_before_network_event_do_not_end_up_in_cache` | ported | `SignalDnsTests.DohDoesNotCachePreChangeReply` changes networks with a pending query and checks its response is returned without filling the cache. |
 
 ### `rust/net/infra/src/dns/dns_message.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_requests_identical` | open | Body comparison pending. |
-| `request_allows_dot_at_the_end` | open | Body comparison pending. |
-| `invalid_name_too_long` | open | Body comparison pending. |
-| `invalid_name_empty_label` | open | Body comparison pending. |
-| `invalid_name_label_too_long` | open | Body comparison pending. |
-| `valid_response_parsed_correctly` | open | Body comparison pending. |
-| `invalid_message_error_parsing_data` | open | Body comparison pending. |
-| `compressed_name_format_handled_correctly` | open | Body comparison pending. |
-| `compressed_name_format_handles_errors` | open | Body comparison pending. |
-| `error_response_code_handled_correctly` | open | Body comparison pending. |
-| `response_with_no_answers_handled_correctly` | open | Body comparison pending. |
-| `unexpected_resource_record_is_skipped` | open | Body comparison pending. |
-| `record_with_invalid_data_is_skipped` | open | Body comparison pending. |
-| `compressed_name_pointer_depth_limit` | open | Body comparison pending. |
+| `valid_requests_identical` | covered | `SignalDnsTests.QueryNameEncoding` matches the entire reference A query. |
+| `request_allows_dot_at_the_end` | covered | `SignalDnsTests.QueryNameEncoding` checks the trailing root label produces the same bytes. |
+| `invalid_name_too_long` | covered | `SignalDnsTests.QueryNameLengthLimits` accepts the 127-label name and rejects one additional byte. |
+| `invalid_name_empty_label` | covered | `SignalDnsTests.EmptyQueryLabel` checks the four upstream invalid names and consecutive root labels. |
+| `invalid_name_label_too_long` | covered | `SignalDnsTests.QueryNameLengthLimits` accepts 63 bytes in a label and rejects 64. |
+| `valid_response_parsed_correctly` | ported | `SignalDnsTests.ReadsMinimumAddressTtl` checks the matching transaction, both original addresses and one-second common TTL. `CachedResultExpires` checks the one-second cache boundary. |
+| `invalid_message_error_parsing_data` | covered | `SignalDnsTests.ReadsOnlyMatchingAddressRecords` checks an empty malformed reply yields no addresses. |
+| `compressed_name_format_handled_correctly` | ported | `SignalDnsTests.CompressedDnsOwnerName` accepts both literal and compressed forms of the same owner name and consumes the correct number of bytes before each address. |
+| `compressed_name_format_handles_errors` | ported | `SignalDnsTests.InvalidCompressedDnsOwnerName` rejects a backward pointer to a malformed name and a target beyond the packet. |
+| `error_response_code_handled_correctly` | covered | `SignalDnsTests.ReadsOnlyMatchingAddressRecords` checks response code 2 yields no addresses for fallback. |
+| `response_with_no_answers_handled_correctly` | covered | `SignalDnsTests.ReadsOnlyMatchingAddressRecords` checks an otherwise valid reply with no answers yields an empty result. |
+| `unexpected_resource_record_is_skipped` | covered | `SignalDnsTests.ReadsOnlyMatchingAddressRecords` skips a CNAME and returns the later A record. |
+| `record_with_invalid_data_is_skipped` | covered | `SignalDnsTests.ReadsOnlyMatchingAddressRecords` skips an A record with three bytes of data, then returns the valid A record. The managed resolver has a fixed address decoder. |
+| `compressed_name_pointer_depth_limit` | ported | `SignalDnsTests.DnsCompressionDepth` accepts 127 pointer follows and rejects 128 in a full DNS packet. |
 
 ### `rust/net/infra/src/dns/lookup_result.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `lookup_result_iterates_in_the_right_order` | open | Body comparison pending. |
+| `lookup_result_iterates_in_the_right_order` | ported | `SignalDnsTests.InterleaveAddressFamilies` checks the four original lists and the exact IPv6-first ordering. |
 
 ### `rust/net/infra/src/dns.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_dns_lookup_without_fallback` | open | Body comparison pending. |
-| `test_dns_lookup_fallback` | open | Body comparison pending. |
-| `test_fallback_timing` | open | Body comparison pending. |
-| `test_dns_lookup_ipv6_disabled` | open | Body comparison pending. |
-| `test_ipv6_enabled_flag_is_passed_with_request` | open | Body comparison pending. |
-| `test_flag_value_used_from_the_time_of_request` | open | Body comparison pending. |
-| `test_in_flight_requests_respect_ipv6_flag_value` | open | Body comparison pending. |
-| `test_lookup_sequence` | open | Body comparison pending. |
-| `test_request_joins_in_flight_request` | open | Body comparison pending. |
-| `test_starting_new_lookup_if_previous_done` | open | Body comparison pending. |
+| `test_dns_lookup_without_fallback` | ported | `SignalDnsTests.ResolveAddressFamilies` tests IPv4, IPv6, dual-stack, missing and timed-out answers with fallback disabled. |
+| `test_dns_lookup_fallback` | ported | `SignalDnsTests.ResolveAddressFamilies` checks missing and timed-out primary responses return the configured static addresses. |
+| `test_fallback_timing` | ported | `SignalDnsTests.ResolveAddressFamilies` holds the system response past its five-second deadline and verifies fallback becomes available at the deadline. |
+| `test_dns_lookup_ipv6_disabled` | ported | `SignalDnsTests.ResolveAddressFamilies` verifies IPv4 only, IPv6 only, dual and fallback outcomes with IPv6 disabled. |
+| `test_ipv6_enabled_flag_is_passed_with_request` | ported | `SignalDnsTests.DnsIpv6FlagSelectsQueryFamilies` verifies the A and AAAA request sequence across true, false and true settings. |
+| `test_flag_value_used_from_the_time_of_request` | ported | `SignalDnsTests.DnsIpv6FlagSeparatesPendingLookups` changes policy while the first lookup is pending and confirms its original dual-stack result. |
+| `test_in_flight_requests_respect_ipv6_flag_value` | ported | `SignalDnsTests.DnsIpv6FlagSeparatesPendingLookups` proves that requests under different IPv6 policies do not share an in-flight lookup. |
+| `test_lookup_sequence` | ported | `SignalDnsTests.ResolverSequence` checks all seven combinations of answer, timeout and missing result for system, HTTPS and static DNS. |
+| `test_request_joins_in_flight_request` | ported | `SignalDnsTests.DnsSharesPendingLookupOnly` starts three callers before the answer and verifies one transport call and three equal responses. |
+| `test_starting_new_lookup_if_previous_done` | ported | `SignalDnsTests.DnsSharesPendingLookupOnly` checks the next system lookup after completion starts a new request. |
 
 ### `rust/net/infra/src/errors.rs`
 
@@ -917,7 +917,7 @@ The script retains the existing review entries by source path and function.
 | `chat_has_confirmation_header` | open | Body comparison pending. |
 | `cdsi_has_no_confirmation_header` | open | Body comparison pending. |
 | `connect_config_routes_respect_route_provider_settings` | open | Body comparison pending. |
-| `live_resolve_eq_static_resolution` | open | Body comparison pending. |
+| `live_resolve_eq_static_resolution` | not applicable | Resolves deployed Signal chat and CDSI hostnames through live Cloudflare DNS and compares their current address sets to the static configuration. |
 
 ### `rust/net/src/svr2/types.rs`
 
@@ -1010,7 +1010,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `can_connect_to_cdsi_staging` | open | Body comparison pending. |
+| `can_connect_to_cdsi_staging` | not applicable | Connects to the deployed staging CDSI enclave with staging credentials and current attestation collateral. |
 
 ### `rust/net/tests/chat_connect_timing.rs`
 
@@ -1030,14 +1030,14 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `system_dns_lookup` | open | Body comparison pending. |
-| `dns_over_https_lookup` | open | Body comparison pending. |
+| `system_dns_lookup` | ported | `SignalDnsTests.SystemLocalhostLookup` checks the real local system resolver returns both loopback addresses in the same order. |
+| `dns_over_https_lookup` | not applicable | Requires live Cloudflare DNS-over-HTTPS queries for current A and AAAA records of signal.org. |
 
 ### `rust/net/tests/svr2_connect.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `connecting_to_missing_enclave_is_enclave_not_found` | open | Body comparison pending. |
+| `connecting_to_missing_enclave_is_enclave_not_found` | not applicable | Checks HTTP 404 from the deployed staging SVR2 service for a nonexistent enclave measurement. |
 
 ## rust/attest
 

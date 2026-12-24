@@ -45,6 +45,8 @@ Change history
 
   Distinguish an incorrect attachment stream MAC from a truncated trailer. Check the original Android digest, stream read and write, group revision range and device error fixtures.
 
+  Validate DNS compression targets and pointer depth. Allow changing IPv6 use for new lookups while preserving the original policy of pending requests.
+
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.
 
   Add v1 and post-quantum v2 provisioning ciphers and the provisioning envelope protobuf. Add device transfer RSA keys and self-signed certificates.

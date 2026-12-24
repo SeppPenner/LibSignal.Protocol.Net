@@ -31,7 +31,7 @@ internal sealed class SignalDns
     private static readonly IPAddress CloudflareV4 = IPAddress.Parse("1.1.1.1");
     private static readonly IPAddress CloudflareV6 = IPAddress.Parse("2606:4700:4700::1111");
     private static readonly byte[] Dns64Prefix = Convert.FromHexString("0064ff9b0000000000000000");
-    private readonly bool useIpv6;
+    private bool useIpv6;
     private readonly bool useDoh;
     private readonly TimeProvider clock;
     private readonly long timeOrigin;
@@ -64,13 +64,17 @@ internal sealed class SignalDns
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (IPAddress.TryParse(host, out IPAddress? literal))
-            return RouteConnector.Interleave([literal], useIpv6).ToArray();
 
         TaskCompletionSource<IPAddress[]>? owner = null;
         Task<IPAddress[]> lookup;
+        bool ipv6Enabled;
+        long lookupGeneration;
         lock (sync)
         {
+            ipv6Enabled = useIpv6;
+            lookupGeneration = generation;
+            if (IPAddress.TryParse(host, out IPAddress? literal))
+                return RouteConnector.Interleave([literal], ipv6Enabled).ToArray();
             if (inFlight.TryGetValue(host, out Task<IPAddress[]>? existing))
             {
                 lookup = existing;
@@ -83,13 +87,13 @@ internal sealed class SignalDns
             }
         }
         if (owner is not null)
-            _ = PublishLookupAsync(host, owner);
+            _ = PublishLookupAsync(host, owner, ipv6Enabled, lookupGeneration);
         IPAddress[] results = await lookup.WaitAsync(cancellationToken).ConfigureAwait(false);
         if (results.Any(HasDns64Prefix))
             Trace.TraceInformation("Detected DNS64 address synthesis.");
         if (fallback.Count > 0 && results.Any(address => !fallback.Contains(address)))
             Trace.TraceWarning("DNS returned addresses outside the static fallback set.");
-        return RouteConnector.Interleave(results.Length == 0 ? fallback : results, useIpv6).ToArray();
+        return RouteConnector.Interleave(results.Length == 0 ? fallback : results, ipv6Enabled).ToArray();
     }
 
     internal static bool HasDns64Prefix(IPAddress address)
@@ -110,14 +114,28 @@ internal sealed class SignalDns
         routes.Reset();
     }
 
-    private async Task PublishLookupAsync(string host, TaskCompletionSource<IPAddress[]> owner)
+    internal void SetIpv6Enabled(bool enabled)
+    {
+        lock (sync)
+        {
+            if (enabled == useIpv6)
+                return;
+            useIpv6 = enabled;
+            inFlight.Clear();
+            cache.Clear();
+            generation++;
+        }
+    }
+
+    private async Task PublishLookupAsync(string host, TaskCompletionSource<IPAddress[]> owner, bool ipv6Enabled,
+        long lookupGeneration)
     {
         try
         {
-            IPAddress[] addresses = await ResolveCoreAsync(host).ConfigureAwait(false);
+            IPAddress[] addresses = await ResolveCoreAsync(host, ipv6Enabled, lookupGeneration).ConfigureAwait(false);
             lock (sync)
             {
-                inFlight.Remove(host);
+                RemoveLookup(host, owner.Task);
                 owner.SetResult(addresses);
             }
         }
@@ -125,13 +143,19 @@ internal sealed class SignalDns
         {
             lock (sync)
             {
-                inFlight.Remove(host);
+                RemoveLookup(host, owner.Task);
                 owner.SetException(error);
             }
         }
     }
 
-    private async Task<IPAddress[]> ResolveCoreAsync(string host)
+    private void RemoveLookup(string host, Task<IPAddress[]> lookup)
+    {
+        if (inFlight.TryGetValue(host, out Task<IPAddress[]>? current) && current == lookup)
+            inFlight.Remove(host);
+    }
+
+    private async Task<IPAddress[]> ResolveCoreAsync(string host, bool ipv6Enabled, long lookupGeneration)
     {
         using (var system = new CancellationTokenSource(SystemTimeout, clock))
         {
@@ -149,17 +173,16 @@ internal sealed class SignalDns
 
         if (useDoh)
         {
-            long lookupGeneration;
             lock (sync)
             {
-                lookupGeneration = generation;
-                if (cache.TryGetValue(host, out CacheEntry cached) && cached.Expiration >= Now && cached.Addresses.Length != 0)
+                if (lookupGeneration == generation && cache.TryGetValue(host, out CacheEntry cached) && cached.Expiration >= Now)
                     return cached.Addresses;
-                cache.Remove(host);
+                if (lookupGeneration == generation)
+                    cache.Remove(host);
             }
             var ready = new TaskCompletionSource<IPAddress[]>(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<IPAddress[]> response = ready.Task.WaitAsync(DohTimeout, clock);
-            _ = QueryAndCacheAsync(host, lookupGeneration, ready);
+            _ = QueryAndCacheAsync(host, lookupGeneration, ipv6Enabled, ready);
             try
             {
                 IPAddress[] addresses = await response.ConfigureAwait(false);
@@ -176,15 +199,15 @@ internal sealed class SignalDns
 
     private TimeSpan Now => clock.GetElapsedTime(timeOrigin);
 
-    private async Task QueryAndCacheAsync(string host, long lookupGeneration, TaskCompletionSource<IPAddress[]> ready)
+    private async Task QueryAndCacheAsync(string host, long lookupGeneration, bool ipv6Enabled, TaskCompletionSource<IPAddress[]> ready)
     {
         try
         {
-            using DohTransport? transport = lookupDoh is null ? await ConnectDohAsync().ConfigureAwait(false) : null;
+            using DohTransport? transport = lookupDoh is null ? await ConnectDohAsync(ipv6Enabled).ConfigureAwait(false) : null;
             Func<string, ushort, CancellationToken, Task<DohAnswer>> query = lookupDoh ?? transport!.QueryAsync;
             TimeSpan started = Now;
             using var deadline = new CancellationTokenSource(BackgroundTimeout, clock);
-            var ipv6 = useIpv6 ? QueryFamilyAsync(query, host, 28, deadline.Token) : Task.FromResult<CacheEntry?>(null);
+            var ipv6 = ipv6Enabled ? QueryFamilyAsync(query, host, 28, deadline.Token) : Task.FromResult<CacheEntry?>(null);
             var ipv4 = QueryFamilyAsync(query, host, 1, deadline.Token);
             var first = await Task.WhenAny(ipv6, ipv4).ConfigureAwait(false);
             var second = first == ipv6 ? ipv4 : ipv6;
@@ -195,7 +218,7 @@ internal sealed class SignalDns
 
             CacheEntry? secondAnswer = await second.ConfigureAwait(false);
             IPAddress[] addresses = RouteConnector.Interleave(
-                [.. firstAnswer?.Addresses ?? [], .. secondAnswer?.Addresses ?? []], useIpv6).ToArray();
+                [.. firstAnswer?.Addresses ?? [], .. secondAnswer?.Addresses ?? []], ipv6Enabled).ToArray();
             TimeSpan expires = started + MaxTtl;
             if (firstAnswer is { } firstEntry && firstEntry.Expiration < expires)
                 expires = firstEntry.Expiration;
@@ -233,33 +256,36 @@ internal sealed class SignalDns
         }
     }
 
-    private async Task<DohTransport> ConnectDohAsync()
+    internal async Task<T> ConnectDohAsync<T>(bool ipv6Enabled, Func<IPAddress, CancellationToken, Task<T>> connect)
+        where T : IAsyncDisposable
     {
         using var deadline = new CancellationTokenSource(DohTimeout, clock);
-        IPAddress[] endpoints = useIpv6 ? [CloudflareV6, CloudflareV4] : [CloudflareV4];
+        IPAddress[] endpoints = ipv6Enabled ? [CloudflareV6, CloudflareV4] : [CloudflareV4];
         var interfaceMonitor = new RouteInterfaceMonitor(clock, routes);
-        var candidates = endpoints.Select(ip => new RouteConnector.Candidate<DohTransport>(
+        var candidates = endpoints.Select(ip => new RouteConnector.Candidate<T>(
             new RouteHistory.RouteKey(ip.ToString(), 443, ip.ToString()),
-            token => interfaceMonitor.ConnectAsync(ip, attempt => ConnectAsync(ip, attempt), token))).ToArray();
-        return await RouteConnector.RaceAsync<DohTransport>([_ => Task.FromResult(candidates)], clock, routes, deadline.Token,
+            token => interfaceMonitor.ConnectAsync(ip, attempt => connect(ip, attempt), token))).ToArray();
+        return await RouteConnector.RaceAsync<T>([_ => Task.FromResult(candidates)], clock, routes, deadline.Token,
             error => error is RouteInterfaceChangedException).ConfigureAwait(false);
+    }
 
-        async Task<DohTransport> ConnectAsync(IPAddress ip, CancellationToken token)
+    private Task<DohTransport> ConnectDohAsync(bool ipv6Enabled) => ConnectDohAsync(ipv6Enabled, OpenDohTransportAsync);
+
+    private async Task<DohTransport> OpenDohTransportAsync(IPAddress ip, CancellationToken token)
+    {
+        long start = clock.GetTimestamp();
+        Stream connected = await RouteConnector.ConnectTcpAsync(ip, 443, clock, token).ConfigureAwait(false);
+        using var tlsDeadline = new CancellationTokenSource(RouteConnector.TlsTimeout(clock.GetElapsedTime(start)), clock);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, tlsDeadline.Token);
+        try
         {
-            long start = clock.GetTimestamp();
-            Stream connected = await RouteConnector.ConnectTcpAsync(ip, 443, clock, token).ConfigureAwait(false);
-            using var tlsDeadline = new CancellationTokenSource(RouteConnector.TlsTimeout(clock.GetElapsedTime(start)), clock);
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, tlsDeadline.Token);
-            try
-            {
-                var tls = await SignalSockets.AuthenticateTlsAsync(connected, SignalTlsPolicy.SystemTrust, ip.ToString(),
-                    SslApplicationProtocol.Http2, stop.Token, requireAlpn: true).ConfigureAwait(false);
-                return new DohTransport(ip, tls);
-            }
-            catch (OperationCanceledException error) when (!token.IsCancellationRequested)
-            {
-                throw new TimeoutException("The DNS-over-HTTPS TLS handshake timed out.", error);
-            }
+            var tls = await SignalSockets.AuthenticateTlsAsync(connected, SignalTlsPolicy.SystemTrust, ip.ToString(),
+                SslApplicationProtocol.Http2, stop.Token, requireAlpn: true).ConfigureAwait(false);
+            return new DohTransport(ip, tls);
+        }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("The DNS-over-HTTPS TLS handshake timed out.", error);
         }
     }
 
@@ -377,21 +403,38 @@ internal sealed class SignalDns
 
     private static void SkipName(ReadOnlySpan<byte> packet, ref int offset)
     {
-        while (offset < packet.Length)
+        const int maxPointerFollows = 127;
+        int cursor = offset;
+        int nameStart = offset;
+        int limit = packet.Length;
+        int follows = 0;
+        while (cursor < limit)
         {
-            int length = packet[offset++];
+            int length = packet[cursor++];
             if (length == 0)
-                return;
-            if ((length & 0xC0) == 0xC0 && offset < packet.Length)
             {
-                int pointer = ((length & 0x3F) << 8) | packet[offset++];
-                if (pointer >= 12 && pointer < offset - 2)
-                    return;
-                break;
+                if (follows == 0)
+                    offset = cursor;
+                return;
             }
-            if (length > 63)
+            if ((length & 0xC0) == 0xC0)
+            {
+                if (cursor == limit || follows == maxPointerFollows)
+                    break;
+                int pointer = ((length & 0x3F) << 8) | packet[cursor++];
+                if (pointer < 12 || pointer >= nameStart)
+                    break;
+                if (follows == 0)
+                    offset = cursor;
+                follows++;
+                limit = nameStart;
+                nameStart = pointer;
+                cursor = pointer;
+                continue;
+            }
+            if (length > 63 || length > limit - cursor)
                 break;
-            offset += length;
+            cursor += length;
         }
         throw new InvalidDataException("Invalid DNS response name.");
     }

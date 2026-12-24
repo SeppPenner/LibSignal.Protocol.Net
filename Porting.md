@@ -525,10 +525,10 @@ connect-state table above tracks individual cases.
 |---|---|
 | `valid_requests_identical` and `request_allows_dot_at_the_end` | `SignalDnsTests.QueryNameEncoding` checks the same complete query and the single optional trailing DNS root marker. |
 | `invalid_name_too_long`, `invalid_name_label_too_long` and `invalid_name_empty_label` | `QueryNameLengthLimits` and `EmptyQueryLabel` check the longest encoded name and label and the original invalid inputs. |
-| `valid_response_parsed_correctly` | `SignalInfrastructureTests.DnsPacket` and `SignalDnsTests.ReadsMinimumAddressTtl` check compressed address responses and TTL extraction. The full upstream response matrix still needs reconciliation. |
+| `valid_response_parsed_correctly` | `SignalDnsTests.ReadsMinimumAddressTtl` reads both addresses and the minimum TTL from the original response values. `CachedResultExpires` checks cache expiration with a virtual clock. |
 | `invalid_message_error_parsing_data`, `error_response_code_handled_correctly` and `response_with_no_answers_handled_correctly` | `ReadsOnlyMatchingAddressRecords` checks the corresponding empty lookup results. The managed resolver applies fallback on these results. |
 | `unexpected_resource_record_is_skipped` and `record_with_invalid_data_is_skipped` | `ReadsOnlyMatchingAddressRecords` skips the unrelated RR type and an incorrect address data width before the valid A record. The managed reader has no caller-supplied record decoder. |
-| `compressed_name_format_handled_correctly`, `compressed_name_format_handles_errors` and `compressed_name_pointer_depth_limit` | The Rust helper returns a decompressed owner name and traverses each pointer. The managed address parser skips owner names and has no decompressed owner name or pointer-traversal depth result. `DnsPacket` covers the compressed reply used by this reader. |
+| `compressed_name_format_handled_correctly`, `compressed_name_format_handles_errors` and `compressed_name_pointer_depth_limit` | `SignalDnsTests.CompressedDnsOwnerName`, `InvalidCompressedDnsOwnerName` and `DnsCompressionDepth` check valid compression, invalid targets, and the 127-pointer boundary in complete address replies. |
 
 #### Live upstream cases excluded from local verification
 
@@ -549,7 +549,7 @@ connect-state table above tracks individual cases.
 - The dedicated call-quality, legacy WebSocket reply and username gRPC override fixtures
   are present. The backup reader and SGX session cases are reconciled above.
 - Case-by-case reconciliation is still open for the remaining backup and networking
-  test modules. This includes the route, DNS, HTTP and WebSocket matrices, and backup
+  test modules. This includes the route, HTTP and WebSocket matrices, and backup
   validation and export permutations.
   [PortingTests.md](PortingTests.md) lists the outstanding functions.
 - The upstream backup validator CLI exercises its own argument grammar. The managed
@@ -1458,7 +1458,7 @@ reconciled under their declaring function.
 <!-- upstream-test-totals -->
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
-| `rust/net` | 599 | 15 | 2 | 0 | 582 |
+| `rust/net` | 599 | 42 | 15 | 11 | 531 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 3 | 8 | 0 | 228 |
