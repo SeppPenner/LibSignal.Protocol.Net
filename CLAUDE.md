@@ -55,6 +55,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Validate the sender certificate before decrypting sealed inner content or mutating session state. Keep service model conversion and envelope validation independent of network I/O.
 - Share the session lock across sender and receiver operations for each account store. After a successful distribution send, mark only the devices whose session base key and registration ID still match.
 - Verify group changes over their original action bytes and check the signed group identifier before decrypting. Apply changes to a detached snapshot and enforce the next revision when processing a live change.
+- Persist reserved prekey IDs and the private records before uploading prekeys. Advance active-key metadata after the upload succeeds and retain older keys long enough to decrypt outstanding messages.
 - Keep account, storage, groups and CDN authorization scoped to their intended requests. Route signed upload locations through the configured CDN authority, and validate both acknowledged upload offsets and resumed download ranges.
 - Preserve the status, headers and body when converting endpoint-specific service errors. Keep storage manifest conflicts in their original binary form and keep backup credential tokens out of diagnostics.
 - Preserve unknown storage identifier numbers and legacy Group v1 entries when rewriting manifests. Derive record keys from the manifest's record IKM when present and use the legacy storage root key derivation otherwise.
@@ -101,7 +102,7 @@ Run the compiler separately in `KeyTrans/Proto` for `wire.proto`, `store.proto` 
 
 Run the compiler separately in `MessageBackup/Proto` for `backup.proto`, `LocalBackup.proto` and `test.proto`. Keep the backup namespaces and source headers on the generated files.
 
-Run the same compiler in `Service/Proto` for all 14 Signal-Android v8.40.2 service schemas together.
+Run the same compiler in `Service/Proto` for the Signal-Android v8.40.2 service schemas, including `DeviceName.proto` from the Android core module.
 
 ```powershell
 protoc --proto_path=. --csharp_out=. (Get-ChildItem -Name -Filter '*.proto')

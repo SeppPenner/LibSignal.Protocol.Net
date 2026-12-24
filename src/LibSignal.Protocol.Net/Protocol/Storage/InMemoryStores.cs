@@ -109,6 +109,10 @@ public sealed class InMemorySignedPreKeyStore : ISignedPreKeyStore
         records[id] = record;
         return Task.CompletedTask;
     }
+
+    internal IReadOnlyList<SignedPreKeyRecord> Snapshot() => records.Values.ToArray();
+
+    internal void Remove(uint id) => records.TryRemove(id, out _);
 }
 
 /// <summary>An in-memory store for signed KEM prekeys.</summary>

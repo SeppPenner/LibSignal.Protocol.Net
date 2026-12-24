@@ -25,6 +25,16 @@ public interface ISignalServicePreKeyStore : IPreKeyStore
     Task DeleteStaleOneTimeEcPreKeysAsync(DateTimeOffset threshold, int minimumCount);
 }
 
+/// <summary>Provides enumeration and archival cleanup of signed Curve25519 prekeys.</summary>
+public interface ISignalServiceSignedPreKeyStore : ISignedPreKeyStore
+{
+    /// <summary>Returns the signed prekeys currently stored for the account identity.</summary>
+    Task<IReadOnlyList<SignedPreKeyRecord>> LoadSignedPreKeysAsync();
+
+    /// <summary>Removes a retired signed prekey.</summary>
+    Task RemoveSignedPreKeyAsync(uint id);
+}
+
 /// <summary>Provides rotation and replay tracking for post-quantum prekeys.</summary>
 public interface ISignalServiceKyberPreKeyStore : IKyberPreKeyStore
 {
@@ -70,7 +80,7 @@ public interface ISignalServiceSenderKeyStore : ISenderKeyStore
 
 /// <summary>A local identity's persistent protocol and service store.</summary>
 public interface ISignalServiceAccountDataStore : IProtocolStore, ISignalServiceSessionStore,
-    ISignalServiceSenderKeyStore, ISignalServicePreKeyStore, ISignalServiceKyberPreKeyStore
+    ISignalServiceSenderKeyStore, ISignalServicePreKeyStore, ISignalServiceSignedPreKeyStore, ISignalServiceKyberPreKeyStore
 {
     /// <summary>Gets or sets whether this account has linked devices.</summary>
     bool IsMultiDevice { get; set; }

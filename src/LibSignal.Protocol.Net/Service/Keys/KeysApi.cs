@@ -48,10 +48,24 @@ public interface IServicePreKeySource
     Task<PreKeyBundle> GetPreKeyAsync(ServiceId destination, DeviceId device, CancellationToken cancellationToken = default);
 }
 
-/// <summary>Uploads prekeys and fetches available bundles for remote devices.</summary>
-public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated) : IServicePreKeySource
+/// <summary>Provides the server operations used to maintain device prekeys.</summary>
+public interface IServicePreKeyUpload
 {
-    /// <summary>Updates any supplied prekey sets and leaves omitted sets untouched.</summary>
+    /// <summary>Uploads the supplied sets for a single identity.</summary>
+    Task SetPreKeysAsync(PreKeyUpload upload, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads available one-time key counts for a single identity.</summary>
+    Task<PreKeyCounts> GetPreKeyCountsAsync(ServiceIdKind identity, CancellationToken cancellationToken = default);
+
+    /// <summary>Checks that both server-side repeated-use keys match the supplied keys.</summary>
+    Task CheckRepeatedUseKeysConsistencyAsync(ServiceIdKind identityType, IdentityKey identity,
+        SignedPreKeyRecord signedPreKey, KyberPreKeyRecord lastResortPreKey, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Uploads prekeys and fetches available bundles for remote devices.</summary>
+public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unauthenticated) : IServicePreKeySource, IServicePreKeyUpload
+{
+    /// <inheritdoc/>
     public Task SetPreKeysAsync(PreKeyUpload upload, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(upload);
@@ -67,7 +81,7 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
             body, cancellationToken);
     }
 
-    /// <summary>Gets the server's one-time prekey counts for an account identity.</summary>
+    /// <inheritdoc/>
     public Task<PreKeyCounts> GetPreKeyCountsAsync(ServiceIdKind identity, CancellationToken cancellationToken = default) =>
         authenticated.RequestJsonAsync<PreKeyCounts>(HttpMethod.Get, "/v2/keys?identity=" + IdentityQuery(identity),
             cancellationToken: cancellationToken);
@@ -86,7 +100,7 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
             throw new MalformedServiceResponseException("The response did not contain a valid prekey bundle for the device.");
     }
 
-    /// <summary>Checks that the server holds the expected public identity and both repeated-use prekeys.</summary>
+    /// <inheritdoc/>
     public async Task CheckRepeatedUseKeysConsistencyAsync(ServiceIdKind identityType, IdentityKey identity,
         SignedPreKeyRecord signedPreKey, KyberPreKeyRecord lastResortPreKey, CancellationToken cancellationToken = default)
     {

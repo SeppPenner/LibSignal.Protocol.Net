@@ -630,6 +630,8 @@ The messaging and store change raises the count to 2,439 unit cases in each
 configuration, with the same 84 interop cases and zero warnings or skips.
 The Groups v2 change passes 2,504 unit cases and 84 interop cases in each
 configuration, with zero warnings or skips.
+The account workflow change passes 2,517 unit cases and 84 interop cases in
+each configuration, with zero warnings or skips.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
@@ -729,3 +731,24 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/groupsv2/TestZkGroupServer.java` | ported | Uses local server parameters to issue and verify profile credentials, signatures and endorsements. |
 | `api/groupsv2/ProtoTestUtils.java` | not applicable | Google.Protobuf descriptors provide the field metadata directly. |
 | `api/groupsv2/ProtobufTestUtils.java` | not applicable | Managed tests use schema descriptors and native protobuf equality. |
+| `api/SignalServiceAccountManager.java` | partially ported | Builds on the existing account, Groups v2, registration and SVR APIs. The managed facade supplies account setup and maintenance workflows. Android's account consistency scheduler and in-flight request cancellation helper are outside the current facade. |
+| `api/push/ServiceIdTests.kt` | ported | All seven text and binary test methods run against Android-compatible service identifier parsing. |
+| `api/account/ChangePhoneNumberRequest.kt` | ported | Stage 9b request reused with per-device PNI key generation and encrypted sync updates. |
+| `api/cds/CdsiV2Service.java` | ported | Stage 9b attested transport reused. The account manager fetches authorization and preserves token persistence order. |
+| `api/svr/SecureValueRecoveryV2.kt` | ported | Stage 9b PIN backup and restore, with exposure state persisted before finishing through the account manager. |
+| `api/svr/SecureValueRecoveryV3.kt` | ported | Stage 9b credential fetch matches the pinned app's legacy SVR3 surface. |
+| `api/services/ProfileService.java` | ported | Stage 9b profile operations reused for authenticated field decryption, credentials, and avatar uploads. |
+| `internal/crypto/PrimaryProvisioningCipher.kt` | ported | Stage 9a typed legacy envelope encryption, reused when adding a linked device. |
+| `internal/crypto/SecondaryProvisioningCipher.kt` | ported | Stage 9a authenticated envelope parsing, reused before generating the new device's keys. |
+| `core/util-jvm/.../crypto/DeviceNameCipher.kt` | ported | Device-name AES-CTR with HMAC-derived synthetic IV and key, using the original protobuf schema. |
+| `core/util-jvm/.../crypto/DeviceNameCipherTest.kt` | ported | UTF-8 round trip, rejecting modified ciphertext, wrong key and invalid protobuf. |
+| `lib/network/.../api/RegistrationApiV2.kt` | ported | Stage 9b endpoints reused for verification and account or linked-device creation. |
+| `lib/network/.../api/LinkDeviceApi.kt` | ported | Stage 9b endpoints reused to provision legacy and post-quantum devices and wait for confirmation. |
+| `app/.../registration/data/RegistrationRepository.kt` | partially ported | Prepares device keys and drives verification and registration. The app's UI, backup selection and post-registration database effects remain app responsibilities. |
+| `app/.../linkdevice/LinkDeviceRepository.kt` | partially ported | Primary provisioning, secondary claim, device naming and in-memory setup. App-managed archive restoration is outside this workflow. |
+| `app/.../components/settings/app/changenumber/ChangeNumberRepository.kt` | partially ported | Prepares per-device keys and encrypted PNI changes. Confirmation and installation are separate operations and app-managed reconciliation remains open. |
+| `app/.../profiles/manage/UsernameRepository.kt` | partially ported | Reserves candidates, confirms with a ZK proof, manages encrypted links. Android persistence and UI are app responsibilities. |
+| `app/.../crypto/PreKeyUtil.java` | ported | Generates batches with distinct IDs, persists private records, retains historical keys and prunes stale records. |
+| `app/.../crypto/storage/PreKeyMetadataStore.kt` | ported | Replaceable refresh metadata with an in-memory implementation. |
+| `app/.../jobs/PreKeysSyncJob.kt` | partially ported | Replenishes one-time keys, rotates repeated-use keys, checks consistency for forced refresh and retains keys after upload failures. The Android job scheduler remains app-specific. |
+| `app/.../jobs/PreKeysSyncJobTest.kt` | partially ported | Checks count and age boundaries and failed uploads with a virtual clock and fake server. The remaining forced-refresh cases are open. |

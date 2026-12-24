@@ -242,6 +242,17 @@ Use `BackupFrames.Write` to write a header and frames, then pass the length-deli
 
 ## Provision a secondary device
 
+After obtaining and displaying the provisioning QR code, use
+`PreparedDeviceLink.ReceiveAsync` to wait for the provision message and generate the
+secondary's own registration IDs and prekeys. Persist the prepared device material
+before calling `RegisterAsync`. In-memory clients can call `CreateStoresAsync`
+after the service assigns the device ID.
+
+For primary phone registration, call `ServiceRegistrationSession.StartAsync`, submit
+any requested challenge, then call `RequestCodeAsync` and `VerifyCodeAsync`.
+Save the output of `PreparedPhoneRegistration.Generate` before calling
+`RegisterAsync`. A successful response supplies the service-assigned ACI and PNI.
+
 The secondary uploads its v2 public key and puts the key hash and preshared key in its QR code. The primary checks the downloaded public key against that QR code hash before encrypting its serialized provisioning message.
 
 ```csharp

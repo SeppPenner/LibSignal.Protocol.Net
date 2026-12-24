@@ -42,26 +42,20 @@ public static class StorageRecordExtensions
 {
     /// <summary>Reads an account identifier from its current binary or legacy text field.</summary>
     public static Aci? GetAci(this ContactRecord record) =>
-        ParseBinaryServiceId(record.AciBinary)?.AsAci() ?? Aci.Parse(record.Aci);
+        ServiceIdentifiers.ParseAci(record.Aci, record.AciBinary.Span);
 
     /// <summary>Reads a phone number identifier from its current binary or legacy text field.</summary>
-    public static Pni? GetPni(this ContactRecord record)
-    {
-        if (record.PniBinary.Length == 16)
-            return new Pni(new Guid(record.PniBinary.Span, bigEndian: true));
-        return Pni.ParseBinary(record.PniBinary.Span) ?? Pni.Parse(record.Pni) ??
-            (Aci.Parse(record.Pni) is { } legacy ? new Pni(legacy.Uuid) : null);
-    }
+    public static Pni? GetPni(this ContactRecord record) => ServiceIdentifiers.ParsePni(record.Pni, record.PniBinary.Span);
 
     /// <summary>Reads a pinned contact's service identifier, preferring its binary value.</summary>
     public static ServiceId? GetServiceId(this AccountRecord.Types.PinnedConversation.Types.Contact contact) =>
-        ParseBinaryServiceId(contact.ServiceIdBinary) ?? ServiceId.Parse(contact.ServiceId);
+        ServiceIdentifiers.Parse(contact.ServiceId, contact.ServiceIdBinary.Span);
 
     /// <summary>Reads valid recipients in order, preferring the binary list when present.</summary>
     public static IReadOnlyList<ServiceId> GetRecipients(this StoryDistributionListRecord record)
     {
         IEnumerable<ServiceId?> ids = record.RecipientServiceIdsBinary.Count != 0
-            ? record.RecipientServiceIdsBinary.Select(ParseBinaryServiceId)
+            ? record.RecipientServiceIdsBinary.Select(bytes => ServiceIdentifiers.Parse(null, bytes.Span))
             : record.RecipientServiceIds.Select(ServiceId.Parse);
         return ids.OfType<ServiceId>().ToArray();
     }
@@ -98,7 +92,4 @@ public static class StorageRecordExtensions
         };
     }
 
-    private static ServiceId? ParseBinaryServiceId(ByteString bytes) => bytes.Length == 17
-        ? ServiceId.ParseFixedWidthBinary(bytes.Span)
-        : ServiceId.ParseBinary(bytes.Span);
 }

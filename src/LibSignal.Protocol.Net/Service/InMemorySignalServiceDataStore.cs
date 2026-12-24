@@ -135,6 +135,16 @@ public sealed class InMemorySignalServiceAccountDataStore(IdentityKeyPair identi
     public Task SaveSignedPreKeyAsync(uint id, SignedPreKeyRecord record) => signedKeys.SaveSignedPreKeyAsync(id, record);
 
     /// <inheritdoc/>
+    public Task<IReadOnlyList<SignedPreKeyRecord>> LoadSignedPreKeysAsync() => Task.FromResult(signedKeys.Snapshot());
+
+    /// <inheritdoc/>
+    public Task RemoveSignedPreKeyAsync(uint id)
+    {
+        signedKeys.Remove(id);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
     public Task<KyberPreKeyRecord> GetKyberPreKeyAsync(uint id)
     {
         lock (gate)

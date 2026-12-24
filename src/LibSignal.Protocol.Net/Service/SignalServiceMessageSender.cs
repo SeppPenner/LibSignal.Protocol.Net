@@ -157,6 +157,31 @@ public sealed class SignalServiceMessageSender
             options, cancellationToken);
     }
 
+    /// <summary>Encrypts a PNI initialization sync for one specific linked device during a number change.</summary>
+    public async Task<ChatDeviceMessage> EncryptPniInitializationAsync(DeviceId destination,
+        SyncMessage.Types.PniChangeNumber initialization, CancellationToken cancellationToken = default)
+    {
+        if (destination == device)
+            throw new ArgumentException("The update must be addressed to another device.", nameof(destination));
+        var sync = new SyncMessage
+        {
+            PniChangeNumber = initialization.Clone(),
+            Padding = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(RandomNumberGenerator.GetInt32(1, 513)))
+        };
+        var content = EnvelopeContent.Encrypted(new Content { SyncMessage = sync }, ContentHint.Implicit);
+        CheckSize(content.Size);
+        var address = local.ToProtocolAddress(destination);
+        using var lease = await sessionLock.AcquireAsync(cancellationToken).ConfigureAwait(false);
+        var now = clock.GetUtcNow();
+        var record = await account.LoadSessionAsync(address).ConfigureAwait(false);
+        if (record?.HasUsableSenderChain(now, SessionUsabilityRequirements.NotStale) != true)
+        {
+            var bundle = await keys.GetPreKeyAsync(local, destination, cancellationToken).ConfigureAwait(false);
+            await InstallBundleAsync(address, bundle, now).ConfigureAwait(false);
+        }
+        return await cipher.EncryptLockedAsync(address, content, now, null).ConfigureAwait(false);
+    }
+
     /// <summary>Sends a sender-key group envelope after distributing keys to every eligible device.</summary>
     public async Task<IReadOnlyList<SendMessageResult>> SendGroupAsync(Guid distributionId, IReadOnlyCollection<ServiceId> recipients,
         ulong timestamp, Content content, Func<IReadOnlyCollection<ServiceId>, SealedSenderAccess> groupAccess,
