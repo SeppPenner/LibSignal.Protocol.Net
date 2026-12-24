@@ -154,6 +154,56 @@ public sealed class AttachmentCipherTests
         Assert.AreEqual(-1, padded.AsSpan(length).IndexOfAnyExcept((byte)0));
     }
 
+    /// <summary>Rejects corruption at either archive layer for media and thumbnails.</summary>
+    [TestMethod]
+    [DataRow(false, true, 0)]
+    [DataRow(false, false, 0)]
+    [DataRow(false, true, 1024)]
+    [DataRow(false, false, 1024)]
+    [DataRow(true, true, 0)]
+    [DataRow(true, false, 0)]
+    public void ArchivedMacFailure(bool thumbnail, bool damageInner, int chunkSize)
+    {
+        byte[] plaintext = Data(70_000, 41);
+        Encrypted inner = Encrypt(plaintext, Key, chunkSize);
+        if (damageInner)
+            inner.Bytes[^1] ^= 1;
+        Encrypted outer = Encrypt(inner.Bytes, OuterKey, 0, pad: !thumbnail);
+        if (!damageInner)
+            outer.Bytes[^1] ^= 1;
+        Assert.ThrowsExactly<CryptographicException>(() =>
+        {
+            using var input = new MemoryStream(outer.Bytes);
+            using var stream = thumbnail
+                ? AttachmentCipherInputStream.CreateForArchivedThumbnail(input, outer.Bytes.Length, OuterKey, Key)
+                : AttachmentCipherInputStream.CreateForArchivedMedia(input, outer.Bytes.Length, OuterKey, inner.Bytes.Length,
+                    plaintext.Length, Key, SHA256.HashData(plaintext), inner.Incremental, chunkSize);
+            stream.CopyTo(Stream.Null);
+        });
+    }
+
+    /// <summary>Rejects incorrect backup keys in either layer with both attachment receive modes.</summary>
+    [TestMethod]
+    [DataRow(true, 0)]
+    [DataRow(false, 0)]
+    [DataRow(true, 1024)]
+    [DataRow(false, 1024)]
+    public void WrongArchiveKey(bool innerKey, int chunkSize)
+    {
+        byte[] plaintext = Data(65_777, 41);
+        Encrypted inner = Encrypt(plaintext, Key, chunkSize);
+        Encrypted outer = Encrypt(inner.Bytes, OuterKey, 0);
+        byte[] bad = Data(64, 551);
+        Assert.ThrowsExactly<CryptographicException>(() =>
+        {
+            using var input = new MemoryStream(outer.Bytes);
+            using var stream = AttachmentCipherInputStream.CreateForArchivedMedia(input, outer.Bytes.Length,
+                innerKey ? OuterKey : bad, inner.Bytes.Length, plaintext.Length, innerKey ? bad : Key,
+                SHA256.HashData(plaintext), inner.Incremental, chunkSize);
+            stream.CopyTo(Stream.Null);
+        });
+    }
+
     /// <summary>Decrypts stickers using the derived pack key and rejects tampering.</summary>
     [TestMethod]
     [DataRow(0)]

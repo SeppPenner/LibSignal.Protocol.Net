@@ -125,9 +125,7 @@ public sealed class ProfileCipher
     {
         if (verifier.Length != 32)
             return false;
-        Span<byte> zeros = stackalloc byte[32];
-        zeros.Clear();
-        return CryptographicOperations.FixedTimeEquals(verifier, HMACSHA256.HashData(key.DeriveAccessKey().AsSpan(), zeros));
+        return CryptographicOperations.FixedTimeEquals(verifier, UnidentifiedAccess.FromProfileKey(key).GetVerifier());
     }
 
     /// <summary>Returns the target padding bucket for a profile name.</summary>

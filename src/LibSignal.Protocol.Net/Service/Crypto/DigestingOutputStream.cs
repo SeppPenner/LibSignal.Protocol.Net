@@ -107,6 +107,8 @@ public class DigestingOutputStream : Stream
     /// <summary>Writes any buffered bytes or trailer before finalizing the digest.</summary>
     protected virtual void Finish() { }
 
+    internal void Abort() => failed = true;
+
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
