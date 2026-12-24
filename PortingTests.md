@@ -1,0 +1,2773 @@
+# Upstream test function ledger
+
+The pinned sources are libsignal v0.110.0 and Signal-Android v8.40.2.
+Each row counts one declared test function. Multiple case attributes or
+property inputs on a function count once. A row is open until every
+applicable case under the function has been reconciled.
+
+Regenerate with `python tools/audit_upstream_tests.py <reference directory>`.
+The script retains the existing review entries by source path and function.
+
+## rust/net
+
+### `rust/net/chat/src/api/backups.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `expected_presentation_and_signature` | open | Body comparison pending. |
+
+### `rust/net/chat/src/api/keytrans/integration_tests.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `search_permutations_integration_test` | open | Body comparison pending. |
+| `search_with_version_integration_test` | open | Body comparison pending. |
+| `distinguished_integration_test` | open | Body comparison pending. |
+| `monitor_permutations_integration_test` | open | Body comparison pending. |
+| `search_with_wrong_identity_key_integration` | open | Body comparison pending. |
+| `search_for_account_that_isnt` | open | Body comparison pending. |
+
+### `rust/net/chat/src/api/keytrans/monitor_and_search.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `parameters_merge_with_prefers_other_optionals_and_self_aci` | open | Body comparison pending. |
+| `post_monitor_action_plan_self_version_change_is_error` | open | Body comparison pending. |
+| `post_monitor_action_plan_version_change_merges_parameters` | open | Body comparison pending. |
+| `post_monitor_action_plan_without_optional_search_keys` | open | Body comparison pending. |
+| `post_monitor_action_plan_no_version_change_uses_search_with_optional_search_keys` | open | Body comparison pending. |
+| `post_monitor_action_execute_removes_missing_fields_if_version_changed` | open | Body comparison pending. |
+| `post_monitor_action_execute_search_err` | open | Body comparison pending. |
+| `post_monitor_action_execute_respects_preserve_aci_flag` | open | Body comparison pending. |
+| `check_monitor_error_is_returned` | open | Body comparison pending. |
+| `check_no_version_change_search_error_is_returned` | open | Body comparison pending. |
+| `check_with_version_change_search_error_is_returned` | open | Body comparison pending. |
+| `check_no_search_needed` | open | Body comparison pending. |
+| `action_plan_no_changes` | open | Body comparison pending. |
+| `action_plan_aci_change` | open | Body comparison pending. |
+| `action_plan_no_stored_account_data` | open | Body comparison pending. |
+| `action_plan_optional_fields` | open | Body comparison pending. |
+| `action_execute_search_only` | open | Body comparison pending. |
+| `action_execute_monitor_only` | open | Body comparison pending. |
+| `monitor_then_search_monitor_err` | open | Body comparison pending. |
+| `monitor_then_search_version_change_should_search_for_other` | open | Body comparison pending. |
+| `monitor_then_search_version_change_should_fail_for_self` | open | Body comparison pending. |
+| `monitor_then_search_updated_e164` | open | Body comparison pending. |
+| `monitor_then_search_version_change_and_new_field` | open | Body comparison pending. |
+| `monitor_then_search_passes_stored_account_data_to_search` | open | Body comparison pending. |
+| `monitor_then_search_learned_username_hash_preserves_monitored_e164` | open | Body comparison pending. |
+| `merge_account_data_preserves_or_overwrites_aci_based_on_flag` | open | Body comparison pending. |
+| `merge_account_data_does_not_replace_some_with_none` | open | Body comparison pending. |
+| `merge_account_data_uses_later_optional` | open | Body comparison pending. |
+| `merge_account_data_prefers_latest_tree_head` | open | Body comparison pending. |
+| `modal_search_missing_e164` | open | Body comparison pending. |
+| `check_updates_distinguished_when_its_unknown` | open | Body comparison pending. |
+| `check_does_not_update_distinguished_when_its_recent` | open | Body comparison pending. |
+| `check_propagates_distinguished_update_failure` | open | Body comparison pending. |
+| `is_too_old_for_values_in_the_past` | open | Body comparison pending. |
+| `is_too_old_value_in_the_future` | open | Body comparison pending. |
+| `select_baseline_tree_head_no_stored_head_continues_with_none` | open | Body comparison pending. |
+| `select_baseline_tree_head_too_old_continues_with_tree_head` | open | Body comparison pending. |
+| `select_baseline_tree_head_recent_breaks_with_tree_head` | open | Body comparison pending. |
+| `search_versions_as_short_string` | open | Body comparison pending. |
+
+### `rust/net/chat/src/api/keytrans.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `search_returns_data_not_requested` | open | Body comparison pending. |
+| `search_does_not_return_requested_data` | open | Body comparison pending. |
+| `reset_account_data_field` | open | Body comparison pending. |
+
+### `rust/net/chat/src/api/messages.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_valid_unsealed_sender_message_types` | open | Body comparison pending. |
+
+### `rust/net/chat/src/api/registration/session_id.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `parse` | open | Body comparison pending. |
+| `url_safe_base64_is_valid` | open | Body comparison pending. |
+| `log_safe_session_id` | open | Body comparison pending. |
+
+### `rust/net/chat/src/api/registration.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `registration_lock_debug_redacts_credentials` | open | Body comparison pending. |
+
+### `rust/net/chat/src/api.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `serialized_group_send_token_is_correct` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/accounts.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_delete_account` | open | Body comparison pending. |
+| `test_get_account_identity` | open | Body comparison pending. |
+| `test_get_account_data_report` | open | Body comparison pending. |
+| `test_set_registration_lock` | open | Body comparison pending. |
+| `test_clear_registration_lock` | open | Body comparison pending. |
+| `test_set_registration_recovery_password` | open | Body comparison pending. |
+| `test_set_registration_recovery_password_from_svr_key` | open | Body comparison pending. |
+| `test_set_discoverable_by_phone_number` | open | Body comparison pending. |
+| `test_generate_totp_key` | open | Body comparison pending. |
+| `test_generate_totp_key_invalid_responses` | open | Body comparison pending. |
+| `test_encrypted_metadata_literal_matches_fixed_seed_rng` | open | Body comparison pending. |
+| `test_confirm_totp_key` | open | Body comparison pending. |
+| `test_confirm_totp_key_invalid_responses` | open | Body comparison pending. |
+| `test_start_web_authn_registration` | open | Body comparison pending. |
+| `test_start_web_authn_registration_invalid_responses` | open | Body comparison pending. |
+| `test_finish_web_authn_registration` | open | Body comparison pending. |
+| `test_finish_web_authn_registration_invalid_responses` | open | Body comparison pending. |
+| `test_start_mfa_verification` | open | Body comparison pending. |
+| `test_finish_mfa_verification` | open | Body comparison pending. |
+| `test_list_mfa_keys` | open | Body comparison pending. |
+| `test_list_mfa_keys_invalid_responses` | open | Body comparison pending. |
+| `test_set_mfa_key_metadata` | open | Body comparison pending. |
+| `test_set_mfa_key_metadata_invalid_responses` | open | Body comparison pending. |
+| `test_remove_mfa_key` | open | Body comparison pending. |
+| `test_remove_mfa_key_invalid_responses` | open | Body comparison pending. |
+| `test_get_entitlements` | open | Body comparison pending. |
+| `test_get_capabilities` | open | Body comparison pending. |
+| `test_answer_challenge` | open | Body comparison pending. |
+| `test_set_zk_credential` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/backups.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_get_upload_form` | open | Body comparison pending. |
+| `test_get_media_upload_form` | open | Body comparison pending. |
+| `test_set_public_key` | open | Body comparison pending. |
+| `test_get_cdn_credentials` | open | Body comparison pending. |
+| `test_get_svrb_credentials` | open | Body comparison pending. |
+| `test_refresh` | open | Body comparison pending. |
+| `test_delete_all` | open | Body comparison pending. |
+| `test_get_message_backup_info` | open | Body comparison pending. |
+| `test_get_media_backup_info` | open | Body comparison pending. |
+| `test_copy_media` | open | Body comparison pending. |
+| `test_copy_media_in_several_chunks` | open | Body comparison pending. |
+| `test_copy_media_in_several_chunks_but_second_chunk_fails` | open | Body comparison pending. |
+| `test_delete_media` | open | Body comparison pending. |
+| `test_delete_media_in_several_chunks` | open | Body comparison pending. |
+| `test_delete_media_in_several_chunks_but_second_chunk_fails` | open | Body comparison pending. |
+| `test_list_media` | open | Body comparison pending. |
+| `test_redeem_receipt` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/call_quality.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_submit_call_quality_survey` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/credentials.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_check_svr_credentials` | open | Body comparison pending. |
+| `test_get_sender_certificates` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/devices.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_set_device_name` | open | Body comparison pending. |
+| `test_set_push_token_apns` | open | Body comparison pending. |
+| `test_set_push_token_fcm` | open | Body comparison pending. |
+| `test_change_device_password` | open | Body comparison pending. |
+| `test_remove_device` | open | Body comparison pending. |
+| `every_grpc_capability_is_accounted_for` | open | Body comparison pending. |
+| `test_set_capabilities` | open | Body comparison pending. |
+| `test_get_devices` | open | Body comparison pending. |
+| `test_clear_push_token` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/donations.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_redeem_donation_receipt` | open | Body comparison pending. |
+| `test_create_donation_permits` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/keys.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_get_pre_key_count` | open | Body comparison pending. |
+| `test_set_one_time_ec_pre_keys` | open | Body comparison pending. |
+| `test_set_one_time_kem_pre_keys` | open | Body comparison pending. |
+| `test_set_signed_ec_pre_key` | open | Body comparison pending. |
+| `test_set_last_resort_kem_pre_key` | open | Body comparison pending. |
+| `test_get_pre_keys` | open | Body comparison pending. |
+| `test_auth_get_pre_keys` | open | Body comparison pending. |
+| `test_get_pre_keys_grpc_error` | open | Body comparison pending. |
+| `test_check_identity_keys` | open | Body comparison pending. |
+| `test_pair_up` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/keytrans.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `search_builds_valid_request` | open | Body comparison pending. |
+| `distinguished_builds_valid_request` | open | Body comparison pending. |
+| `monitor_builds_valid_request` | open | Body comparison pending. |
+| `monitor_rejects_account_data_mismatch` | open | Body comparison pending. |
+| `search_returns_inner_response` | open | Body comparison pending. |
+| `monitor_returns_inner_response` | open | Body comparison pending. |
+| `search_dispatches_to_grpc` | open | Body comparison pending. |
+| `distinguished_dispatches_to_grpc` | open | Body comparison pending. |
+| `monitor_dispatches_to_grpc` | open | Body comparison pending. |
+| `search_permission_denied` | open | Body comparison pending. |
+| `search_missing_response_field` | open | Body comparison pending. |
+| `search_maps_transport_error` | open | Body comparison pending. |
+| `search_response_is_wire_compatible_with_keytrans` | open | Body comparison pending. |
+| `distinguished_response_is_wire_compatible_with_keytrans` | open | Body comparison pending. |
+| `monitor_response_is_wire_compatible_with_keytrans` | open | Body comparison pending. |
+| `compression_follows_connection_setting` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/login_purchase.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_create_login_receipt_credential` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/messages.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_story` | open | Body comparison pending. |
+| `ephemeral_story_is_not_allowed` | open | Body comparison pending. |
+| `test_group_send` | open | Body comparison pending. |
+| `test_sealed_send` | open | Body comparison pending. |
+| `test_sealed_send_using_group_token` | open | Body comparison pending. |
+| `test_sealed_send_unrestricted_access` | open | Body comparison pending. |
+| `test_story_single_recipient` | open | Body comparison pending. |
+| `ephemeral_story_is_not_allowed_single_recipient` | open | Body comparison pending. |
+| `test_attachment_get_upload_form_too_large` | open | Body comparison pending. |
+| `test_attachment_get_upload_form` | open | Body comparison pending. |
+| `test_unsealed_send` | open | Body comparison pending. |
+| `test_sync_send` | open | Body comparison pending. |
+| `test_report_message` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/one_time_donations.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_create_stripe_boost` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/payments.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_get_currency_conversions` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/profiles/profile_utils.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `allowed_size_slices_are_sorted` | open | Body comparison pending. |
+| `padding_roundtrip` | open | Body comparison pending. |
+| `test_tuple_hash` | open | Body comparison pending. |
+| `etag_test_vectors` | open | Body comparison pending. |
+| `successful_roundtrip` | open | Body comparison pending. |
+| `android_test_vector` | open | Body comparison pending. |
+| `profile_v2_test_vector` | open | Body comparison pending. |
+| `test_profile_decode_invalid_protobuf` | open | Body comparison pending. |
+| `test_profile_decode_empty_encrypted_profile` | open | Body comparison pending. |
+| `test_profile_decode_zero_padded` | open | Body comparison pending. |
+| `test_profile_decode_padding_too_big` | open | Body comparison pending. |
+| `test_profile_decode_invalid_padding_byte` | open | Body comparison pending. |
+| `test_profile_decode_too_small_for_tag` | open | Body comparison pending. |
+| `test_profile_decode_too_small_for_nonce` | open | Body comparison pending. |
+| `test_profile_decode_failed_decryption` | open | Body comparison pending. |
+| `test_profile_decode_aci_is_bound` | open | Body comparison pending. |
+| `test_profile_decode_v1_failed_decryption` | open | Body comparison pending. |
+| `test_profile_decode_v1_invalid_utf8` | open | Body comparison pending. |
+| `test_profile_decode_v1_invalid_boolean` | open | Body comparison pending. |
+| `test_profile_decode_v1_field_too_short_for_length` | open | Body comparison pending. |
+| `test_profile_decode_v1_field_too_short_for_claimed_length` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/profiles.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_get_capability` | open | Body comparison pending. |
+| `test_account_exists` | open | Body comparison pending. |
+| `test_account_exists_invalid` | open | Body comparison pending. |
+| `test_get_profile_key_credential` | open | Body comparison pending. |
+| `test_get_profile` | open | Body comparison pending. |
+| `test_get_profile_unauth` | open | Body comparison pending. |
+| `test_set_profile` | open | Body comparison pending. |
+| `test_extend_avatar_ttl` | open | Body comparison pending. |
+| `test_delete_avatar` | open | Body comparison pending. |
+| `test_get_avatar_upload_form` | open | Body comparison pending. |
+| `test_get_avatar_credential` | open | Body comparison pending. |
+| `validate_avatar_cdn_url_validation_config` | open | Body comparison pending. |
+| `validate_url` | open | Body comparison pending. |
+| `test_sanitize_single_field_long` | open | Body comparison pending. |
+| `test_sanitize_all_fields_long` | open | Body comparison pending. |
+| `test_sanitize_avatar_url` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/provisioning.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_session_state` | open | Body comparison pending. |
+| `test_session_close_error` | open | Body comparison pending. |
+| `test_open_provisioning_session_disconnect` | open | Body comparison pending. |
+| `test_provisioning_session` | open | Body comparison pending. |
+| `test_session_qr_code_contents` | open | Body comparison pending. |
+| `test_session_closed_before_address` | open | Body comparison pending. |
+| `test_session_provision_message_before_qr_code_contents` | open | Body comparison pending. |
+| `test_session_errors` | open | Body comparison pending. |
+| `test_get_provisioning_public_key` | open | Body comparison pending. |
+| `test_send_provisioning_message` | open | Body comparison pending. |
+| `test_send_provisioning_message_too_large` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/remote_configuration.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_get_badges` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/stickers.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_get_sticker_upload_forms` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/subscriptions.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_get_product_configuration` | open | Body comparison pending. |
+| `test_get_product_configuration_malformed_cases` | open | Body comparison pending. |
+| `test_get_receipt_credential` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc/usernames.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_hash_lookup` | open | Body comparison pending. |
+| `test_link_lookup` | open | Body comparison pending. |
+| `test_reserve_username_hash` | open | Body comparison pending. |
+| `expected_test_proof_matches_fixed_seed_rng` | open | Body comparison pending. |
+| `test_confirm_username` | open | Body comparison pending. |
+| `test_confirm_username_invalid_responses` | open | Body comparison pending. |
+| `test_set_username_link` | open | Body comparison pending. |
+| `test_delete_username_hash` | open | Body comparison pending. |
+| `test_delete_username_link` | open | Body comparison pending. |
+
+### `rust/net/chat/src/grpc.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_extract_server_side_error` | open | Body comparison pending. |
+| `test_extract_server_side_error_without_details` | open | Body comparison pending. |
+| `test_simple_error_conversion` | open | Body comparison pending. |
+| `test_retry_later` | open | Body comparison pending. |
+| `test_constraint_violated` | open | Body comparison pending. |
+| `test_transport_errors` | open | Body comparison pending. |
+| `test_challenge_required` | open | Body comparison pending. |
+| `test_stream` | open | Body comparison pending. |
+| `test_stream_with_invalid_request` | open | Body comparison pending. |
+| `test_stream_with_failed_send` | open | Body comparison pending. |
+| `test_stream_with_server_side_error_on_send` | open | Body comparison pending. |
+| `test_stream_with_bad_item` | open | Body comparison pending. |
+| `test_stream_with_grpc_error` | open | Body comparison pending. |
+| `test_stream_with_server_side_error` | open | Body comparison pending. |
+| `test_chunking` | open | Body comparison pending. |
+| `test_single_chunk` | open | Body comparison pending. |
+| `test_chunking_early_exit` | open | Body comparison pending. |
+
+### `rust/net/chat/src/logging.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `redact_uuid` | open | Body comparison pending. |
+| `redact_e164` | open | Body comparison pending. |
+| `redact_hex` | open | Body comparison pending. |
+| `redact_base64` | open | Body comparison pending. |
+| `debug_as_str_of_bytes` | open | Body comparison pending. |
+| `redact_bytes_as_hex` | open | Body comparison pending. |
+
+### `rust/net/chat/src/registration/service.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `spawned_task_exits_after_inactivity` | open | Body comparison pending. |
+| `spawned_chat_disconnect_results_in_failed_request` | open | Body comparison pending. |
+| `send_request_retries_connect_on_transient_failure` | open | Body comparison pending. |
+| `send_request_fails_on_timeout` | open | Body comparison pending. |
+| `request_sent_to_task_cancelled_before_send` | open | Body comparison pending. |
+
+### `rust/net/chat/src/registration.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `fake_pni_keys_should_be_verifiable_by_server` | open | Body comparison pending. |
+| `fake_pni_keys_do_not_reuse_ids` | open | Body comparison pending. |
+| `register_account_without_number_rejects_empty_recovery_password` | open | Body comparison pending. |
+| `create_session` | open | Body comparison pending. |
+| `resume_session` | open | Body comparison pending. |
+| `resume_session_and_make_requests` | open | Body comparison pending. |
+| `session_state_is_cached_from_error_responses` | open | Body comparison pending. |
+
+### `rust/net/chat/src/stream_util.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `finite_streams_finish_immediately` | open | Body comparison pending. |
+| `reading_in_chunks_eventually_gets_everything` | open | Body comparison pending. |
+| `poll_pending_does_not_finish_early` | open | Body comparison pending. |
+| `partially_pending_streams_wait_for_debounce` | open | Body comparison pending. |
+| `slow_streams_wait_for_debounce` | open | Body comparison pending. |
+| `debounce_timer_starts_immediately_if_there_are_pending_elements` | open | Body comparison pending. |
+| `fast_streams_stop_at_chunk_size` | open | Body comparison pending. |
+| `stream_starting_with_error_returns_error` | open | Body comparison pending. |
+| `stream_with_error_after_elements` | open | Body comparison pending. |
+| `absurdly_large_limits` | open | Body comparison pending. |
+| `duration_of_zero` | open | Body comparison pending. |
+| `reading_in_chunks_eventually_gets_everything_even_with_cancellation` | open | Body comparison pending. |
+| `test_take_until_first_error` | open | Body comparison pending. |
+| `test_take_until_first_error_does_not_keep_polling` | open | Body comparison pending. |
+
+### `rust/net/chat/src/ws/backups.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_get_upload_form` | open | Body comparison pending. |
+| `test_get_media_upload_form` | open | Body comparison pending. |
+
+### `rust/net/chat/src/ws/keytrans.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `distinguished_dispatches_to_ws` | open | Body comparison pending. |
+
+### `rust/net/chat/src/ws/messages.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_sealed_send` | open | Body comparison pending. |
+| `test_sealed_send_using_group_token` | open | Body comparison pending. |
+| `test_sealed_send_unrestricted_access` | open | Body comparison pending. |
+| `test_individual_story_send` | open | Body comparison pending. |
+| `test_unsealed_send` | open | Body comparison pending. |
+| `test_sync_send` | open | Body comparison pending. |
+| `test_story` | open | Body comparison pending. |
+| `test_group_send` | open | Body comparison pending. |
+| `test_get_upload_form` | open | Body comparison pending. |
+
+### `rust/net/chat/src/ws/profiles.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_it` | open | Body comparison pending. |
+
+### `rust/net/chat/src/ws/registration/error.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `error_type_status_mapping` | open | Body comparison pending. |
+| `error_type_from_status` | open | Body comparison pending. |
+| `register_account_423_without_svr2_credentials_is_registration_lock` | open | Body comparison pending. |
+| `register_account_error_from_status_per_method` | open | Body comparison pending. |
+
+### `rust/net/chat/src/ws/registration/request.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `registration_create_session_request_as_chat_request` | open | Body comparison pending. |
+| `registration_get_session_request_as_chat_request` | open | Body comparison pending. |
+| `registration_update_session_request_as_chat_request` | open | Body comparison pending. |
+| `registration_request_verification_as_chat_request` | open | Body comparison pending. |
+| `registration_response_deserialize` | open | Body comparison pending. |
+| `check_svr2_credentials_request` | open | Body comparison pending. |
+| `check_svr2_credentials_response_parse` | open | Body comparison pending. |
+| `register_account_request` | open | Body comparison pending. |
+| `register_account_request_fetches_messages_no_push_tokens` | open | Body comparison pending. |
+| `register_account_request_without_pni` | open | Body comparison pending. |
+| `register_account_request_with_recovery_password` | open | Body comparison pending. |
+| `register_account_request_with_one_time_password` | open | Body comparison pending. |
+| `register_account_request_without_number` | open | Body comparison pending. |
+| `reregister_account_without_number_request` | open | Body comparison pending. |
+| `register_account_response_parse` | open | Body comparison pending. |
+| `register_account_response_parse_without_phone_number` | open | Body comparison pending. |
+
+### `rust/net/chat/src/ws/usernames.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_hash_lookup` | open | Body comparison pending. |
+| `test_link_lookup` | open | Body comparison pending. |
+| `test_link_lookup_with_bad_entropy` | open | Body comparison pending. |
+| `test_link_lookup_with_bad_username` | open | Body comparison pending. |
+| `test_grpc_override` | open | Body comparison pending. |
+
+### `rust/net/chat/src/ws.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `try_parse_empty` | open | Body comparison pending. |
+| `try_parse_empty_without_rate_limit_challenges` | open | Body comparison pending. |
+| `try_parse_json` | open | Body comparison pending. |
+
+### `rust/net/infra/src/certs.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `distrusted_emudhra_spkis_match_hashes` | open | Body comparison pending. |
+| `recognizes_certificate_signed_by_distrusted_emudhra_key` | open | Body comparison pending. |
+| `x509_verify_mismatch_leaves_errors_in_boringssl_error_queue` | open | Body comparison pending. |
+| `rejects_certificate_signed_by_omitted_distrusted_intermediate` | open | Body comparison pending. |
+| `verify_certificate_via_rustls` | open | Body comparison pending. |
+| `verify_certificate_failure_via_rustls` | open | Body comparison pending. |
+
+### `rust/net/infra/src/dns/custom_resolver.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `works_correctly_when_both_results_are_within_resolution_delay` | open | Body comparison pending. |
+| `works_correctly_when_second_response_is_after_resolution_delay` | open | Body comparison pending. |
+| `works_correctly_if_transport_only_returns_one_response` | open | Body comparison pending. |
+| `works_correctly_if_transport_returns_third_response` | open | Body comparison pending. |
+| `returns_second_result_if_first_result_fails` | open | Body comparison pending. |
+| `returns_error_if_both_results_fail` | open | Body comparison pending. |
+| `cache_results_returned_if_not_expired` | open | Body comparison pending. |
+| `cache_ttl_limited` | open | Body comparison pending. |
+| `results_cached_even_if_received_late` | open | Body comparison pending. |
+| `returns_error_if_failed_to_connect_to_transport` | open | Body comparison pending. |
+| `returns_error_if_transport_never_sends_results` | open | Body comparison pending. |
+| `respects_ipv6_filter_for_dns_server_itself` | open | Body comparison pending. |
+| `outcomes_recorded` | open | Body comparison pending. |
+| `cache_cleared_on_network_event` | open | Body comparison pending. |
+| `outstanding_lookups_before_network_event_do_not_end_up_in_cache` | open | Body comparison pending. |
+
+### `rust/net/infra/src/dns/dns_message.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_requests_identical` | open | Body comparison pending. |
+| `request_allows_dot_at_the_end` | open | Body comparison pending. |
+| `invalid_name_too_long` | open | Body comparison pending. |
+| `invalid_name_empty_label` | open | Body comparison pending. |
+| `invalid_name_label_too_long` | open | Body comparison pending. |
+| `valid_response_parsed_correctly` | open | Body comparison pending. |
+| `invalid_message_error_parsing_data` | open | Body comparison pending. |
+| `compressed_name_format_handled_correctly` | open | Body comparison pending. |
+| `compressed_name_format_handles_errors` | open | Body comparison pending. |
+| `error_response_code_handled_correctly` | open | Body comparison pending. |
+| `response_with_no_answers_handled_correctly` | open | Body comparison pending. |
+| `unexpected_resource_record_is_skipped` | open | Body comparison pending. |
+| `record_with_invalid_data_is_skipped` | open | Body comparison pending. |
+| `compressed_name_pointer_depth_limit` | open | Body comparison pending. |
+
+### `rust/net/infra/src/dns/lookup_result.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `lookup_result_iterates_in_the_right_order` | open | Body comparison pending. |
+
+### `rust/net/infra/src/dns.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_dns_lookup_without_fallback` | open | Body comparison pending. |
+| `test_dns_lookup_fallback` | open | Body comparison pending. |
+| `test_fallback_timing` | open | Body comparison pending. |
+| `test_dns_lookup_ipv6_disabled` | open | Body comparison pending. |
+| `test_ipv6_enabled_flag_is_passed_with_request` | open | Body comparison pending. |
+| `test_flag_value_used_from_the_time_of_request` | open | Body comparison pending. |
+| `test_in_flight_requests_respect_ipv6_flag_value` | open | Body comparison pending. |
+| `test_lookup_sequence` | open | Body comparison pending. |
+| `test_request_joins_in_flight_request` | open | Body comparison pending. |
+| `test_starting_new_lookup_if_previous_done` | open | Body comparison pending. |
+
+### `rust/net/infra/src/errors.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `consistent_cert_hashes` | open | Body comparison pending. |
+
+### `rust/net/infra/src/http_client.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `http_client_e2e_test` | open | Body comparison pending. |
+| `pending_requests_cancelled_on_explicit_disconnect` | open | Body comparison pending. |
+| `http_client_invalid_hostname` | open | Body comparison pending. |
+| `test_default_header_merging` | open | Body comparison pending. |
+
+### `rust/net/infra/src/lib.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `connection_info_description` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/connect/interface_monitor.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `network_change_timeout` | open | Body comparison pending. |
+| `connection_can_still_finish_normally` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/connect/logging.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_fast_connection` | open | Body comparison pending. |
+| `test_slow_connection` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/connect/preconnect.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `passthrough` | open | Body comparison pending. |
+| `successes_are_used_unless_timed_out` | open | Body comparison pending. |
+| `respects_should_field` | open | Body comparison pending. |
+| `connect_without_wrapper_ignores_saved` | open | Body comparison pending. |
+| `only_one_success_is_saved` | open | Body comparison pending. |
+| `success_clears_saved_connection` | open | Body comparison pending. |
+| `failure_preserves_saved_connection` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/connect/static_tcp_timeout.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_success_returns_immediately` | open | Body comparison pending. |
+| `test_failure_returns_immediately` | open | Body comparison pending. |
+| `test_timeout_returns_tcp_connection_failed` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/connect/variable_timeout.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_success` | open | Body comparison pending. |
+| `test_min_timeout_failure` | open | Body comparison pending. |
+| `test_variable_timeout_failure` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/http.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `http_provider_route_order` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/proxy.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `proxy_from_parts_signal_tls` | open | Body comparison pending. |
+| `proxy_from_parts_signal_tcp` | open | Body comparison pending. |
+| `proxy_from_parts_signal_http` | open | Body comparison pending. |
+| `proxy_from_parts_signal_socks4` | open | Body comparison pending. |
+| `proxy_from_parts_signal_socks5` | open | Body comparison pending. |
+| `proxy_from_parts_invalid` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/resolve.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `returns_error_on_resolution_failure` | open | Body comparison pending. |
+| `runs_resolutions_in_parallel` | open | Body comparison pending. |
+| `resolve_hostnames_in_real_route` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route/schedule.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `single_resolved_route_e2e` | open | Body comparison pending. |
+| `multiple_resolved_routes_e2e` | open | Body comparison pending. |
+| `connection_outcome_delay_bounds` | open | Body comparison pending. |
+| `connection_outcomes_delays_failing_route` | open | Body comparison pending. |
+| `connection_outcomes_reset_by_cutoff` | open | Body comparison pending. |
+| `connection_outcomes_delays_decrease_over_time` | open | Body comparison pending. |
+| `connection_outcomes_delays_distinguish_short_and_long_term` | open | Body comparison pending. |
+| `connection_outcomes_prefers_long_term` | open | Body comparison pending. |
+| `connection_outcomes_resets_after_sleep` | open | Body comparison pending. |
+| `min_kvq_stream_debounce` | open | Body comparison pending. |
+| `schedule_waits_for_first` | open | Body comparison pending. |
+| `schedule_respects_order_of_routes_in_groups` | open | Body comparison pending. |
+
+### `rust/net/infra/src/route.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `websocket_routes` | open | Body comparison pending. |
+| `tls_proxy_route` | open | Body comparison pending. |
+| `socks_proxy_route` | open | Body comparison pending. |
+| `direct_then_proxy_preserves_global_ordering` | open | Body comparison pending. |
+| `reflector_proxy_expands_in_provider_order` | open | Body comparison pending. |
+| `connection_proxy_on_top_of_websocket_route_is_provider` | open | Body comparison pending. |
+| `connect_slows_down_after_starting_a_connection` | open | Body comparison pending. |
+| `connect_takes_first_successful` | open | Body comparison pending. |
+| `connect_interleaves_resolved_routes` | open | Body comparison pending. |
+| `connect_succeeds_if_some_routes_hang_indefinitely` | open | Body comparison pending. |
+| `start_connections_sooner_if_previous_ones_finish` | open | Body comparison pending. |
+| `fallback_error_chosen_if_no_successes` | open | Body comparison pending. |
+| `fatal_error_wins_over_fallback_error` | open | Body comparison pending. |
+| `success_wins_over_fallback_error` | open | Body comparison pending. |
+
+### `rust/net/infra/src/stream.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `correctly_working_stream` | open | Body comparison pending. |
+| `problematic_stream` | open | Body comparison pending. |
+| `problematic_stream_causes_ssl_abort` | open | Body comparison pending. |
+
+### `rust/net/infra/src/tcp_ssl/proxy/https.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `successful_connect` | open | Body comparison pending. |
+| `authorization_rejected` | open | Body comparison pending. |
+
+### `rust/net/infra/src/tcp_ssl/proxy/reflector.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `raw_reflector_success_test` | open | Body comparison pending. |
+| `upgrade_failure_maps_to_proxy_protocol` | open | Body comparison pending. |
+| `text_frame_rejected` | open | Body comparison pending. |
+| `writes_larger_than_frame_cap_are_chunked` | open | Body comparison pending. |
+| `stream_is_poisoned_after_error` | open | Body comparison pending. |
+
+### `rust/net/infra/src/tcp_ssl/proxy/socks.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `socks5_server_basic_e2e` | open | Body comparison pending. |
+| `server_rejects_authentication` | open | Body comparison pending. |
+| `protocol_display_and_debug_are_log_safe` | open | Body comparison pending. |
+
+### `rust/net/infra/src/tcp_ssl/proxy.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `connect_through_proxy` | open | Body comparison pending. |
+| `connect_through_unencrypted_proxy` | open | Body comparison pending. |
+
+### `rust/net/infra/src/tcp_ssl.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `alpn_mismatch` | open | Body comparison pending. |
+| `cert_mismatch` | open | Body comparison pending. |
+
+### `rust/net/infra/src/utils/binary_heap.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `min_heap_ordering` | open | Body comparison pending. |
+| `min_heap_extend_peek_empty` | open | Body comparison pending. |
+| `min_kv_queue_ordering` | open | Body comparison pending. |
+| `min_kv_queue_extend_peek_empty` | open | Body comparison pending. |
+
+### `rust/net/infra/src/utils/oneshot_broadcast.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `oneshot_broadcast_completes_for_multiple_receivers` | open | Body comparison pending. |
+| `oneshot_broadcast_can_be_used_multiple_times` | open | Body comparison pending. |
+| `oneshot_broadcast_completes_receiver_cloned_after_completion` | open | Body comparison pending. |
+| `oneshot_broadcast_sender_error_if_no_receivers` | open | Body comparison pending. |
+| `oneshot_broadcast_receiver_error_if_sender_dropped` | open | Body comparison pending. |
+
+### `rust/net/infra/src/utils.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `sleep_and_catch_up_showcase` | open | Body comparison pending. |
+
+### `rust/net/infra/src/ws/attested.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `attested_connection_happy_path` | open | Body comparison pending. |
+| `attested_connection_invalid_handshake` | open | Body comparison pending. |
+| `attested_connection_invalid_decode` | open | Body comparison pending. |
+
+### `rust/net/infra/src/ws/connection.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `sends_outgoing_messages` | open | Body comparison pending. |
+| `receives_incoming_messages` | open | Body comparison pending. |
+| `handles_error_on_failed_send` | open | Body comparison pending. |
+| `terminates_gracefully_after_outgoing_close` | open | Body comparison pending. |
+| `handles_remote_close_with_error` | open | Body comparison pending. |
+| `handles_error_from_remote` | open | Body comparison pending. |
+| `sends_ping_after_local_inactivity` | open | Body comparison pending. |
+| `sends_ping_after_remote_inactivity_then_time_out` | open | Body comparison pending. |
+| `incoming_message_resets_server_timeout` | open | Body comparison pending. |
+
+### `rust/net/infra/src/ws.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `websocket_client_sends_pong_on_server_ping` | open | Body comparison pending. |
+| `ws_over_h2` | open | Body comparison pending. |
+| `ws_over_h2_handles_rejected_by_server` | open | Body comparison pending. |
+| `ws_over_h2_handles_io_error` | open | Body comparison pending. |
+| `ws_over_h2_handles_unexpected_ws_extensions` | open | Body comparison pending. |
+| `ws_over_h2_applies_path_prefix_correctly` | open | Body comparison pending. |
+| `ws_over_h2_with_graceful_shutdown` | open | Body comparison pending. |
+
+### `rust/net/src/cdsi.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `parse_lookup_response_entries` | open | Body comparison pending. |
+| `serialize_e164s` | open | Body comparison pending. |
+| `serialize_acis_and_access_keys` | open | Body comparison pending. |
+| `lookup_success` | open | Body comparison pending. |
+| `large_request_split` | open | Body comparison pending. |
+| `websocket_close_with_rate_limit_exceeded_after_initial_request` | open | Body comparison pending. |
+| `websocket_close_with_rate_limit_exceeded_after_token_ack` | open | Body comparison pending. |
+| `websocket_rejected_with_http_429_too_many_requests` | open | Body comparison pending. |
+| `websocket_invalid_token_close` | open | Body comparison pending. |
+
+### `rust/net/src/certs.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `signal_root_certs_drops_only_expired_roots` | open | Body comparison pending. |
+
+### `rust/net/src/chat/server_requests.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `provisioning_address` | open | Body comparison pending. |
+| `provisioning_envelope` | open | Body comparison pending. |
+| `malformed_provisioning_events` | open | Body comparison pending. |
+
+### `rust/net/src/chat/ws.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `sends_requests_and_receives_responses` | open | Body comparison pending. |
+| `receives_incoming_server_requests_and_responds` | open | Body comparison pending. |
+| `send_error_if_server_disconnected_before_response` | open | Body comparison pending. |
+| `request_succeeds_even_if_followed_immediately_by_close` | open | Body comparison pending. |
+| `disconnects_server_on_client_disconnect` | open | Body comparison pending. |
+| `client_disconnect_twice` | open | Body comparison pending. |
+| `send_failure_causes_disconnect` | open | Body comparison pending. |
+| `sends_listener_close_on_remote_disconnect` | open | Body comparison pending. |
+| `is_not_connected_after_remote_close` | open | Body comparison pending. |
+| `websocket_close_code_maps_to_correct_error` | open | Body comparison pending. |
+| `continues_on_invalid_incoming_message` | open | Body comparison pending. |
+| `request_id_wraps_around` | open | Body comparison pending. |
+| `listener_panic_on_receive_incoming` | open | Body comparison pending. |
+| `listener_panic_during_task_panic_doesnt_abort` | open | Body comparison pending. |
+| `reports_alerts_and_the_server_timestamp` | open | Body comparison pending. |
+| `send_after_ws_close_returns_proper_error` | open | Body comparison pending. |
+| `connection_close_with_in_flight_request` | open | Body comparison pending. |
+| `connection_close_if_no_response_for_x_seconds` | open | Body comparison pending. |
+| `connection_close_if_no_response_for_x_seconds_handles_max_timeout` | open | Body comparison pending. |
+| `connection_close_if_no_response_for_x_seconds_only_if_interface_actually_changed` | open | Body comparison pending. |
+| `connection_close_if_no_response_for_x_seconds_only_does_one_check_per_x_seconds` | open | Body comparison pending. |
+| `connection_close_if_no_response_for_x_seconds_only_waits_for_first_in_set` | open | Body comparison pending. |
+| `connection_close_if_no_response_for_x_seconds_only_checks_first_in_set` | open | Body comparison pending. |
+| `send_keepalive_on_network_change` | open | Body comparison pending. |
+| `network_change_sender_can_be_dropped` | open | Body comparison pending. |
+| `do_not_send_keepalive_on_network_change_if_there_is_already_an_outstanding_request` | open | Body comparison pending. |
+| `h2_shutdown_results_in_ws_shutdown` | open | Body comparison pending. |
+
+### `rust/net/src/chat.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `proto_into_response_works_with_valid_data` | open | Body comparison pending. |
+| `proto_into_response_works_with_valid_data_and_no_body` | open | Body comparison pending. |
+| `proto_into_response_works_and_headers_parsed_correctly` | open | Body comparison pending. |
+| `proto_into_response_fails_for_invalid_data` | open | Body comparison pending. |
+| `html_status_tests` | open | Body comparison pending. |
+| `preconnect_same_route` | open | Body comparison pending. |
+
+### `rust/net/src/connect_state.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `connect_ws_successful` | open | Body comparison pending. |
+| `connect_ws_timeout` | open | Body comparison pending. |
+| `service_wide_error_is_recorded` | open | Body comparison pending. |
+| `ws_rejected_status_controls_service_wide_backoff` | open | Body comparison pending. |
+| `client_abort_transport_error_is_fatal` | open | Body comparison pending. |
+| `self_signed_cert_is_reported_as_dedicated_error` | open | Body comparison pending. |
+| `cooldowns_reset_on_network_change_even_during_connect` | open | Body comparison pending. |
+| `service_level_cooldowns_are_applied_too` | open | Body comparison pending. |
+| `service_level_cooldowns_do_not_stack_with_route_cooldowns` | open | Body comparison pending. |
+| `connect_h2_successful` | open | Body comparison pending. |
+| `client_abort_transport_error_is_fatal_for_h2` | open | Body comparison pending. |
+| `outcome_processing_long_term_vs_short_term` | open | Body comparison pending. |
+| `preconnect_records_outcomes` | open | Body comparison pending. |
+
+### `rust/net/src/env.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `svr2_endpoints_have_known_group_id` | open | Body comparison pending. |
+| `chat_has_confirmation_header` | open | Body comparison pending. |
+| `cdsi_has_no_confirmation_header` | open | Body comparison pending. |
+| `connect_config_routes_respect_route_provider_settings` | open | Body comparison pending. |
+| `live_resolve_eq_static_resolution` | open | Body comparison pending. |
+
+### `rust/net/src/svr2/types.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `storable_data_valid_size` | open | Body comparison pending. |
+| `storable_data_invalid_size` | open | Body comparison pending. |
+
+### `rust/net/src/svr2.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `is_enclave_not_found` | open | Body comparison pending. |
+| `serialize_deserialize_round_trip_preserves_fields` | open | Body comparison pending. |
+| `deserialize_bad_pin_length` | open | Body comparison pending. |
+| `deserialize_rejects_bad_input` | open | Body comparison pending. |
+| `backup_one_shot` | open | Body comparison pending. |
+| `backup_expose_fail` | open | Body comparison pending. |
+| `do_backup_non_ok_status_is_protocol_error` | open | Body comparison pending. |
+| `do_backup_wrong_response_kind_is_protocol_error` | open | Body comparison pending. |
+| `do_expose_non_ok_status_is_protocol_error` | open | Body comparison pending. |
+| `do_expose_wrong_response_kind_is_protocol_error` | open | Body comparison pending. |
+| `do_restore_pin_mismatch` | open | Body comparison pending. |
+| `do_restore_missing` | open | Body comparison pending. |
+| `do_restore_unset_status_is_protocol_error` | open | Body comparison pending. |
+| `do_restore_wrong_response_kind_is_protocol_error` | open | Body comparison pending. |
+| `do_remove_wrong_response_kind_is_protocol_error` | open | Body comparison pending. |
+| `do_backup_empty_inner_is_protocol_error` | open | Body comparison pending. |
+| `do_expose_empty_inner_is_protocol_error` | open | Body comparison pending. |
+| `do_restore_empty_inner_is_protocol_error` | open | Body comparison pending. |
+| `do_remove_empty_inner_is_protocol_error` | open | Body comparison pending. |
+| `migration_serialize_round_trip` | open | Body comparison pending. |
+| `migration_writes_current` | open | Body comparison pending. |
+| `migration_skips_write_when_current_already_has_data` | open | Body comparison pending. |
+| `migration_reports_data_mismatch_when_current_holds_different_data` | open | Body comparison pending. |
+| `migration_resumes_expose_without_rebackup` | open | Body comparison pending. |
+| `migration_is_noop_when_already_migrated` | open | Body comparison pending. |
+| `migration_runs_when_current_enclave_changed` | open | Body comparison pending. |
+
+### `rust/net/src/svrb/ppss_ops.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `do_backup_fails_with_the_first_error` | open | Body comparison pending. |
+| `do_restore_fails_with_the_first_error` | open | Body comparison pending. |
+| `do_query_fails_with_the_first_error` | open | Body comparison pending. |
+| `do_remove_fails_if_all_connections_failed` | open | Body comparison pending. |
+
+### `rust/net/src/svrb.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `aes_roundtrip` | open | Body comparison pending. |
+| `backup_key_created_and_restored` | open | Body comparison pending. |
+| `backup_key_created_and_restore_failed_due_to_restore_mismatch` | open | Body comparison pending. |
+| `backup_store_restore_store` | open | Body comparison pending. |
+| `restore_primary_success` | open | Body comparison pending. |
+| `restore_primary_error_fallback_success` | open | Body comparison pending. |
+| `restore_primary_error_fallback_error` | open | Body comparison pending. |
+| `backup_deletes_previous` | open | Body comparison pending. |
+| `restore_invalid_metadata_too_many_pairs` | open | Body comparison pending. |
+| `simple_scenario` | open | Body comparison pending. |
+| `multiple_backups` | open | Body comparison pending. |
+| `second_backup_interrupted` | open | Body comparison pending. |
+| `second_and_third_backup_interrupted` | open | Body comparison pending. |
+| `extremely_poorly_timed_power_outage` | open | Body comparison pending. |
+| `extremely_poorly_timed_power_outage_with_next_backup_interrupted` | open | Body comparison pending. |
+| `backup_after_restore` | open | Body comparison pending. |
+| `backup_after_restore_interrupted` | open | Body comparison pending. |
+| `backup_after_restore_second_interrupted` | open | Body comparison pending. |
+| `backup_from_previous_enclave` | open | Body comparison pending. |
+| `backup_after_previous_enclave_removed` | open | Body comparison pending. |
+| `backup_fails_when_one_current_enclave_fails` | open | Body comparison pending. |
+| `backup_succeeds_when_previous_enclave_fails` | open | Body comparison pending. |
+| `backup_restore_succeeds_after_partial_write_failure` | open | Body comparison pending. |
+| `operations_fail_if_all_enclaves_fail` | open | Body comparison pending. |
+| `backup_succeeds_if_multiple_previous_fail` | open | Body comparison pending. |
+| `remove_succeeds_if_multiple_previous_fail` | open | Body comparison pending. |
+| `remove_succeeds_on_working_enclaves` | open | Body comparison pending. |
+| `backup_not_removed_on_upload_after_restore` | open | Body comparison pending. |
+| `proptest_latest_backup_is_always_restored` | open | Body comparison pending. |
+
+### `rust/net/src/ws.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `classify_errors` | open | Body comparison pending. |
+
+### `rust/net/tests/cdsi_connect.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `can_connect_to_cdsi_staging` | open | Body comparison pending. |
+
+### `rust/net/tests/chat_connect_timing.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `all_routes_connect_hangs_forever` | open | Body comparison pending. |
+| `only_proxies_are_reachable` | open | Body comparison pending. |
+| `direct_connect_fails_after_30s_but_proxies_reachable` | open | Body comparison pending. |
+| `transport_connects_but_websocket_never_responds` | open | Body comparison pending. |
+| `connect_again_skips_timed_out_routes` | open | Body comparison pending. |
+| `runs_one_tls_handshake_at_a_time` | open | Body comparison pending. |
+| `first_tls_hangs_then_fallback_succeeds` | open | Body comparison pending. |
+| `custom_dns_failure` | open | Body comparison pending. |
+| `slow_dns` | open | Body comparison pending. |
+
+### `rust/net/tests/dns_lookup.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `system_dns_lookup` | open | Body comparison pending. |
+| `dns_over_https_lookup` | open | Body comparison pending. |
+
+### `rust/net/tests/svr2_connect.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `connecting_to_missing_enclave_is_enclave_not_found` | open | Body comparison pending. |
+
+## rust/attest
+
+### `rust/attest/src/cds2.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `attest_cds2` | covered | `SgxAttestationTests.RecordedCds2` starts the hybrid handshake with the same recorded quote, measurement and validity time. |
+
+### `rust/attest/src/cert_chain.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `sort_reversed` | covered | `SgxCollateralTests.SortCertificateChain` checks the same three permutations and asserts the exact leaf, intermediate and root. |
+| `sort_ordered` | covered | `SgxCollateralTests.SortCertificateChain` checks the same three permutations and asserts the exact leaf, intermediate and root. |
+| `sort_unordered` | covered | `SgxCollateralTests.SortCertificateChain` checks the same three permutations and asserts the exact leaf, intermediate and root. |
+| `sort_small` | covered | `SgxCollateralTests.ShortCertificateChains` checks a root by itself and a leaf issued directly by the root. |
+| `sort_singleton` | covered | `SgxCollateralTests.ShortCertificateChains` checks a root by itself and a leaf issued directly by the root. |
+| `validate_valid_chain` | covered | `SgxCollateralTests.SortsLongCertificateChain` checks the ordered five-certificate path and validates a complete four-certificate path. Removing its intermediate makes the managed chain parser reject it. |
+| `validate_invalid_chain` | covered | `SgxCollateralTests.SortsLongCertificateChain` checks the ordered five-certificate path and validates a complete four-certificate path. Removing its intermediate makes the managed chain parser reject it. |
+| `validate_revoked_from_root` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` exercises root revocation of the platform CA, intermediate revocation of the leaf, unrelated serials and empty revocation lists. |
+| `validate_revoked_from_intermediate` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` exercises root revocation of the platform CA, intermediate revocation of the leaf, unrelated serials and empty revocation lists. |
+| `validate_other_revoked` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` exercises root revocation of the platform CA, intermediate revocation of the leaf, unrelated serials and empty revocation lists. |
+| `validate_no_revoked` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` exercises root revocation of the platform CA, intermediate revocation of the leaf, unrelated serials and empty revocation lists. |
+| `new_chain_from_unsorted_certs` | covered | `SgxCollateralTests.SortsLongCertificateChain` checks the ordered five-certificate path and validates a complete four-certificate path. Removing its intermediate makes the managed chain parser reject it. |
+| `validate_checks_chains_match` | covered | `SgxCollateralTests.RejectsSuperfluousCertificates` rejects a second unrelated root and a supplied path that repeats the trusted root. |
+| `validate_checks_chain_lengths_match` | covered | `SgxCollateralTests.RejectsSuperfluousCertificates` rejects a second unrelated root and a supplied path that repeats the trusted root. |
+
+### `rust/attest/src/dcap/endorsements.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `verify_signature_chain_integrity` | not applicable | The Rust body only embeds the byte fixture. The parser invocation is commented out and the function makes no assertion. |
+| `make_endorsements` | covered | `SgxCollateralTests.RecordedEndorsementsHeader` parses the same endorsements with version 1 and enclave type 2. |
+| `make_endorsements_header` | covered | `SgxCollateralTests.RecordedEndorsementsHeader` parses the same endorsements with version 1 and enclave type 2. |
+| `parse_tcb_info_v3` | covered | `SgxAttestationTests.ParseTcbInfo` checks both recorded layouts, their common hardware identity and TCB status, all 16 components and the v3 advisory. |
+| `parse_tcb_info_v2` | covered | `SgxAttestationTests.ParseTcbInfo` checks both recorded layouts, their common hardware identity and TCB status, all 16 components and the v3 advisory. |
+
+### `rust/attest/src/dcap/evidence.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `from_bytes` | covered | `SgxAttestationTests.RecordedQuoteSignatures` checks the recorded measurement and public key. |
+| `custom_claims` | covered | `SgxAttestationTests.CustomClaims` checks the three claim names and values with and without trailing NUL, then checks truncation and an empty collection. |
+| `null_terminated_claims` | covered | `SgxAttestationTests.CustomClaims` checks the three claim names and values with and without trailing NUL, then checks truncation and an empty collection. |
+| `underflow_claims` | covered | `SgxAttestationTests.CustomClaims` checks the three claim names and values with and without trailing NUL, then checks truncation and an empty collection. |
+| `empty_claims` | covered | `SgxAttestationTests.CustomClaims` checks the three claim names and values with and without trailing NUL, then checks truncation and an empty collection. |
+
+### `rust/attest/src/dcap/sgx_quote.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_quote_from_disk` | covered | `SgxAttestationTests.RecordedQuoteSignatures` parses and verifies signatures from the recorded quote. |
+| `isv_sig_bad_body` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `isv_sig_bad_mrenclave` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `isv_sig_bad_sig` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `qe_sig_bad_report` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `qe_sig_bad_sig` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `qe_sig_bad_signer` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `qe_report_bad_attest_key` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `qe_report_bad_report` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `qe_report_bad_auth_data` | covered | `SgxAttestationTests.QuoteVerificationLayers` applies the matching report, signature or authentication-data mutation and asserts which verification layer rejects it. |
+| `deserialize_bad_version` | covered | `SgxAttestationTests.BadQuoteEncoding` checks quote version, truncation and unsupported key type. |
+| `deserialize_underflow` | covered | `SgxAttestationTests.BadQuoteEncoding` checks quote version, truncation and unsupported key type. |
+| `deserialize_unsupported_key_type` | covered | `SgxAttestationTests.BadQuoteEncoding` checks quote version, truncation and unsupported key type. |
+
+### `rust/attest/src/dcap/sgx_x509.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_deserialization` | covered | `SgxAttestationTests.ParsePckExtension` checks the same PCE ID, PCE SVN and first component in the recorded DER extension. |
+
+### `rust/attest/src/dcap.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_verify_remote_attestation` | covered | `SgxAttestationTests.RecordedCds2` uses the recorded time, then adds a harmless advisory or advances the clock two years, checking the recorded key or expiry rejection. |
+| `test_verify_remote_attestation_accepted_sw_advisories_not_present` | covered | `SgxAttestationTests.RecordedCds2` uses the recorded time, then adds a harmless advisory or advances the clock two years, checking the recorded key or expiry rejection. |
+| `test_attestation_metrics` | covered | `SgxAttestationTests.Metrics` checks all three recorded Unix timestamps. |
+| `test_verify_remote_attestation_expired_attestation` | covered | `SgxAttestationTests.RecordedCds2` uses the recorded time, then adds a harmless advisory or advances the clock two years, checking the recorded key or expiry rejection. |
+| `debug_flag` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `tcb_fmspc_mismatch` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `tcb_pceid_mismatch` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `bad_vendor_id` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `bad_mrsigner` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `check_attributes` | covered | `SgxCollateralTests.QuotingEnclaveAttributeMask` checks the eleven upstream attribute permutations. |
+| `check_miscselct` | covered | `SgxCollateralTests.QuotingEnclaveMiscMask` checks all eight distinct miscellaneous mask permutations. |
+| `qe_id_valid_tcb_level` | covered | `SgxCollateralTests.QuotingEnclaveTcbLevel` checks current, outdated and revoked levels at the upstream version boundaries. |
+| `qe_id_unknown` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `qe_id_outdated_tcb_level` | covered | `SgxCollateralTests.QuotingEnclaveTcbLevel` checks current, outdated and revoked levels at the upstream version boundaries. |
+| `qe_id_revoked_tcb_level` | covered | `SgxCollateralTests.QuotingEnclaveTcbLevel` checks current, outdated and revoked levels at the upstream version boundaries. |
+| `revoked_pck` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
+| `revoked_other_pck` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
+| `revoked_other_root` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
+| `revoked_tcb_signer` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
+| `revoked_qe_id_signer` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
+| `v2_tcb_level` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `tcb_level_too_low_tcb_info` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `tcb_level_too_low_enclave_identity` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `unsupported_tcb_level` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
+| `sw_hardening_needed` | covered | `SgxCollateralTests.AttestationPolicy` checks acceptance with the named advisory on the caller's allowlist and rejection when it is absent. The managed entry point applies this policy when verifying. |
+| `tcb_signed_with_pck_should_fail` | open | Body comparison pending. |
+| `qe_id_signed_with_pck_should_fail` | open | Body comparison pending. |
+| `pck_crl_signed_with_nonsgx_cert_should_fail` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
+| `pck_signed_with_nonsgx_cert_should_fail` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
+| `tcb_signed_with_pck_extra_certs_before_root_should_fail` | open | Body comparison pending. |
+| `tcb_signed_with_pck_extra_certs_after_root_should_fail` | open | Body comparison pending. |
+| `qe_id_signed_with_pck_extra_certs_after_root_should_fail` | open | Body comparison pending. |
+
+### `rust/attest/src/error.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_basic` | not applicable | Asserts the Rust contextual error's Display string and standard Error trait source. |
+| `test_propagation` | not applicable | Exercises Rust Result propagation with a context label and error source chain. C# uses AttestationException and InnerException directly. |
+| `test_propagation_across_domains` | not applicable | Exercises Rust ContextError conversion between two type-level domains. The managed API has no domain-specific ContextError type. |
+| `test_propagate_std_error` | not applicable | Exercises a Rust standard Error implementation wrapped into ContextError with the ? operator. The managed API uses exception constructors. |
+
+### `rust/attest/src/nitro.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_extract_attestation_doc` | covered | `NitroAttestationTests.RecordedEvidence` verifies the two recorded documents at their fixture times and checks PCRs for the second. |
+| `test_attestation` | covered | `NitroAttestationTests.RecordedEvidence` verifies the two recorded documents at their fixture times and checks PCRs for the second. |
+| `test_expired_cert` | covered | `NitroAttestationTests.InvalidCertificateTime` rejects the recorded chain before its start and after expiry. |
+| `test_not_yet_valid_cert` | covered | `NitroAttestationTests.InvalidCertificateTime` rejects the recorded chain before its start and after expiry. |
+| `test_invalid_signature` | covered | `NitroAttestationTests.InvalidCose` verifies each corresponding COSE mutation and its failure category. |
+| `test_invalid_cose_sign1_signature_len` | covered | `NitroAttestationTests.InvalidCose` verifies each corresponding COSE mutation and its failure category. |
+| `test_invalid_cose_sign1_empty_payload` | covered | `NitroAttestationTests.InvalidCose` verifies each corresponding COSE mutation and its failure category. |
+| `test_invalid_cose_sign1_payload_too_large` | covered | `NitroAttestationTests.InvalidCose` verifies each corresponding COSE mutation and its failure category. |
+| `test_invalid_cose_sign1_invalid_header` | covered | `NitroAttestationTests.InvalidCose` verifies each corresponding COSE mutation and its failure category. |
+| `test_canonical_serialization` | covered | `NitroAttestationTests.CanonicalStructure` matches the upstream encoded signature input byte for byte. |
+| `test_non_string_keys` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_empty_module_id` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_invalid_digest` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_zero_timestamp` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_empty_pcrs` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_too_many_pcrs` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_invalid_pcr_index` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_invalid_pcr_length` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_empty_certificate` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_certificate_too_long` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_public_key_too_long` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_user_data_too_long` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+| `test_nonce_too_long` | covered | `NitroAttestationTests.InvalidDocument` exercises each corresponding field mutation and checks the resulting error. |
+
+### `rust/attest/src/sgx_session.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_clock_skew` | covered | `SgxAttestationTests.RecordedSessionClockSkew` exercises all four offsets from the recorded CRL start and expiry. |
+| `test_happy_path` | covered | `SgxAttestationTests.RecordedSession` uses the recorded responder key, checks the NK response length and both encrypted transport directions. |
+| `test_mismatched_keys` | covered | `SgxAttestationTests.RecordedSessionRejectsWrongPrivateKey` checks the two upstream alternate key inputs, with and without the explicit clamp. |
+| `test_invalid_private_key` | covered | `SgxAttestationTests.RecordedSessionRejectsWrongPrivateKey` checks the two upstream alternate key inputs, with and without the explicit clamp. |
+
+### `rust/attest/src/svr2.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `attest_svr2` | covered | `SgxAttestationTests.RecordedSvr2` starts the recorded hybrid session and rejects the same quote with a zero group ID. |
+| `attest_svr2_bad_config` | covered | `SgxAttestationTests.RecordedSvr2` starts the recorded hybrid session and rejects the same quote with a zero group ID. |
+| `raft_config_matches` | covered | `SgxAttestationTests.RaftConfigFields` checks the valid config and the seven separate field mismatches. |
+
+### `rust/attest/src/util.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_strip_trailing_null_byte` | covered | `SgxAttestationTests.CustomClaims` checks both forms of the claim names. The Rust helper's standalone empty-slice mutation has no managed helper counterpart. |
+| `test_read_from_bytes` | not applicable | Tests advancing a Rust borrowed slice by reinterpreting a repr(C) struct with zerocopy. .NET parsers use explicit BinaryPrimitives reads. |
+| `test_read_bytes` | not applicable | Asserts the output and remaining borrow after replacing a mutable Rust slice. The managed parsers use span slicing and explicit offsets. |
+
+### `rust/attest/tests/hsm_enclave.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_hsm_enclave_happy_path` | covered | `NoiseTests.HsmMeasurement` checks the requested hash, the 80-byte reply, rejection of the alternate hash and the two 19-byte transport messages. |
+| `test_hsm_enclave_codehash_mismatch` | covered | `NoiseTests.HsmMeasurement` checks the requested hash, the 80-byte reply, rejection of the alternate hash and the two 19-byte transport messages. |
+
+## rust/keytrans
+
+### `rust/keytrans/src/commitments.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_commit` | open | Body comparison pending. |
+
+### `rust/keytrans/src/guide.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_version_proof_guide` | open | Body comparison pending. |
+| `test_most_recent_proof_guide` | open | Body comparison pending. |
+
+### `rust/keytrans/src/implicit.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `direct_path_values` | open | Body comparison pending. |
+| `parent_values` | open | Body comparison pending. |
+| `root_prop` | open | Body comparison pending. |
+| `frontier_prop` | open | Body comparison pending. |
+| `full_monitoring_path_prop` | open | Body comparison pending. |
+| `full_monitoring_path_rejects_entry_outside_range` | open | Body comparison pending. |
+| `next_monitor_prop` | open | Body comparison pending. |
+| `monitoring_path_rejects_node_outside_range` | open | Body comparison pending. |
+| `next_monitor_returns_none_for_some_large_entries` | open | Body comparison pending. |
+
+### `rust/keytrans/src/lib.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `auditor_keys_new` | open | Body comparison pending. |
+| `monitoring_data_try_from` | open | Body comparison pending. |
+| `account_data_accepts_well_formed_store` | open | Body comparison pending. |
+| `account_data_rejects_malformed_stored_root` | open | Body comparison pending. |
+| `find_matching_works` | open | Body comparison pending. |
+| `monitoring_data_debug` | open | Body comparison pending. |
+
+### `rust/keytrans/src/log.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `test_math` | open | Body comparison pending. |
+| `node_width_bounds` | open | Body comparison pending. |
+| `root_bounds` | open | Body comparison pending. |
+| `test_evaluate_batch_proof` | open | Body comparison pending. |
+| `test_verify_consistency_proof` | open | Body comparison pending. |
+
+### `rust/keytrans/src/verify.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `verify_timestamps_error` | open | Body comparison pending. |
+| `verify_timestamps_success` | open | Body comparison pending. |
+| `get_consistency_verifier_permutations` | open | Body comparison pending. |
+| `monitoring_data_update_with_real_data` | open | Body comparison pending. |
+| `monitoring_data_update_success` | open | Body comparison pending. |
+| `monitor_rejects_stored_position_at_or_past_tree_size` | open | Body comparison pending. |
+| `monitor_rejects_entry_position_past_tree_size` | open | Body comparison pending. |
+| `monitor_rejects_entry_position_before_stored_position` | open | Body comparison pending. |
+| `monitor_accepts_valid_positions` | open | Body comparison pending. |
+| `update_rejects_stored_position_at_or_past_tree_size` | open | Body comparison pending. |
+| `update_rejects_pointer_past_tree_size` | open | Body comparison pending. |
+| `monitoring_data_update_bad_version` | open | Body comparison pending. |
+| `monitoring_data_update_unchanged` | open | Body comparison pending. |
+| `monitoring_data_update_inconsistent_versions` | open | Body comparison pending. |
+| `collect_ensuring_consistency` | open | Body comparison pending. |
+| `find_updated_mapping` | open | Body comparison pending. |
+| `version_extractor_success` | open | Body comparison pending. |
+| `version_extractor_bad_proof_step` | open | Body comparison pending. |
+| `frontier_only_version_increment_is_detected` | open | Body comparison pending. |
+| `verify_full_tree_head_server_signature` | open | Body comparison pending. |
+
+### `rust/keytrans/src/vrf.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `string_to_point_is_some` | open | Body comparison pending. |
+| `public_key_try_from` | open | Body comparison pending. |
+| `test_encode_to_curve_try_and_increment` | open | Body comparison pending. |
+| `try_and_increment_terminates` | open | Body comparison pending. |
+| `test_proof_to_hash` | open | Body comparison pending. |
+| `test_proof_to_hash_fails` | open | Body comparison pending. |
+
+## rust/message-backup
+
+### `rust/message-backup/macros/src/lib.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `has_unknown_fields` | open | Body comparison pending. |
+
+### `rust/message-backup/src/args.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `parse_hex_bytes` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/account_data.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `account_data_custom_colors_ordering` | open | Body comparison pending. |
+| `valid_account_data` | open | Body comparison pending. |
+| `with` | open | Body comparison pending. |
+| `avatar_url` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/call.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_individual_call` | open | Body comparison pending. |
+| `individual_call` | open | Body comparison pending. |
+| `valid_group_call` | open | Body comparison pending. |
+| `group_call` | open | Body comparison pending. |
+| `valid_ad_hoc_call` | open | Body comparison pending. |
+| `ad_hoc_call` | open | Body comparison pending. |
+| `valid_call_link` | open | Body comparison pending. |
+| `call_link` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/admin_deleted.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `admin_deleted_message` | open | Body comparison pending. |
+| `admin_deleted_message_success` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/chat_style.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_chat_style` | open | Body comparison pending. |
+| `valid_gradient` | open | Body comparison pending. |
+| `valid_custom_chat_color` | open | Body comparison pending. |
+| `custom_color` | open | Body comparison pending. |
+| `chat_style` | open | Body comparison pending. |
+| `custom_color_map_sorts_when_serializing` | open | Body comparison pending. |
+| `custom_color_map_rejects_duplicates` | open | Body comparison pending. |
+| `custom_color_map_rejects_id_zero` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/contact_message.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_contact_message` | open | Body comparison pending. |
+| `contact_message` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/gift_badge.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_gift_badge` | open | Body comparison pending. |
+| `gift_badge` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/group.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `validate_field_value` | open | Body comparison pending. |
+| `group_invitation_revoked_update_error_is_legible` | open | Body comparison pending. |
+| `group_member_added_inviter_table` | open | Body comparison pending. |
+| `group_terminate_change_update` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/link.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `link_preview` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/payment.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_payment_notification` | open | Body comparison pending. |
+| `payment_notification` | open | Body comparison pending. |
+| `valid_transaction` | open | Body comparison pending. |
+| `transaction` | open | Body comparison pending. |
+| `invalid_transaction_identification` | open | Body comparison pending. |
+| `parse_mob_amount` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/pinned.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `pin_message_update` | open | Body comparison pending. |
+| `pin_message_update_success` | open | Body comparison pending. |
+| `pin_details` | open | Body comparison pending. |
+| `pin_details_success` | open | Body comparison pending. |
+| `pin_details_concrete_expiration` | open | Body comparison pending. |
+| `pin_details_never_expires` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/poll.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `poll_vote_success` | open | Body comparison pending. |
+| `poll_vote` | open | Body comparison pending. |
+| `length_check` | open | Body comparison pending. |
+| `poll_option_success` | open | Body comparison pending. |
+| `poll_option` | open | Body comparison pending. |
+| `poll_option_non_unique_voters` | open | Body comparison pending. |
+| `poll_success` | open | Body comparison pending. |
+| `poll` | open | Body comparison pending. |
+| `poll_terminate_success` | open | Body comparison pending. |
+| `poll_terminate` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/quote.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `attachment` | open | Body comparison pending. |
+| `quote` | open | Body comparison pending. |
+| `private_reply_descriptor` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/reactions.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_reaction` | open | Body comparison pending. |
+| `reaction` | open | Body comparison pending. |
+| `duplicate_reactions_are_rejected` | open | Body comparison pending. |
+| `reactions_are_sorted_when_serialized` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/standard_message.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_standard_message` | open | Body comparison pending. |
+| `standard_message` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/sticker_message.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `sticker_message` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/story_reply.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_story_reply_message` | open | Body comparison pending. |
+| `story_reply_message` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/text.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_text` | open | Body comparison pending. |
+| `text` | open | Body comparison pending. |
+| `ranges_are_sorted_when_serialized` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/update_message.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `call_chat_update` | open | Body comparison pending. |
+| `chat_update_message_no_item` | open | Body comparison pending. |
+| `chat_update_message_item` | open | Body comparison pending. |
+| `test_session_switchover_validate_author` | open | Body comparison pending. |
+| `updates_for_every_chat` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/view_once_message.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_view_once_message` | open | Body comparison pending. |
+| `view_once_message` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat/voice_message.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_voice_message` | open | Body comparison pending. |
+| `voice_message` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_chat` | open | Body comparison pending. |
+| `chat_notify_settings` | open | Body comparison pending. |
+| `chat` | open | Body comparison pending. |
+| `valid_chat_item` | open | Body comparison pending. |
+| `chat_item` | open | Body comparison pending. |
+| `expiring_message` | open | Body comparison pending. |
+| `expiring_message_timer_not_started` | open | Body comparison pending. |
+| `takeout_export_rejects_view_once_messages_with_attachment` | open | Body comparison pending. |
+| `takeout_export_allows_view_once_messages_without_attachment` | open | Body comparison pending. |
+| `expiration_start_without_duration` | open | Body comparison pending. |
+| `expiration_duration_without_start` | open | Body comparison pending. |
+| `outgoing_sends_are_sorted_when_serialized` | open | Body comparison pending. |
+| `validate_chat_recipient` | open | Body comparison pending. |
+| `private_reply` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/chat_folder.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_chat_folder` | open | Body comparison pending. |
+| `folder` | open | Body comparison pending. |
+| `valid_all_folder` | open | Body comparison pending. |
+| `all_folder` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/favorite_sticker.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_favorite_sticker_list` | open | Body comparison pending. |
+| `empty_list_is_valid` | open | Body comparison pending. |
+| `sticker_count` | open | Body comparison pending. |
+| `too_many_is_checked_before_stickers` | open | Body comparison pending. |
+| `rejects_duplicate_sticker` | open | Body comparison pending. |
+| `same_sticker_id_in_different_packs_is_not_a_duplicate` | open | Body comparison pending. |
+| `invalid_sticker_reports_index` | open | Body comparison pending. |
+| `favorite_sticker` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/file.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_locator_info` | open | Body comparison pending. |
+| `valid_locator_info_with_digest` | open | Body comparison pending. |
+| `locator_info` | open | Body comparison pending. |
+| `locator_info_with_digest` | open | Body comparison pending. |
+| `file_pointer` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/notification_profile.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_notification_profile` | open | Body comparison pending. |
+| `profile` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/recipient/group/members.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_member` | open | Body comparison pending. |
+| `member` | open | Body comparison pending. |
+| `valid_member_pending_profile_key` | open | Body comparison pending. |
+| `member_pending_profile_key` | open | Body comparison pending. |
+| `valid_member_pending_admin_approval` | open | Body comparison pending. |
+| `member_pending_admin_approval` | open | Body comparison pending. |
+| `valid_member_banned` | open | Body comparison pending. |
+| `member_banned` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/recipient/group.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_group` | open | Body comparison pending. |
+| `group_data` | open | Body comparison pending. |
+| `group_snapshot` | open | Body comparison pending. |
+| `group_member_lists_sorted_when_serializing` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/recipient.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `requires_destination` | open | Body comparison pending. |
+| `valid_destination_self` | open | Body comparison pending. |
+| `valid_destination_contact` | open | Body comparison pending. |
+| `destination_contact` | open | Body comparison pending. |
+| `valid_destination_group` | open | Body comparison pending. |
+| `destination_group` | open | Body comparison pending. |
+| `valid_distribution_list` | open | Body comparison pending. |
+| `destination_distribution_list` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/serialize.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `can_serialize` | open | Body comparison pending. |
+| `shuffled_chats_and_recipient_ids` | open | Body comparison pending. |
+| `shuffled_chat_item_frames_not_equal` | open | Body comparison pending. |
+| `favorite_stickers_are_serialized_in_canonical_order` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/sticker.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid_sticker_pack` | open | Body comparison pending. |
+| `sticker_pack` | open | Body comparison pending. |
+| `valid_message_sticker` | open | Body comparison pending. |
+| `message_sticker` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup/time.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `timestamp_accepted` | open | Body comparison pending. |
+| `timestamp_rejected` | open | Body comparison pending. |
+| `timestamp_hard_error` | open | Body comparison pending. |
+
+### `rust/message-backup/src/backup.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `rejects_duplicate_id` | open | Body comparison pending. |
+| `rejects_missing_foreign_key` | open | Body comparison pending. |
+| `rejects_multiple_account_data` | open | Body comparison pending. |
+| `rejects_missing_account_data` | open | Body comparison pending. |
+| `rejects_missing_all_folder` | open | Body comparison pending. |
+| `allows_lone_all_folder` | open | Body comparison pending. |
+| `rejects_duplicate_all_folder` | open | Body comparison pending. |
+| `sticker_pack_same_id` | open | Body comparison pending. |
+| `sticker_pack_installed_and_hidden_checked_before_key` | open | Body comparison pending. |
+| `accepts_distinct_installed_and_hidden_sticker_packs` | open | Body comparison pending. |
+| `rejects_multiple_favorite_sticker_lists` | open | Body comparison pending. |
+| `chat_item_order` | open | Body comparison pending. |
+| `duplicate_contact_id` | open | Body comparison pending. |
+| `duplicate_non_contact_recipient` | open | Body comparison pending. |
+| `pni_matching_aci_is_okay` | open | Body comparison pending. |
+| `missing_self` | open | Body comparison pending. |
+| `zero_recipient_id` | open | Body comparison pending. |
+| `zero_chat_id` | open | Body comparison pending. |
+
+### `rust/message-backup/src/bin/validator/main.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `cli_parse_empty` | open | Body comparison pending. |
+| `cli_parse_no_keys_plaintext_binproto` | open | Body comparison pending. |
+| `cli_parse_derive_keys` | open | Body comparison pending. |
+| `cli_parse_derive_keys_with_metadata` | open | Body comparison pending. |
+| `cli_parse_key_parts` | open | Body comparison pending. |
+| `cli_parse_key_parts_all_required` | open | Body comparison pending. |
+| `cli_parse_derive_key_flags_conflict_with_key_parts_flags` | open | Body comparison pending. |
+| `cli_parse_purpose` | open | Body comparison pending. |
+
+### `rust/message-backup/src/frame/aes_read.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `aes_reader_round_trip` | open | Body comparison pending. |
+| `aes_reader_inner_returns_pending` | open | Body comparison pending. |
+| `aes_reader_too_short` | open | Body comparison pending. |
+| `into_inner` | open | Body comparison pending. |
+
+### `rust/message-backup/src/frame/block_stream.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `empty` | open | Body comparison pending. |
+| `multiple_blocks` | open | Body comparison pending. |
+| `reader_returns_pending` | open | Body comparison pending. |
+| `reader_returns_error` | open | Body comparison pending. |
+| `exact_block_stream_valid` | open | Body comparison pending. |
+| `exact_block_stream_ragged_block` | open | Body comparison pending. |
+| `exact_block_stream_converts_error` | open | Body comparison pending. |
+
+### `rust/message-backup/src/frame/cbc.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `stream_empty` | open | Body comparison pending. |
+| `stream_decrypts` | open | Body comparison pending. |
+| `stream_passes_errors` | open | Body comparison pending. |
+
+### `rust/message-backup/src/frame/forward_secrecy.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `valid` | open | Body comparison pending. |
+| `invalid` | open | Body comparison pending. |
+
+### `rust/message-backup/src/frame/mac_read.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `mac_read` | open | Body comparison pending. |
+
+### `rust/message-backup/src/frame/unpad.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `empty` | open | Body comparison pending. |
+| `single` | open | Body comparison pending. |
+| `multiple` | open | Body comparison pending. |
+| `last_is_all_padding` | open | Body comparison pending. |
+| `empty_without_padding` | open | Body comparison pending. |
+
+### `rust/message-backup/src/frame.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `frame_from_raw_too_short` | open | Body comparison pending. |
+| `frame_from_raw_invalid_hmac` | open | Body comparison pending. |
+| `frame_failed_decrypt` | open | Body comparison pending. |
+| `frame_round_trip` | open | Body comparison pending. |
+| `mismatched_hmac` | open | Body comparison pending. |
+| `invalid_start_of_file` | open | Body comparison pending. |
+
+### `rust/message-backup/src/json/exporter.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `export_frames_returns_empty_chunk_for_no_frames` | open | Body comparison pending. |
+| `export_frames_formats_frame_boundaries_correctly` | open | Body comparison pending. |
+| `export_frames_handles_disappearing_messages` | open | Body comparison pending. |
+| `export_frames_reports_validation_error_for_filtered_frame` | open | Body comparison pending. |
+| `export_frames_strips_view_once_attachment` | open | Body comparison pending. |
+| `export_frames_filters_disappearing_revisions` | open | Body comparison pending. |
+| `export_frames_with_unknown_fields` | open | Body comparison pending. |
+| `export_frames_reports_rendering_error_without_aborting_batch` | open | Body comparison pending. |
+| `finish_returns_closing_chunk_without_validation` | open | Body comparison pending. |
+| `finish_reports_validation_error_when_enabled` | open | Body comparison pending. |
+| `exporter_matches_known_output` | open | Body comparison pending. |
+
+### `rust/message-backup/src/key.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `message_backup_key_known` | open | Body comparison pending. |
+| `message_backup_key_legacy` | open | Body comparison pending. |
+
+### `rust/message-backup/src/padding.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `flush_interval_values` | open | Body comparison pending. |
+| `flush_interval_is_monotone_and_clamped` | open | Body comparison pending. |
+| `estimate_holds_a_fixed_interval_until_the_backup_crosses_it` | open | Body comparison pending. |
+| `the_unknown_length_interval_is_sqrt_2_larger` | open | Body comparison pending. |
+| `an_estimate_of_zero_is_no_estimate` | open | Body comparison pending. |
+| `sigma_values` | open | Body comparison pending. |
+| `padding_is_never_zero` | open | Body comparison pending. |
+| `padding_distribution_matches_sigma` | open | Body comparison pending. |
+| `padding_spreads_sizes` | open | Body comparison pending. |
+| `minimum_backup_size_is_enforced` | open | Body comparison pending. |
+
+### `rust/message-backup/src/parse.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `read_length_delimited_empty` | open | Body comparison pending. |
+| `read_length_delimited_truncated` | open | Body comparison pending. |
+| `read_length_delimited_huge_length_truncated` | open | Body comparison pending. |
+| `read_length_delimited_larger_than_preallocation` | open | Body comparison pending. |
+| `read_length_delimited_exceeds_max_len` | open | Body comparison pending. |
+| `read_length_delimited_multiple_messages` | open | Body comparison pending. |
+| `varint_read_with_empty_target_slice` | open | Body comparison pending. |
+
+### `rust/message-backup/src/scramble/randomize.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `randomize_url` | open | Body comparison pending. |
+
+### `rust/message-backup/src/unknown.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `no_extra_fields` | open | Body comparison pending. |
+| `has_unknown_fields_top_level` | open | Body comparison pending. |
+| `unknown_fields_in_nested_message` | open | Body comparison pending. |
+
+### `rust/message-backup/tests/test_cases.rs`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `is_valid_json_proto` | open | Body comparison pending. |
+| `can_serialize_json_proto` | open | Body comparison pending. |
+| `serialized_account_settings_is_valid` | open | Body comparison pending. |
+| `scrambler_smoke_test` | open | Body comparison pending. |
+| `encrypted_proto_matches_source` | open | Body comparison pending. |
+| `encrypt_tool_can_encrypt` | open | Body comparison pending. |
+| `is_valid_encrypted_proto` | open | Body comparison pending. |
+| `invalid_jsonproto` | open | Body comparison pending. |
+
+## Android src/test
+
+### `Android src/test/java/org/signal/core/util/BuildSizeTreeTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `empty message has zero encoded size` | open | Body comparison pending. |
+| `string field shows utf8 byte size` | open | Body comparison pending. |
+| `multi-byte utf8 string shows correct byte size` | open | Body comparison pending. |
+| `ByteString field shows raw byte size` | open | Body comparison pending. |
+| `null and empty fields are omitted` | open | Body comparison pending. |
+| `nested message field shows indented sub-tree` | open | Body comparison pending. |
+| `repeated message field shows count and total size with elements` | open | Body comparison pending. |
+| `deeply nested structure shows correct indentation` | open | Body comparison pending. |
+| `encoded sizes match wire adapter` | open | Body comparison pending. |
+| `multiple top-level fields are all included` | open | Body comparison pending. |
+| `custom root name is used` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/crypto/AttachmentCipherStreamUtilTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `getCiphertextLength should return the correct length` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/crypto/AttachmentCipherTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `attachment_encryptDecrypt_nonIncremental_encryptedDigest` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_nonIncremental_plaintextHash` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_nonIncremental_bothIntegrityChecks` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_incremental_encryptedDigest` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_incremental_plaintextHash` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_incremental_bothIntegrityChecks` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_nonIncremental_manyFileSizes` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_incremental_manyFileSizes` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_skipAll_manyFileSizes` | open | Body comparison pending. |
+| `attachment_encryptDecryptEmpty_nonIncremental` | open | Body comparison pending. |
+| `attachment_encryptDecryptEmpty_incremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadKey_nonIncremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadKey_incremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadMac_nonIncremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadMac_incremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadEncryptedDigest_nonIncremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadEncryptedDigest_incremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadPlaintextHash_nonIncremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadPlaintextHash_incremental` | open | Body comparison pending. |
+| `attachment_decryptFailOnBadIncrementalDigest` | open | Body comparison pending. |
+| `archiveInnerAndOuterLayer_encryptDecryptEmpty` | open | Body comparison pending. |
+| `archiveInnerAndOuterLayer_decryptFailOnBadKey_nonIncremental` | open | Body comparison pending. |
+| `archiveInnerAndOuterLayer_decryptFailOnBadKey_incremental` | open | Body comparison pending. |
+| `archive_encryptDecrypt_nonIncremental` | open | Body comparison pending. |
+| `archive_encryptDecrypt_incremental` | open | Body comparison pending. |
+| `archive_encryptDecrypt_nonIncremental_manyFileSizes` | open | Body comparison pending. |
+| `archive_encryptDecrypt_incremental_manyFileSizes` | open | Body comparison pending. |
+| `archiveThumbnail_encryptDecrypt_manyFileSizes` | open | Body comparison pending. |
+| `archiveEncryptDecrypt_decryptFailOnInnerBadMac` | open | Body comparison pending. |
+| `archiveEncryptDecrypt_decryptFailOnOuterMac` | open | Body comparison pending. |
+| `archiveThumbnailEncryptDecrypt_decryptFailOnInnerBadMac` | open | Body comparison pending. |
+| `archiveThumbnailEncryptDecrypt_decryptFailOnOuterMac` | open | Body comparison pending. |
+| `sticker_encryptDecrypt` | open | Body comparison pending. |
+| `sticker_encryptDecryptEmpty` | open | Body comparison pending. |
+| `sticker_decryptFailOnBadKey` | open | Body comparison pending. |
+| `sticker_decryptFailOnBadMac` | open | Body comparison pending. |
+| `outputStream_writeAfterFlush` | open | Body comparison pending. |
+| `outputStream_flushMultipleTimes` | open | Body comparison pending. |
+| `outputStream_singleByteWrite` | open | Body comparison pending. |
+| `outputStream_mixedSingleByteAndArrayWrites` | open | Body comparison pending. |
+| `outputStream_singleByteWriteWithFlushes` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/crypto/DigestValidatingInputStreamTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `success - read byte by byte` | open | Body comparison pending. |
+| `success - read byte array` | open | Body comparison pending. |
+| `success - read byte array with offset and length` | open | Body comparison pending. |
+| `success - empty data` | open | Body comparison pending. |
+| `success - alternative digest, md5` | open | Body comparison pending. |
+| `success - multiple reads after close` | open | Body comparison pending. |
+| `failure - read byte by byte` | open | Body comparison pending. |
+| `failure - read byte array` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/crypto/MacValidatingInputStreamTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `success - simple byte array read` | open | Body comparison pending. |
+| `success - byte by byte` | open | Body comparison pending. |
+| `success - many different sizes` | open | Body comparison pending. |
+| `success - empty data` | open | Body comparison pending. |
+| `success - data exactly MAC length` | open | Body comparison pending. |
+| `success - multiple reads after end of stream` | open | Body comparison pending. |
+| `failure - invalid MAC` | open | Body comparison pending. |
+| `failure - insufficient data for MAC` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/crypto/ProfileCipherTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `testEncryptDecrypt` | open | Body comparison pending. |
+| `testEmpty` | open | Body comparison pending. |
+| `testStreams` | open | Body comparison pending. |
+| `testStreamBadAuthentication` | open | Body comparison pending. |
+| `testEncryptLengthBucket1` | open | Body comparison pending. |
+| `testEncryptLengthBucket2` | open | Body comparison pending. |
+| `testTargetNameLength` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/crypto/SkippingOutputStreamTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `givenZeroToSkip_whenIWriteInt_thenIGetIntInOutput` | open | Body comparison pending. |
+| `givenOneToSkip_whenIWriteIntTwice_thenIGetSecondIntInOutput` | open | Body comparison pending. |
+| `givenZeroToSkip_whenIWriteArray_thenIGetArrayInOutput` | open | Body comparison pending. |
+| `givenNonZeroToSkip_whenIWriteArray_thenIGetEndOfArrayInOutput` | open | Body comparison pending. |
+| `givenSkipGreaterThanByteArray_whenIWriteArray_thenIGetNoOutput` | open | Body comparison pending. |
+| `givenZeroToSkip_whenIWriteArrayRange_thenIGetArrayRangeInOutput` | open | Body comparison pending. |
+| `givenNonZeroToSkip_whenIWriteArrayRange_thenIGetEndOfArrayRangeInOutput` | open | Body comparison pending. |
+| `givenSkipGreaterThanByteArrayRange_whenIWriteArrayRange_thenIGetNoOutput` | open | Body comparison pending. |
+| `givenSkipGreaterThanByteArrayRange_whenIWriteArrayRangeTwice_thenIGetExpectedOutput` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/donations/DonationsApiTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `createSubscriber attaches the Donation-Permit header` | open | Body comparison pending. |
+| `putSubscription omits the Donation-Permit header` | open | Body comparison pending. |
+| `createStripeSubscriptionPaymentMethod attaches the Donation-Permit header when a permit is provided` | open | Body comparison pending. |
+| `createStripeOneTimePaymentIntent attaches the Donation-Permit header when a permit is provided` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/DecryptedGroupUtil_apply_Test.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_DecryptedGroupUtil_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
+| `apply_revision` | open | Body comparison pending. |
+| `apply_new_member` | open | Body comparison pending. |
+| `apply_new_member_already_in_the_group` | open | Body comparison pending. |
+| `apply_new_member_already_in_the_group_by_uuid` | open | Body comparison pending. |
+| `apply_remove_member` | open | Body comparison pending. |
+| `apply_remove_members` | open | Body comparison pending. |
+| `apply_remove_members_not_found` | open | Body comparison pending. |
+| `apply_modify_member_role` | open | Body comparison pending. |
+| `not_able_to_apply_modify_member_role_for_non_member` | open | Body comparison pending. |
+| `not_able_to_apply_modify_member_role_for_no_role` | open | Body comparison pending. |
+| `apply_modify_member_profile_keys` | open | Body comparison pending. |
+| `cant_apply_modify_member_profile_keys_if_member_not_in_group` | open | Body comparison pending. |
+| `apply_modify_admin_profile_keys` | open | Body comparison pending. |
+| `apply_new_pending_member` | open | Body comparison pending. |
+| `apply_new_pending_member_already_pending` | open | Body comparison pending. |
+| `apply_new_pending_member_already_in_group` | open | Body comparison pending. |
+| `remove_pending_member` | open | Body comparison pending. |
+| `cannot_remove_pending_member_if_not_in_group` | open | Body comparison pending. |
+| `promote_pending_member` | open | Body comparison pending. |
+| `cannot_promote_pending_member_if_not_in_group` | open | Body comparison pending. |
+| `skip_promote_pending_member_by_direct_add` | open | Body comparison pending. |
+| `skip_promote_requesting_member_by_direct_add` | open | Body comparison pending. |
+| `title` | open | Body comparison pending. |
+| `description` | open | Body comparison pending. |
+| `isAnnouncementGroup` | open | Body comparison pending. |
+| `avatar` | open | Body comparison pending. |
+| `timer` | open | Body comparison pending. |
+| `attribute_access` | open | Body comparison pending. |
+| `membership_access` | open | Body comparison pending. |
+| `change_both_access_levels` | open | Body comparison pending. |
+| `invite_link_access` | open | Body comparison pending. |
+| `apply_new_requesting_member` | open | Body comparison pending. |
+| `apply_remove_requesting_member` | open | Body comparison pending. |
+| `promote_requesting_member` | open | Body comparison pending. |
+| `cannot_apply_promote_requesting_member_without_a_role` | open | Body comparison pending. |
+| `invite_link_password` | open | Body comparison pending. |
+| `invite_link_password_not_changed` | open | Body comparison pending. |
+| `apply_new_banned_member` | open | Body comparison pending. |
+| `apply_new_banned_member_already_banned` | open | Body comparison pending. |
+| `remove_banned_member` | open | Body comparison pending. |
+| `promote_pending_member_pni_aci` | open | Body comparison pending. |
+| `apply_modify_member_label` | open | Body comparison pending. |
+| `apply_modify_member_label_clear` | open | Body comparison pending. |
+| `apply_modify_member_label_for_non_member` | open | Body comparison pending. |
+| `apply_sets_member_label_access` | open | Body comparison pending. |
+| `apply_terminate_group` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/DecryptedGroupUtil_empty_Test.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_GroupChangeField_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
+| `empty_change_set` | open | Body comparison pending. |
+| `not_empty_with_add_member_field_3` | open | Body comparison pending. |
+| `not_empty_with_delete_member_field_4` | open | Body comparison pending. |
+| `not_empty_with_modify_member_roles_field_5` | open | Body comparison pending. |
+| `not_empty_with_modify_profile_keys_field_6` | open | Body comparison pending. |
+| `not_empty_with_add_pending_members_field_7` | open | Body comparison pending. |
+| `not_empty_with_delete_pending_members_field_8` | open | Body comparison pending. |
+| `not_empty_with_promote_delete_pending_members_field_9` | open | Body comparison pending. |
+| `not_empty_with_modify_title_field_10` | open | Body comparison pending. |
+| `not_empty_with_modify_avatar_field_11` | open | Body comparison pending. |
+| `not_empty_with_modify_disappearing_message_timer_field_12` | open | Body comparison pending. |
+| `not_empty_with_modify_attributes_field_13` | open | Body comparison pending. |
+| `not_empty_with_modify_member_access_field_14` | open | Body comparison pending. |
+| `not_empty_with_modify_add_from_invite_link_access_field_15` | open | Body comparison pending. |
+| `not_empty_with_an_add_requesting_member_field_16` | open | Body comparison pending. |
+| `not_empty_with_a_delete_requesting_member_field_17` | open | Body comparison pending. |
+| `not_empty_with_a_promote_requesting_member_field_18` | open | Body comparison pending. |
+| `not_empty_with_a_new_invite_link_password_19` | open | Body comparison pending. |
+| `not_empty_with_modify_description_field_20` | open | Body comparison pending. |
+| `not_empty_with_modify_announcement_field_21` | open | Body comparison pending. |
+| `not_empty_with_add_banned_member_field_22` | open | Body comparison pending. |
+| `not_empty_with_delete_banned_member_field_23` | open | Body comparison pending. |
+| `not_empty_with_promote_pending_pni_aci_members_field_24` | open | Body comparison pending. |
+| `silent_with_modify_member_label_field_26` | open | Body comparison pending. |
+| `not_empty_with_modify_member_label_access_field_27` | open | Body comparison pending. |
+| `not_empty_with_terminate_group_field_28` | open | Body comparison pending. |
+| `silent_with_profile_keys_and_banned_members` | open | Body comparison pending. |
+| `not_silent_with_profile_keys_and_new_members` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/DecryptedGroupUtilTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `can_extract_editor_uuid_from_decrypted_group_change` | open | Body comparison pending. |
+| `can_extract_uuid_from_decrypted_pending_member` | open | Body comparison pending. |
+| `can_extract_uuid_from_bad_decrypted_pending_member` | open | Body comparison pending. |
+| `can_extract_uuids_for_all_pending_including_bad_entries` | open | Body comparison pending. |
+| `can_extract_uuids_for_all_deleted_pending_excluding_bad_entries` | open | Body comparison pending. |
+| `can_extract_uuids_for_all_deleted_members_excluding_bad_entries` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupChangeReconstructTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_GroupChangeReconstruct_knows_about_all_fields_of_DecryptedGroup` | open | Body comparison pending. |
+| `empty_to_empty` | open | Body comparison pending. |
+| `revision_set_to_the_target` | open | Body comparison pending. |
+| `title_change` | open | Body comparison pending. |
+| `description_change` | open | Body comparison pending. |
+| `announcement_group_change` | open | Body comparison pending. |
+| `avatar_change` | open | Body comparison pending. |
+| `timer_change` | open | Body comparison pending. |
+| `access_control_change_attributes` | open | Body comparison pending. |
+| `access_control_change_membership` | open | Body comparison pending. |
+| `access_control_change_membership_and_attributes` | open | Body comparison pending. |
+| `new_member` | open | Body comparison pending. |
+| `removed_member` | open | Body comparison pending. |
+| `new_member_and_existing_member` | open | Body comparison pending. |
+| `removed_member_and_remaining_member` | open | Body comparison pending. |
+| `new_member_by_invite` | open | Body comparison pending. |
+| `uninvited_member_by_invite` | open | Body comparison pending. |
+| `new_invite` | open | Body comparison pending. |
+| `to_admin` | open | Body comparison pending. |
+| `to_member` | open | Body comparison pending. |
+| `profile_key_change_member` | open | Body comparison pending. |
+| `new_invite_access` | open | Body comparison pending. |
+| `new_requesting_members` | open | Body comparison pending. |
+| `new_requesting_members_ignores_existing_by_uuid` | open | Body comparison pending. |
+| `removed_requesting_members` | open | Body comparison pending. |
+| `promote_requesting_members` | open | Body comparison pending. |
+| `new_invite_link_password` | open | Body comparison pending. |
+| `new_banned_member` | open | Body comparison pending. |
+| `removed_banned_member` | open | Body comparison pending. |
+| `member_label_change` | open | Body comparison pending. |
+| `member_label_clear` | open | Body comparison pending. |
+| `new_member_label_access` | open | Body comparison pending. |
+| `terminate_group` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupChangeUtil_changeIsEmpty_Test.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_GroupChangeUtil_knows_about_all_fields_of_GroupChange_Actions` | open | Body comparison pending. |
+| `empty_change_set` | open | Body comparison pending. |
+| `not_empty_with_add_member_field_3` | open | Body comparison pending. |
+| `not_empty_with_delete_member_field_4` | open | Body comparison pending. |
+| `not_empty_with_modify_member_roles_field_5` | open | Body comparison pending. |
+| `not_empty_with_modify_profile_keys_field_6` | open | Body comparison pending. |
+| `not_empty_with_add_pending_members_field_7` | open | Body comparison pending. |
+| `not_empty_with_delete_pending_members_field_8` | open | Body comparison pending. |
+| `not_empty_with_promote_delete_pending_members_field_9` | open | Body comparison pending. |
+| `not_empty_with_modify_title_field_10` | open | Body comparison pending. |
+| `not_empty_with_modify_avatar_field_11` | open | Body comparison pending. |
+| `not_empty_with_modify_disappearing_message_timer_field_12` | open | Body comparison pending. |
+| `not_empty_with_modify_attributes_field_13` | open | Body comparison pending. |
+| `not_empty_with_modify_member_access_field_14` | open | Body comparison pending. |
+| `not_empty_with_modify_add_from_invite_link_field_15` | open | Body comparison pending. |
+| `not_empty_with_add_requesting_members_field_16` | open | Body comparison pending. |
+| `not_empty_with_delete_requesting_members_field_17` | open | Body comparison pending. |
+| `not_empty_with_promote_requesting_members_field_18` | open | Body comparison pending. |
+| `not_empty_with_promote_requesting_members_field_19` | open | Body comparison pending. |
+| `not_empty_with_modify_description_field_20` | open | Body comparison pending. |
+| `not_empty_with_modify_description_field_21` | open | Body comparison pending. |
+| `not_empty_with_add_banned_member_field_22` | open | Body comparison pending. |
+| `not_empty_with_delete_banned_member_field_23` | open | Body comparison pending. |
+| `not_empty_with_promote_pending_pni_aci_members_field_24` | open | Body comparison pending. |
+| `not_empty_with_modify_member_label_field_26` | open | Body comparison pending. |
+| `not_empty_with_modify_member_label_access_field_27` | open | Body comparison pending. |
+| `not_empty_with_terminate_group_field_28` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupChangeUtil_resolveConflict_decryptedOnly_Test.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
+| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroup` | open | Body comparison pending. |
+| `field_3__changes_to_add_existing_members_are_excluded` | open | Body comparison pending. |
+| `field_4__changes_to_remove_missing_members_are_excluded` | open | Body comparison pending. |
+| `field_4__delete_data_for_missing_members_is_excluded` | open | Body comparison pending. |
+| `field_5__role_change_is_preserved` | open | Body comparison pending. |
+| `field_5__unnecessary_role_changes_removed` | open | Body comparison pending. |
+| `field_6__profile_key_changes` | open | Body comparison pending. |
+| `field_7__add_pending_members` | open | Body comparison pending. |
+| `field_8__delete_pending_members` | open | Body comparison pending. |
+| `field_9__promote_pending_members` | open | Body comparison pending. |
+| `field_3_to_9__add_of_pending_member_converted_to_a_promote` | open | Body comparison pending. |
+| `field_10__title_change_is_preserved` | open | Body comparison pending. |
+| `field_10__no_title_change_is_removed` | open | Body comparison pending. |
+| `field_11__avatar_change_is_preserved` | open | Body comparison pending. |
+| `field_11__no_avatar_change_is_removed` | open | Body comparison pending. |
+| `field_12__timer_change_is_preserved` | open | Body comparison pending. |
+| `field_12__no_timer_change_is_removed` | open | Body comparison pending. |
+| `field_13__attribute_access_change_is_preserved` | open | Body comparison pending. |
+| `field_13__no_attribute_access_change_is_removed` | open | Body comparison pending. |
+| `field_14__membership_access_change_is_preserved` | open | Body comparison pending. |
+| `field_14__no_membership_access_change_is_removed` | open | Body comparison pending. |
+| `field_15__no_membership_access_change_is_removed` | open | Body comparison pending. |
+| `field_16__changes_to_add_requesting_members_when_full_members_are_removed` | open | Body comparison pending. |
+| `field_16__changes_to_add_requesting_members_when_pending_are_promoted` | open | Body comparison pending. |
+| `field_17__changes_to_remove_missing_requesting_members_are_excluded` | open | Body comparison pending. |
+| `field_18__promote_requesting_members` | open | Body comparison pending. |
+| `field_19__password_change_is_kept` | open | Body comparison pending. |
+| `field_20__description_change_is_preserved` | open | Body comparison pending. |
+| `field_20__no_description_change_is_removed` | open | Body comparison pending. |
+| `field_21__announcement_change_is_preserved` | open | Body comparison pending. |
+| `field_21__no_announcement_change_is_removed` | open | Body comparison pending. |
+| `field_22__add_banned_members` | open | Body comparison pending. |
+| `field_23__delete_banned_members` | open | Body comparison pending. |
+| `field_24__promote_pending_members` | open | Body comparison pending. |
+| `field_26__member_label_change_removed_when_same_as_group_state` | open | Body comparison pending. |
+| `field_26__member_label_change_removed_when_member_not_in_group` | open | Body comparison pending. |
+| `field_26__member_label_change_preserved_when_label_differs` | open | Body comparison pending. |
+| `field_27__member_label_access_change_preserved_when_differs_from_group_state` | open | Body comparison pending. |
+| `field_27__member_label_access_change_removed_when_same_as_group_state` | open | Body comparison pending. |
+| `field_28__terminate_group_preserved_when_group_not_terminated` | open | Body comparison pending. |
+| `field_28__terminate_group_removed_when_group_already_terminated` | open | Body comparison pending. |
+| `field_28__terminate_group_delete_data_preserved_when_group_not_terminated` | open | Body comparison pending. |
+| `field_28__terminate_group_delete_data_removed_when_group_already_terminated` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupChangeUtil_resolveConflict_Test.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
+| `ensure_resolveConflict_knows_about_all_fields_of_GroupChange` | open | Body comparison pending. |
+| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroup` | open | Body comparison pending. |
+| `empty_actions` | open | Body comparison pending. |
+| `field_3__changes_to_add_existing_members_are_excluded` | open | Body comparison pending. |
+| `field_4__changes_to_remove_missing_members_are_excluded` | open | Body comparison pending. |
+| `field_5__role_change_is_preserved` | open | Body comparison pending. |
+| `field_5__unnecessary_role_changes_removed` | open | Body comparison pending. |
+| `field_6__profile_key_changes` | open | Body comparison pending. |
+| `field_7__add_pending_members` | open | Body comparison pending. |
+| `field_8__delete_pending_members` | open | Body comparison pending. |
+| `field_9__promote_pending_members` | open | Body comparison pending. |
+| `field_3_to_9__add_of_pending_member_converted_to_a_promote` | open | Body comparison pending. |
+| `field_10__title_change_is_preserved` | open | Body comparison pending. |
+| `field_10__no_title_change_is_removed` | open | Body comparison pending. |
+| `field_11__avatar_change_is_preserved` | open | Body comparison pending. |
+| `field_11__no_avatar_change_is_removed` | open | Body comparison pending. |
+| `field_12__timer_change_is_preserved` | open | Body comparison pending. |
+| `field_12__no_timer_change_is_removed` | open | Body comparison pending. |
+| `field_13__attribute_access_change_is_preserved` | open | Body comparison pending. |
+| `field_13__no_attribute_access_change_is_removed` | open | Body comparison pending. |
+| `field_14__membership_access_change_is_preserved` | open | Body comparison pending. |
+| `field_14__no_membership_access_change_is_removed` | open | Body comparison pending. |
+| `field_15__no_membership_access_change_is_removed` | open | Body comparison pending. |
+| `field_16__changes_to_add_requesting_members_when_full_members_are_removed` | open | Body comparison pending. |
+| `field_16__changes_to_add_requesting_members_when_pending_are_promoted` | open | Body comparison pending. |
+| `field_17__changes_to_remove_missing_requesting_members_are_excluded` | open | Body comparison pending. |
+| `field_18__promote_requesting_members` | open | Body comparison pending. |
+| `field_19__password_change_is_kept` | open | Body comparison pending. |
+| `field_20__description_change_is_preserved` | open | Body comparison pending. |
+| `field_20__no_description_change_is_removed` | open | Body comparison pending. |
+| `field_21__announcement_change_is_preserved` | open | Body comparison pending. |
+| `field_21__announcement_change_is_removed` | open | Body comparison pending. |
+| `field_22__add_banned_members` | open | Body comparison pending. |
+| `field_23__delete_banned_members` | open | Body comparison pending. |
+| `field_24__promote_pending_members` | open | Body comparison pending. |
+| `field_26__member_label_change_removed_when_same_as_group_state` | open | Body comparison pending. |
+| `field_26__member_label_change_preserved_when_differs_from_group_state` | open | Body comparison pending. |
+| `field_26__member_label_change_removed_when_member_not_in_group` | open | Body comparison pending. |
+| `field_27__member_label_access_change_preserved_when_differs_from_group_state` | open | Body comparison pending. |
+| `field_27__member_label_access_change_removed_when_same_as_group_state` | open | Body comparison pending. |
+| `field_28__terminate_group_preserved_when_group_not_terminated` | open | Body comparison pending. |
+| `field_28__terminate_group_removed_when_group_already_terminated` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations_ban_Test.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `addBanToEmptyList` | open | Body comparison pending. |
+| `addBanToPartialFullList` | open | Body comparison pending. |
+| `addBanToFullList` | open | Body comparison pending. |
+| `addMultipleBanToFullList` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations_decrypt_change_Test.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_GroupV2Operations_decryptChange_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
+| `cannot_decrypt_change_with_epoch_higher_than_known` | open | Body comparison pending. |
+| `can_pass_revision_through_encrypt_and_decrypt_methods` | open | Body comparison pending. |
+| `can_decrypt_member_additions_field3` | open | Body comparison pending. |
+| `can_decrypt_member_direct_join_field3` | open | Body comparison pending. |
+| `can_decrypt_member_additions_direct_to_admin_field3` | open | Body comparison pending. |
+| `cannot_decrypt_member_additions_with_bad_cipher_text_field3` | open | Body comparison pending. |
+| `can_decrypt_member_removals_field4` | open | Body comparison pending. |
+| `cannot_decrypt_member_removals_with_bad_cipher_text_field4` | open | Body comparison pending. |
+| `can_decrypt_modify_member_action_role_to_admin_field5` | open | Body comparison pending. |
+| `can_decrypt_modify_member_action_role_to_member_field5` | open | Body comparison pending. |
+| `can_decrypt_modify_member_profile_key_action_field6` | open | Body comparison pending. |
+| `can_decrypt_member_invitations_field7` | open | Body comparison pending. |
+| `can_decrypt_pending_member_removals_field8` | open | Body comparison pending. |
+| `can_decrypt_pending_member_removals_with_bad_cipher_text_field8` | open | Body comparison pending. |
+| `can_decrypt_promote_pending_member_field9` | open | Body comparison pending. |
+| `can_decrypt_title_field_10` | open | Body comparison pending. |
+| `can_decrypt_avatar_key_field_11` | open | Body comparison pending. |
+| `can_decrypt_timer_value_field_12` | open | Body comparison pending. |
+| `can_pass_through_new_attribute_access_rights_field_13` | open | Body comparison pending. |
+| `can_pass_through_new_membership_rights_field_14` | open | Body comparison pending. |
+| `can_pass_through_new_add_by_invite_link_rights_field_15` | open | Body comparison pending. |
+| `can_pass_through_new_add_by_invite_link_rights_field_15_unsatisfiable` | open | Body comparison pending. |
+| `can_decrypt_member_requests_field16` | open | Body comparison pending. |
+| `can_decrypt_member_requests_refusals_field17` | open | Body comparison pending. |
+| `can_decrypt_promote_requesting_members_field18` | open | Body comparison pending. |
+| `can_pass_through_new_invite_link_password_field19` | open | Body comparison pending. |
+| `can_pass_through_new_description_field20` | open | Body comparison pending. |
+| `can_pass_through_new_announcment_only_field21` | open | Body comparison pending. |
+| `can_decrypt_member_bans_field22` | open | Body comparison pending. |
+| `can_decrypt_banned_member_removals_field23` | open | Body comparison pending. |
+| `can_decrypt_promote_pending_pni_aci_member_field24` | open | Body comparison pending. |
+| `can_decrypt_modify_member_label_field26` | open | Body comparison pending. |
+| `member_label_text_is_treated_as_unset_on_decryption_error_field26` | open | Body comparison pending. |
+| `member_label_emoji_is_treated_as_unset_on_decryption_error_field26` | open | Body comparison pending. |
+| `can_pass_through_new_member_label_access_field_27` | open | Body comparison pending. |
+| `can_pass_through_terminate_group_field_28` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations_decrypt_group_Test.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_GroupOperations_knows_about_all_fields_of_Group` | open | Body comparison pending. |
+| `decrypt_title_field_2` | open | Body comparison pending. |
+| `avatar_field_passed_through_3` | open | Body comparison pending. |
+| `decrypt_message_timer_field_4` | open | Body comparison pending. |
+| `pass_through_access_control_field_5` | open | Body comparison pending. |
+| `set_revision_field_6` | open | Body comparison pending. |
+| `decrypt_full_members_field_7` | open | Body comparison pending. |
+| `decrypt_pending_members_field_8` | open | Body comparison pending. |
+| `decrypt_requesting_members_field_9` | open | Body comparison pending. |
+| `pass_through_group_link_password_field_10` | open | Body comparison pending. |
+| `decrypt_description_field_11` | open | Body comparison pending. |
+| `decrypt_announcements_field_12` | open | Body comparison pending. |
+| `decrypt_banned_members_field_13` | open | Body comparison pending. |
+| `pass_through_terminated_field_14` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations_decrypt_groupJoinInfo_Test.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ensure_GroupOperations_knows_about_all_fields_of_Group` | open | Body comparison pending. |
+| `decrypt_title_field_2` | open | Body comparison pending. |
+| `avatar_field_passed_through_3` | open | Body comparison pending. |
+| `member_count_passed_through_4` | open | Body comparison pending. |
+| `add_from_invite_link_access_control_passed_though_5_administrator` | open | Body comparison pending. |
+| `add_from_invite_link_access_control_passed_though_5_any` | open | Body comparison pending. |
+| `revision_passed_though_6` | open | Body comparison pending. |
+| `pending_approval_passed_though_7_true` | open | Body comparison pending. |
+| `pending_approval_passed_though_7_false` | open | Body comparison pending. |
+| `decrypt_description_field_8` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/json/ConvertedModelJsonTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `preKeyState` | open | Body comparison pending. |
+| `preKeyResponse` | open | Body comparison pending. |
+| `changePhoneNumberRequest` | open | Body comparison pending. |
+| `signalServiceProfile` | open | Body comparison pending. |
+| `subscriptionsConfiguration` | open | Body comparison pending. |
+| `donationIntentResult` | open | Body comparison pending. |
+| `identityCheckRequest` | open | Body comparison pending. |
+| `identityCheckResponse` | open | Body comparison pending. |
+| `registrationLockFailure` | open | Body comparison pending. |
+| `authCredentials` | open | Body comparison pending. |
+| `singleArgumentConstructorsBindByName` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/kbs/MasterKeyTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `wrong_length_too_short` | open | Body comparison pending. |
+| `wrong_length_too_long` | open | Body comparison pending. |
+| `invalid_input_null` | open | Body comparison pending. |
+| `equality` | open | Body comparison pending. |
+| `in_equality` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/messages/EnvelopeContentValidatorTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `validate - ensure mismatched timestamps are marked invalid` | open | Body comparison pending. |
+| `validate - ensure polls without a question are marked invalid` | open | Body comparison pending. |
+| `validate - ensure polls with a question exceeding 200 characters are marked invalid` | open | Body comparison pending. |
+| `validate - ensure polls without at least two options are marked invalid` | open | Body comparison pending. |
+| `validate - ensure poll options that exceed 100 characters are marked invalid ` | open | Body comparison pending. |
+| `validate - ensure polls with a question of 200 multi-codepoint graphemes are marked valid` | open | Body comparison pending. |
+| `validate - ensure polls with a question exceeding 200 multi-codepoint graphemes are marked invalid` | open | Body comparison pending. |
+| `validate - ensure poll options of 100 multi-codepoint graphemes are marked valid` | open | Body comparison pending. |
+| `validate - ensure poll options exceeding 100 multi-codepoint graphemes are marked invalid` | open | Body comparison pending. |
+| `validate - ensure polls without an explicit allow multiple votes option are marked invalid ` | open | Body comparison pending. |
+| `validate - ensure poll terminate without timestamps are marked invalid ` | open | Body comparison pending. |
+| `validate - ensure poll votes without a valid aci are marked invalid` | open | Body comparison pending. |
+| `validate - plaintext content via envelope type with valid decryption error message is valid` | open | Body comparison pending. |
+| `validate - plaintext content via ciphertext message type (sealed sender) with valid decryption error message is valid` | open | Body comparison pending. |
+| `validate - plaintext content via envelope type with unexpected DataMessage is invalid` | open | Body comparison pending. |
+| `validate - plaintext content via ciphertext message type (sealed sender) with unexpected DataMessage is invalid` | open | Body comparison pending. |
+| `validate - plaintext content via envelope type without DecryptionErrorMessage is invalid` | open | Body comparison pending. |
+| `validate - plaintext content via ciphertext message type (sealed sender) without DecryptionErrorMessage is invalid` | open | Body comparison pending. |
+| `validate - plaintext content with SyncMessage is invalid` | open | Body comparison pending. |
+| `validate - regular encrypted message is not subject to plaintext validation` | open | Body comparison pending. |
+| `validate - ensure poll votes with too many option indexes are marked invalid` | open | Body comparison pending. |
+| `validate - ensure poll votes with max option indexes are marked valid` | open | Body comparison pending. |
+| `validate - ensure pin messages without a valid aci are marked invalid` | open | Body comparison pending. |
+| `validate - ensure pin messages without a target timestamp are marked invalid` | open | Body comparison pending. |
+| `validate - ensure pin messages without a pin duration are marked invalid` | open | Body comparison pending. |
+| `validate - ensure pin messages with pinDurationForever set to false but no seconds are marked invalid` | open | Body comparison pending. |
+| `validate - ensure pin messages with a pin duration in seconds are marked valid` | open | Body comparison pending. |
+| `validate - ensure pin messages with pinDurationForever set to true are marked valid` | open | Body comparison pending. |
+| `validate - ensure quote body range mentions with invalid aci are marked invalid` | open | Body comparison pending. |
+| `validate - ensure quote body range mentions with valid aci are marked valid` | open | Body comparison pending. |
+| `validate - ensure quote body range with a negative start is marked invalid` | open | Body comparison pending. |
+| `validate - ensure quote body range with a negative length is marked invalid` | open | Body comparison pending. |
+| `validate - ensure quote body range extending past the end of the text is marked valid` | open | Body comparison pending. |
+| `validate - ensure body range whose start plus length overflows is marked invalid` | open | Body comparison pending. |
+| `validate - ensure body range extending past the end of the body is marked invalid` | open | Body comparison pending. |
+| `validate - ensure an attachment with an oversized audio wave form is marked invalid` | open | Body comparison pending. |
+| `validate - ensure an attachment with a max size audio wave form is marked valid` | open | Body comparison pending. |
+| `validate - ensure an edit message attachment with an oversized audio wave form is marked invalid` | open | Body comparison pending. |
+| `validate - ensure body range extending past the end of the body is marked valid when a long text attachment is present` | open | Body comparison pending. |
+| `validate - ensure body range with negative start is marked invalid even when a long text attachment is present` | open | Body comparison pending. |
+| `validate - ensure body range that exactly covers the body is marked valid` | open | Body comparison pending. |
+| `validate - ensure style body range missing start is marked invalid` | open | Body comparison pending. |
+| `validate - ensure style body range missing length is marked invalid` | open | Body comparison pending. |
+| `validate - ensure style body range with both start and length is marked valid` | open | Body comparison pending. |
+| `validate - ensure quote style body range missing start is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync blocked with invalid string aci and empty binary list is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync blocked with invalid binary aci and empty string list is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync blocked with valid acis is marked valid` | open | Body comparison pending. |
+| `validate - ensure story body range with negative length is marked invalid` | open | Body comparison pending. |
+| `validate - ensure story body range with negative start is marked invalid` | open | Body comparison pending. |
+| `validate - ensure story body range extending past the end of the text is marked invalid` | open | Body comparison pending. |
+| `validate - ensure story style body range missing length is marked invalid` | open | Body comparison pending. |
+| `validate - ensure story body range that exactly covers the text is marked valid` | open | Body comparison pending. |
+| `validate - ensure story body range within the bounds of the file attachment caption is marked valid` | open | Body comparison pending. |
+| `validate - ensure story body range extending past the end of the file attachment caption is marked invalid` | open | Body comparison pending. |
+| `validate - ensure story context with a valid author but missing sentTimestamp is marked invalid` | open | Body comparison pending. |
+| `validate - ensure story context with a valid author and sentTimestamp is marked valid` | open | Body comparison pending. |
+| `validate - ensure edit message with mismatched nested timestamp is marked invalid` | open | Body comparison pending. |
+| `validate - ensure edit message with missing nested timestamp is marked invalid` | open | Body comparison pending. |
+| `validate - ensure edit message with nested timestamp matching the envelope is marked valid` | open | Body comparison pending. |
+| `validate - ensure data message body of exactly 2048 bytes is marked valid` | open | Body comparison pending. |
+| `validate - ensure data message body over 2048 bytes is marked invalid` | open | Body comparison pending. |
+| `validate - ensure data message body over 2048 UTF-8 bytes is marked invalid` | open | Body comparison pending. |
+| `validate - ensure edit message body over 2048 bytes is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync sent body over 2048 bytes is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync sent without a timestamp is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync sent with a timestamp and valid destination is marked valid` | open | Body comparison pending. |
+| `validate - ensure sync sent with story recipients but no story message and not a recipient update is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync sent story recipient update without a story message is marked valid` | open | Body comparison pending. |
+| `validate - ensure sync sent story recipient with an invalid destination is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync sent story recipient without isAllowedToReply is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync read without a timestamp is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync read with a valid aci and timestamp is marked valid` | open | Body comparison pending. |
+| `validate - ensure sync outgoing payment with mobileCoin missing required fields is marked invalid` | open | Body comparison pending. |
+| `validate - ensure sync outgoing payment with all mobileCoin fields is marked valid` | open | Body comparison pending. |
+| `validate - ensure one-to-one call event with a malformed conversationId is marked invalid` | open | Body comparison pending. |
+| `validate - ensure one-to-one call event with a valid aci conversationId is marked valid` | open | Body comparison pending. |
+| `validate - ensure observed ad-hoc call event without a timestamp is marked invalid` | open | Body comparison pending. |
+| `validate - ensure observed ad-hoc call event with a timestamp is marked valid` | open | Body comparison pending. |
+| `validate - ensure call message hangup without a type is marked invalid` | open | Body comparison pending. |
+| `validate - ensure call message hangup with a type is marked valid` | open | Body comparison pending. |
+| `validate - ensure call message without a hangup is marked valid` | open | Body comparison pending. |
+| `validate - ensure a sync message with no source is marked invalid rather than throwing` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/messages/multidevice/DeviceContactsReaderTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `round trip - reads multiple contacts in order` | open | Body comparison pending. |
+| `round trip - preserves every field` | open | Body comparison pending. |
+| `round trip - contact with only an e164` | open | Body comparison pending. |
+| `round trip - contact with only an aci` | open | Body comparison pending. |
+| `round trip - zero expire timer and version read back as absent but zero inbox position is kept` | open | Body comparison pending. |
+| `round trip - avatars of differing sizes stay aligned with their contacts` | open | Body comparison pending. |
+| `round trip - closing an avatar stream does not close the contacts stream` | open | Body comparison pending. |
+| `round trip - skips an unread avatar` | open | Body comparison pending. |
+| `round trip - skips the rest of a partially read avatar` | open | Body comparison pending. |
+| `wire - parses a legacy string aci` | open | Body comparison pending. |
+| `wire - prefers the binary aci over the string aci` | open | Body comparison pending. |
+| `wire - an unparseable aci falls back to the e164` | open | Body comparison pending. |
+| `wire - an all-zero aci is treated as absent and falls back to the e164` | open | Body comparison pending. |
+| `wire - a contact with no address is skipped and counted` | open | Body comparison pending. |
+| `wire - a contact with an unparseable aci and no e164 is skipped and counted` | open | Body comparison pending. |
+| `wire - a skipped contact's avatar is skipped with it` | open | Body comparison pending. |
+| `wire - zero expire timer is treated as absent but zero inbox position is kept` | open | Body comparison pending. |
+| `wire - positive expire timer and version are kept` | open | Body comparison pending. |
+| `wire - avatar without a content type defaults to image wildcard` | open | Body comparison pending. |
+| `wire - avatar with a content type keeps it` | open | Body comparison pending. |
+| `wire - avatar message without a length means no avatar` | open | Body comparison pending. |
+| `wire - zero length avatar is present and empty` | open | Body comparison pending. |
+| `wire - empty input yields no contacts` | open | Body comparison pending. |
+| `wire - record lengths above 127 use multi-byte varints` | open | Body comparison pending. |
+| `wire - unknown proto fields are ignored` | open | Body comparison pending. |
+| `malformed - garbage contact details fail the read with an IOException` | open | Body comparison pending. |
+| `malformed - a varint truncated by end of input fails the read` | open | Body comparison pending. |
+| `malformed - contact details truncated by end of input fail the read` | open | Body comparison pending. |
+| `malformed - an avatar truncated by end of input fails the read after the avatar is consumed` | open | Body comparison pending. |
+| `malformed - an avatar truncated by end of input fails the read even if left unread` | open | Body comparison pending. |
+| `malformed - an out of range contact details length fails the read` | open | Body comparison pending. |
+| `malformed - an avatar length above the int range fails the read` | open | Body comparison pending. |
+| `malformed - a record with no address does not stop later good records` | open | Body comparison pending. |
+| `malformed - a record that does not decode stops the read before later good records` | open | Body comparison pending. |
+| `write - the avatar length on the wire is the byte count actually read, not the declared length` | open | Body comparison pending. |
+| `write - an empty avatar is omitted and its stream is still closed` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/NetworkResultTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `generic success` | open | Body comparison pending. |
+| `generic non-successful status code` | open | Body comparison pending. |
+| `generic network error` | open | Body comparison pending. |
+| `generic application error` | open | Body comparison pending. |
+| `then - generic` | open | Body comparison pending. |
+| `then - doesn't run on error` | open | Body comparison pending. |
+| `map - generic` | open | Body comparison pending. |
+| `map - doesn't run on error` | open | Body comparison pending. |
+| `runIfSuccessful - doesn't run on error` | open | Body comparison pending. |
+| `runIfSuccessful - runs on success` | open | Body comparison pending. |
+| `runIfSuccessful - runs before error` | open | Body comparison pending. |
+| `runOnStatusCodeError - simple call` | open | Body comparison pending. |
+| `runOnStatusCodeError - ensure only called once` | open | Body comparison pending. |
+| `runOnStatusCodeError - called when placed before a failing then` | open | Body comparison pending. |
+| `runOnStatusCodeError - called when placed two spots before a failing then` | open | Body comparison pending. |
+| `runOnStatusCodeError - should not be called for successful results` | open | Body comparison pending. |
+| `runOnApplicationError - simple call` | open | Body comparison pending. |
+| `runOnApplicationError - ensure only called once` | open | Body comparison pending. |
+| `runOnApplicationError - called when placed before a failing then` | open | Body comparison pending. |
+| `runOnApplicationError - called when placed two spots before a failing then` | open | Body comparison pending. |
+| `runOnApplicationError - should not be called for successful results` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/payments/FiatFormatterTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `givenAFiatCurrency_whenIFormatWithDefaultOptions_thenIExpectADefaultFormattedString` | open | Body comparison pending. |
+| `givenANegative_whenIFormatWithAlwaysPositive_thenIExpectPositive` | open | Body comparison pending. |
+| `givenALargeFiatCurrency_whenIFormatWithDefaultOptions_thenIExpectGrouping` | open | Body comparison pending. |
+| `givenAFiatCurrency_whenIFormatWithoutUnit_thenIExpectAStringWithoutUnit` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/payments/MobileCoinFormatterTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `givenAMoneyCurrency_whenIFormatWithDefaultOptions_thenIExpectADefaultFormattedString` | open | Body comparison pending. |
+| `givenALargeMoneyCurrency_whenIFormatWithDefaultOptions_thenIExpectGrouping` | open | Body comparison pending. |
+| `givenANegative_whenIFormatWithAlwaysPositive_thenIExpectPositive` | open | Body comparison pending. |
+| `givenAnAmount_whenIFormatWithoutSpaceBeforeUnit_thenIExpectNoSpaceBeforeUnit` | open | Body comparison pending. |
+| `givenAnAmount_whenIFormatWithoutUnit_thenIExpectNoSpaceBeforeUnit` | open | Body comparison pending. |
+| `givenAnAmount_whenIFormatWithAlwaysPrefixSign_thenIExpectSignOnPositiveValues` | open | Body comparison pending. |
+| `givenAMoneyCurrency_whenIToStringWithDefaultOptions_thenIExpectADefaultFormattedString` | open | Body comparison pending. |
+| `givenAnAmount_whenIToStringWithAlwaysPrefixSign_thenIExpectSignOnPositiveValues` | open | Body comparison pending. |
+| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf4_thenIExpectRoundingAndTruncating` | open | Body comparison pending. |
+| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf5_thenIExpectToSee5Places` | open | Body comparison pending. |
+| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf5ButFewerActual_thenIExpectToSeeFewerPlaces` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `create_zero` | open | Body comparison pending. |
+| `create_positive` | open | Body comparison pending. |
+| `create_negative` | open | Body comparison pending. |
+| `toString_format` | open | Body comparison pending. |
+| `toAmountString_format` | open | Body comparison pending. |
+| `toAmountString_format_roundValuesUsePlainDecimalNotScientificNotation` | open | Body comparison pending. |
+| `backupSerialization_decimalStringRoundTrips` | open | Body comparison pending. |
+| `currency` | open | Body comparison pending. |
+| `equality` | open | Body comparison pending. |
+| `inequality` | open | Body comparison pending. |
+| `negate` | open | Body comparison pending. |
+| `abs` | open | Body comparison pending. |
+| `require_cast` | open | Body comparison pending. |
+| `serialize_negative` | open | Body comparison pending. |
+| `parse_negative` | open | Body comparison pending. |
+| `parseOrThrow` | open | Body comparison pending. |
+| `parse_zero` | open | Body comparison pending. |
+| `parse_fail_empty` | open | Body comparison pending. |
+| `parse_fail_null` | open | Body comparison pending. |
+| `parse_fail_unknown_currency` | open | Body comparison pending. |
+| `parse_fail_no_value` | open | Body comparison pending. |
+| `parse_fail_too_many_parts` | open | Body comparison pending. |
+| `parseOrThrowOrThrow_fail_empty` | open | Body comparison pending. |
+| `parseOrThrowOrThrow_fail_null` | open | Body comparison pending. |
+| `parseOrThrowOrThrow_fail_unknown_currency` | open | Body comparison pending. |
+| `parseOrThrowOrThrow_fail_no_value` | open | Body comparison pending. |
+| `parseOrThrowOrThrow_fail_too_many_parts` | open | Body comparison pending. |
+| `from_big_integer_picoMobileCoin` | open | Body comparison pending. |
+| `from_big_integer_picoMobileCoin_zero` | open | Body comparison pending. |
+| `from_very_large_big_integer_picoMobileCoin` | open | Body comparison pending. |
+| `to_picoMob_bigInteger` | open | Body comparison pending. |
+| `precision_loss_on_creation` | open | Body comparison pending. |
+| `precision_loss_on_creation_negative` | open | Body comparison pending. |
+| `from_picoMob` | open | Body comparison pending. |
+| `to_picoMob` | open | Body comparison pending. |
+| `from_large_picoMob` | open | Body comparison pending. |
+| `from_large_negative` | open | Body comparison pending. |
+| `to_large_picoMob` | open | Body comparison pending. |
+| `from_maximum_picoMob` | open | Body comparison pending. |
+| `from_maximum_picoMob_and_back` | open | Body comparison pending. |
+| `large_mobile_coin_value_exceeding_64_bits` | open | Body comparison pending. |
+| `large_mobile_coin_value_exceeding_64_bits_toPicoMobUint64_failure` | open | Body comparison pending. |
+| `negative_to_pico_mob_uint64` | open | Body comparison pending. |
+| `greater_than` | open | Body comparison pending. |
+| `less_than` | open | Body comparison pending. |
+| `zero_constant` | open | Body comparison pending. |
+| `to_zero` | open | Body comparison pending. |
+| `max_long_value` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin_add.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `add_0` | open | Body comparison pending. |
+| `add_1_rhs` | open | Body comparison pending. |
+| `add_1_lhs` | open | Body comparison pending. |
+| `add_2` | open | Body comparison pending. |
+| `add_fraction` | open | Body comparison pending. |
+| `add_negative_fraction` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin_comparators.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `sort_ascending` | open | Body comparison pending. |
+| `sort_descending` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin_subtract.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `subtract_0` | open | Body comparison pending. |
+| `subtract_1_rhs` | open | Body comparison pending. |
+| `subtract_1_lhs` | open | Body comparison pending. |
+| `subtract_2` | open | Body comparison pending. |
+| `subtract_fraction` | open | Body comparison pending. |
+| `subtract_negative_fraction` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin_sum.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `sum_empty_list` | open | Body comparison pending. |
+| `sum_1` | open | Body comparison pending. |
+| `sum_2` | open | Body comparison pending. |
+| `sum_negatives` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/push/PushTransportDetailsTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `testV3Padding` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/push/ServiceIdTests.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `ServiceId parseOrNull String` | open | Body comparison pending. |
+| `ServiceId parseOrNull ByteArray` | open | Body comparison pending. |
+| `ACI parseOrNull String` | open | Body comparison pending. |
+| `ACI parseOrNull ByteArray` | open | Body comparison pending. |
+| `PNI parseOrNull String` | open | Body comparison pending. |
+| `PNI parseOrNull ByteArray` | open | Body comparison pending. |
+| `PNI parsePrefixedOrNull` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/services/DonationsServiceTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `givenASubscriberId_whenIGetASuccessfulResponse_thenItIsMappedWithTheCorrectStatusCodeAndNonEmptyObject` | open | Body comparison pending. |
+| `givenASubscriberId_whenIGetAnUnsuccessfulResponse_thenItIsMappedWithTheCorrectStatusCodeAndEmptyObject` | open | Body comparison pending. |
+| `givenAPermitProvider_whenICreateDonationIntent_thenTheProvidersPermitIsForwarded` | open | Body comparison pending. |
+| `givenAPermitProvider_whenICreateStripeSubscriptionPaymentMethod_thenTheProvidersPermitIsForwarded` | open | Body comparison pending. |
+| `givenAPermitProvider_whenICreateSubscriber_thenTheProvidersPermitIsForwarded` | open | Body comparison pending. |
+| `givenAFailingPermitProvider_whenICreateSubscriber_thenItFailsAndNoSubscriberIsCreated` | open | Body comparison pending. |
+| `whenIPutSubscription_thenNoPermitIsEverAttached` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/storage/SignalContactRecordTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `contacts_with_same_identity_key_contents_are_equal` | open | Body comparison pending. |
+| `contacts_with_different_identity_key_contents_are_not_equal` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/storage/SignalStorageCipherTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `symmetry` | open | Body comparison pending. |
+| `badKeyOnDecrypt` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/subscriptions/ActiveSubscriptionTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `given an active subscription, when I check isPaymentFailure, then I expect false` | open | Body comparison pending. |
+| `given an absent processor and payment method, when I decode, then I expect the fallback values` | open | Body comparison pending. |
+| `given no active subscription, when I check isInProgress, then I expect false` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/util/CredentialsProviderTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `usernameWithDefaultDeviceId` | open | Body comparison pending. |
+| `usernameWithDeviceId` | open | Body comparison pending. |
+| `usernameWithNullAci` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/util/OptionalUtilTest.java`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `absent_are_equal` | open | Body comparison pending. |
+| `first_non_absent_not_equal` | open | Body comparison pending. |
+| `second_non_absent_not_equal` | open | Body comparison pending. |
+| `equal_contents` | open | Body comparison pending. |
+| `in_equal_contents` | open | Body comparison pending. |
+| `hash_code_absent` | open | Body comparison pending. |
+| `or_singleAbsent` | open | Body comparison pending. |
+| `or_multipleAbsent` | open | Body comparison pending. |
+| `or_firstHasValue` | open | Body comparison pending. |
+| `or_secondHasValue` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/api/websocket/SignalWebSocketTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `readMessageBatch fails without opening a connection when none exists` | open | Body comparison pending. |
+| `readMessageBatch does not replace a connection that died mid batch` | open | Body comparison pending. |
+| `sendAck responds on the delivering connection` | open | Body comparison pending. |
+| `sendAck throws instead of acking on a replacement connection` | open | Body comparison pending. |
+| `sendAck throws and does not reconnect when the delivering connection is dead` | open | Body comparison pending. |
+| `new connection waits for the previous one to finish closing` | open | Body comparison pending. |
+| `registering a keep alive token without connecting does not open a connection` | open | Body comparison pending. |
+| `registering a keep alive token connects in the background` | open | Body comparison pending. |
+| `scheduled disconnect waits until the queue is drained` | open | Body comparison pending. |
+| `scheduled disconnect waits for the batch in progress to be acked` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/crypto/PaddingInputStreamTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `stressTest` | open | Body comparison pending. |
+| `getPaddedSize does not truncate sizes above Int MAX_VALUE` | open | Body comparison pending. |
+| `getMaxUnpaddedSize does not truncate sizes above Int MAX_VALUE` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/crypto/SecondaryProvisioningCipherTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `decrypt` | open | Body comparison pending. |
+| `decryptRegistrationProvisionEnvelope` | open | Body comparison pending. |
+| `encryptToInvalidPublicKeyFails` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/push/ContentRange_parse_Test.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `rangeStart` | open | Body comparison pending. |
+| `rangeEnd` | open | Body comparison pending. |
+| `totalSize` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/push/ContentRange_parse_withInvalidStrings_Test.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `parse_should_be_absent` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/push/exceptions/InAppPaymentProcessorErrorTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `givenTestJson_whenIFromJson_thenIExpectProperlyParsedError` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/push/GroupMismatchedDevicesTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `testSimpleParse` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/push/GroupStaleDevicesTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `testSimpleParse` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/push/http/DigestingRequestBodyTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `givenSameKeyAndIV_whenIWriteToBuffer_thenIExpectSameDigests` | open | Body comparison pending. |
+| `givenSameKeyAndIV_whenIWriteToBuffer_thenIExpectSameContents` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/push/http/DigestingUploadStreamTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `chunked upload produces same ciphertext and digest as single request` | open | Body comparison pending. |
+| `chunked upload produces same incremental digest as single request` | open | Body comparison pending. |
+| `resumed chunked upload writes remaining ciphertext and full digest` | open | Body comparison pending. |
+| `chunks smaller than the read buffer produce same ciphertext and digest as single request` | open | Body comparison pending. |
+| `resuming at full length writes nothing and still produces full digest` | open | Body comparison pending. |
+| `writing chunks out of order fails` | open | Body comparison pending. |
+| `each chunk writes exactly its declared length` | open | Body comparison pending. |
+| `resumed incremental chunked upload produces the same incremental digest` | open | Body comparison pending. |
+| `chunks that exactly divide the content produce the full ciphertext` | open | Body comparison pending. |
+| `a zero length chunk before the end writes nothing and does not finish the stream` | open | Body comparison pending. |
+| `digestWithoutSending computes the digest of the remaining input` | open | Body comparison pending. |
+| `unencrypted data is sent unchanged across chunks` | open | Body comparison pending. |
+| `progress is reported against the full length and never goes backwards across chunks` | open | Body comparison pending. |
+| `canceling stops the chunk that is being written` | open | Body comparison pending. |
+| `requesting more than remains fails` | open | Body comparison pending. |
+| `writing a chunk twice fails` | open | Body comparison pending. |
+| `a start past the end is rejected` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/util/BlacklistingTrustManagerTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `default trust store is wrapped with the blacklist` | open | Body comparison pending. |
+| `blacklist matches the published eMudhra intermediates` | open | Body comparison pending. |
+| `every published eMudhra intermediate is rejected even when the delegate trusts it` | open | Body comparison pending. |
+| `a rejected intermediate cannot poison the delegate cache` | open | Body comparison pending. |
+| `a certificate that is not blacklisted is accepted and the delegate is consulted` | open | Body comparison pending. |
+| `a rejection from the delegate is propagated` | open | Body comparison pending. |
+
+### `Android src/test/java/org/whispersystems/signalservice/internal/websocket/LibSignalChatConnectionTest.kt`
+
+| Upstream test function | Disposition | C# evidence or reason |
+|---|---|---|
+| `orderOfStatesOnSuccessfulConnect` | open | Body comparison pending. |
+| `orderOfStatesOnConnectionFailure` | open | Body comparison pending. |
+| `orderOfStatesOnConnectAndDisconnect` | open | Body comparison pending. |
+| `orderOfStatesOnDisconnectFailure` | open | Body comparison pending. |
+| `keepAliveSuccess` | open | Body comparison pending. |
+| `keepAliveFailure` | open | Body comparison pending. |
+| `keepAliveConnectionFailure` | open | Body comparison pending. |
+| `connectionInterruptedTest` | open | Body comparison pending. |
+| `isConnectedDirectlyReflectsConnectionInfo` | open | Body comparison pending. |
+| `isConnectedDirectlyFalseForProxiedRoute` | open | Body comparison pending. |
+| `onServerTimestampForwardsToHealthMonitor` | open | Body comparison pending. |
+| `regressionTestReadRequestThrowsOnDisconnect` | open | Body comparison pending. |
+| `readRequest reports 4409 when the server displaced the connection` | open | Body comparison pending. |
+| `readRequest reports a plain close for other interruptions` | open | Body comparison pending. |
+| `readRequestDoesTimeOut` | open | Body comparison pending. |
+| `incomingRequests` | open | Body comparison pending. |
+| `regressionTestDisconnectWhileConnecting` | open | Body comparison pending. |
+| `regressionTestSendWhileConnecting` | open | Body comparison pending. |
+| `testSendFailsWhenConnectionFails` | open | Body comparison pending. |
+| `regressionTestSendAfterConnectionFutureCompletesButBeforeStateUpdates` | open | Body comparison pending. |
+| `testQueueLargeNumberOfRequestsWhileConnecting` | open | Body comparison pending. |
+| `sendRequestSuspend logs libsignal request failures without a stack trace` | open | Body comparison pending. |
+| `sendRequestSuspend logs unexpected failures with a stack trace` | open | Body comparison pending. |
+| `sendRequest logs libsignal request failures without a stack trace` | open | Body comparison pending. |

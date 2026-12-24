@@ -1448,3 +1448,19 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `resources/ias.cert` | not applicable | The Java trust-manager fixture uses this file in a JVM keystore setup. Managed fixtures use the platform trust engine and a local test root. |
 | `resources/ias.jks` | not applicable | The Java trust-manager fixture uses this file in a JVM keystore setup. Managed fixtures use the platform trust engine and a local test root. |
 | `resources/ias.store` | not applicable | The Java trust-manager fixture uses this file in a JVM keystore setup. Managed fixtures use the platform trust engine and a local test root. |
+
+## Upstream function reconciliation
+
+The [function ledger](PortingTests.md) is generated from the pinned source trees.
+Totals count test declarations. Parameter rows and property samples are
+reconciled under their declaring function.
+
+<!-- upstream-test-totals -->
+| Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
+|---|---:|---:|---:|---:|---:|
+| `rust/net` | 599 | 0 | 0 | 0 | 599 |
+| `rust/attest` | 110 | 0 | 98 | 7 | 5 |
+| `rust/keytrans` | 49 | 0 | 0 | 0 | 49 |
+| `rust/message-backup` | 239 | 0 | 0 | 0 | 239 |
+| `Android src/test` | 727 | 0 | 0 | 0 | 727 |
+<!-- /upstream-test-totals -->
