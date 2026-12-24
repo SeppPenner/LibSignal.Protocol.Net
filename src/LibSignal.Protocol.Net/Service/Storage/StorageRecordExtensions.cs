@@ -63,7 +63,7 @@ public static class StorageRecordExtensions
     /// <summary>Sets the payment state, requiring valid entropy to enable payments.</summary>
     public static void SetPayments(this AccountRecord record, bool enabled, ByteString? entropy)
     {
-        bool validEntropy = entropy?.Length == 32;
+        bool validEntropy = entropy?.Length == Payments.PaymentsConstants.EntropyLength;
         record.Payments = new StoragePayments
         {
             Enabled = enabled && validEntropy,

@@ -31,6 +31,8 @@ Change history
 
   Include serialized field sizes in oversized message errors and retain legacy SVR1 authorization in registration-lock metadata. Verify Android prekey, number change, profile and donation JSON reply shapes and exercise attachment boundary and write schedules locally.
 
+  Restore persisted subscriber identifiers, compare them by value and share MobileCoin recovery sizes with storage validation.
+
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.
 
   Add v1 and post-quantum v2 provisioning ciphers and the provisioning envelope protobuf. Add device transfer RSA keys and self-signed certificates.

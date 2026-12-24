@@ -449,8 +449,20 @@ connect-state table above tracks individual cases.
 | `rust/keytrans/src/lib.rs::monitoring_data_try_from` | `KeyTransparencyTests.StoredMonitoringBoundaries` checks all ten input combinations. It round-trips the valid representations and rejects invalid index lengths, out-of-range positions and missing or out-of-range pointers. |
 | `rust/keytrans/src/lib.rs::account_data_accepts_well_formed_store` and `account_data_rejects_malformed_stored_root` | `KeyTransparencyTests.StoredAccountRootLength` restores the well-formed 32-byte root and rejects the empty, short and long roots. |
 | `rust/keytrans/src/guide.rs::test_version_proof_guide` and `test_most_recent_proof_guide` | `TreeProofTests.GuidesProofSearch` checks all six boundaries, every requested entry's range, the returned step index and the resolved leaf. |
+| `rust/keytrans/src/implicit.rs::direct_path_values` | `TreeProofTests.BoundedMonitoringPath` checks all nine input triples through the managed monitoring path. That path exposes only ancestors greater than the monitored entry, so the lower ancestors in the Rust direct path do not appear in the managed results. |
+| `rust/keytrans/src/implicit.rs::root_prop`, `frontier_prop`, `full_monitoring_path_prop`, `full_monitoring_path_rejects_entry_outside_range` and `next_monitor_prop` | `TreeProofTests.ImplicitTreeProperties` checks the same root coverage, ordered frontier bounds, path length and invalid range assertions over deterministic inputs that include small and maximum-size trees. |
+| `rust/keytrans/src/implicit.rs::monitoring_path_rejects_node_outside_range` and `next_monitor_returns_none_for_some_large_entries` | `TreeProofTests.MonitoringRejectsOutOfRangeNodes` and `NextMonitorLargeEntries` check the full small-tree sweep and the six empty and large-position outcomes. |
 | `rust/keytrans/src/log.rs::test_evaluate_batch_proof` and `test_verify_consistency_proof` | `TreeProofTests.BatchInclusion` checks the same ordered six leaves, seven proof hashes and expected root. `VerifyConsistency` checks acceptance for the original roots and rejection when either supplies the wrong root. |
 | `rust/keytrans/src/commitments.rs::test_commit` | `KeyTransparencyTests.Commitment` checks the four upstream key and value permutations against their recorded digests. |
+
+#### CDSI cases
+
+| Rust case in `rust/net/src/cdsi.rs` | Managed coverage |
+|---|---|
+| `parse_lookup_response_entries` and `serialize_acis_and_access_keys` | `EnclaveClientTests.ParseLookupEntries` and `SerializeLookup` check presence and order of IDs, malformed triples, zero-number entries, permits and big-endian ACI and E164 encodings. |
+| `lookup_success` | `EnclaveClientTests.LookupSuccess` checks the token before acknowledgement, multiple response packets, normal close and permit counter. |
+| `large_request_split` | `EnclaveClientTests.LargeLookupUsesOneMessagePerProtobuf` sends 20,000 new and previous numbers and 20,000 ACI/access-key pairs. The scripted transport receives one application message, reassembles the Noise packets and returns 20,000 records in a similarly oversized reply. |
+| `websocket_close_with_rate_limit_exceeded_after_initial_request`, `websocket_close_with_rate_limit_exceeded_after_token_ack` and `websocket_invalid_token_close` | `EnclaveClientTests.LookupClose` checks close code and retry-delay propagation in both rate-limit phases and rejection of an invalid token. |
 
 #### Backup reader cases
 
@@ -921,11 +933,12 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 2,789 unit and 84 interop
-cases with zero skips. The production inventory lists 230 ported files, 140 intentional replacements,
-eight inapplicable files and four open rows. The test inventory lists 51 ported
+Debug and Release each build with zero warnings and pass 2,808 unit and 84 interop
+cases with zero skips. The production inventory lists 231 ported files, 140 intentional replacements,
+eight inapplicable files and three open rows. The test inventory lists 51 ported
 files, three intentional replacements and six inapplicable files. Ported rows identify
-the current managed counterpart. The notes describe known differences. The Rust
+the current managed counterpart, including the mappings carried forward from Stages
+9a through 9c. The notes describe known differences. The Rust
 case audit remains open as described under Stage 7d.
 
 File paths are relative to the indicated upstream tree. The common prefix
@@ -1080,7 +1093,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/payments/Formatter.java` | ported | `CurrencyFormatting`, `CurrencyFormatOptions` and `MobileCoin.Format` expose locale, grouping, symbol and rounding behavior. |
 | `api/payments/FormatterOptions.java` | ported | `CurrencyFormatting`, `CurrencyFormatOptions` and `MobileCoin.Format` expose locale, grouping, symbol and rounding behavior. |
 | `api/payments/Money.java` | ported | `MobileCoin` uses an arbitrary-precision signed picomob value and exposes exact arithmetic, local encoding and checked transaction conversion. |
-| `api/payments/PaymentsConstants.java` | open | Storage validates the payment entropy length. A complete audit of the mnemonic and short display defaults is pending. |
+| `api/payments/PaymentsConstants.java` | ported | `PaymentsConstants` defines the entropy length, recovery word count and compact display precision. Storage validation uses the same entropy length. |
 | `api/payments/UnsupportedCurrencyException.java` | not applicable | The pinned tree has no caller of this exception. Managed fiat formatting accepts a currency culture. |
 | `api/profiles/AvatarUploadParams.java` | ported | Stage 9b avatar upload form and fields. |
 | `api/profiles/ProfileAndCredential.java` | ported | Wraps profile response and locally verified profile key credential. |
@@ -1184,7 +1197,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/subscriptions/PayPalCreatePaymentIntentResponse.kt` | ported | `SubscriptionModels.cs` exposes the payment response fields and derives the Stripe identifier. |
 | `api/subscriptions/PayPalCreatePaymentMethodResponse.kt` | ported | `SubscriptionModels.cs` exposes the payment response fields and derives the Stripe identifier. |
 | `api/subscriptions/StripeClientSecret.kt` | ported | `SubscriptionModels.cs` exposes the payment response fields and derives the Stripe identifier. |
-| `api/subscriptions/SubscriberId.java` | ported | `SubscriberId` generates and encodes the 32-byte caller token. Equality and raw byte export still require a body-level review. |
+| `api/subscriptions/SubscriberId.java` | ported | `SubscriberId` generates, encodes and restores the 32-byte token, compares equivalent values and exports an independent copy for storage. |
 | `api/svr/SecureValueRecovery.kt` | intentionally replaced | The managed SVR2 API exposes backup, expose, restore and delete with cancellation and typed results. SVRB has a separate managed client. |
 | `api/svr/SecureValueRecoveryV2.kt` | ported | Stage 9b PIN backup and restore, with exposure state persisted before finishing through the account manager. |
 | `api/svr/SecureValueRecoveryV3.kt` | ported | Stage 9b credential fetch matches the pinned app's legacy SVR3 surface. |

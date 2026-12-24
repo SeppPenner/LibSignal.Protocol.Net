@@ -26,6 +26,24 @@ public sealed class DonationsServiceTests
     private static readonly SubscriberId Subscriber = new(new byte[32]);
     private static readonly string SubscriptionPath = "/v1/subscription/" + Subscriber.Serialize();
 
+    /// <summary>Restores a padded subscriber identifier and preserves its value through caller buffer changes.</summary>
+    [TestMethod]
+    public void SubscriberIdentifierRoundTrip()
+    {
+        byte[] source = Enumerable.Repeat((byte)255, 32).ToArray();
+        var id = new SubscriberId(source);
+        string encoded = id.Serialize();
+        Assert.AreEqual("__________________________________________8=", encoded);
+        var restored = SubscriberId.Parse(encoded);
+        Assert.AreEqual(id, restored);
+        Assert.AreEqual(id.GetHashCode(), restored.GetHashCode());
+        CollectionAssert.AreEqual(source, restored.ToByteArray());
+        Array.Clear(source);
+        Array.Clear(restored.ToByteArray());
+        Assert.AreEqual(encoded, restored.Serialize());
+        Assert.AreNotEqual(new SubscriberId(source), restored);
+    }
+
     /// <summary>Passes the acquired permit to each of the three operations that requires it.</summary>
     [TestMethod]
     [DataRow("subscriber", "PUT", "/v1/subscription/", "")]

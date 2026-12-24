@@ -17,7 +17,7 @@ using LibSignal.Net;
 namespace LibSignal.Service.Payments;
 
 /// <summary>A 32-byte identifier and bearer secret for a donation subscriber.</summary>
-public sealed class SubscriberId
+public sealed class SubscriberId : IEquatable<SubscriberId>
 {
     private readonly byte[] bytes;
 
@@ -32,8 +32,32 @@ public sealed class SubscriberId
     /// <summary>Creates a random subscriber identifier.</summary>
     public static SubscriberId Generate() => new(RandomNumberGenerator.GetBytes(32));
 
+    /// <summary>Restores a subscriber identifier from its persisted base64 representation.</summary>
+    public static SubscriberId Parse(string serialized)
+    {
+        ArgumentNullException.ThrowIfNull(serialized);
+        return new SubscriberId(ServiceResponseMapper.DecodeBase64(serialized.Replace('-', '+').Replace('_', '/')));
+    }
+
     /// <summary>Encodes the identifier in padded, URL-safe base64.</summary>
     public string Serialize() => Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_');
+
+    /// <summary>Returns a copy of the subscriber identifier for encrypted storage.</summary>
+    public byte[] ToByteArray() => (byte[])bytes.Clone();
+
+    /// <inheritdoc/>
+    public bool Equals(SubscriberId? other) => other is not null && CryptographicOperations.FixedTimeEquals(bytes, other.bytes);
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is SubscriberId other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.AddBytes(bytes);
+        return hash.ToHashCode();
+    }
 
     internal string Path => "/v1/subscription/" + Serialize();
 }
