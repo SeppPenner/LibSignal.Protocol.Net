@@ -530,11 +530,11 @@ sanitizer before writing ciphertext.
 
 ## Stage 9b verification
 
-Debug and Release build with zero warnings. Each configuration passes 2,246 unit
-cases and 84 interop cases, with zero skips. Stage 9b adds 76 managed unit cases.
+Debug and Release build with zero warnings. Each configuration passes 2,256 unit
+cases and 84 interop cases, with zero skips. Stage 9b adds 86 managed unit cases.
 
 The service WebSocket wraps the managed chat connection. The adapter exposes connection
-state, health callbacks, keepalive leases, delivery batches and acknowledgement callbacks.
+state transitions, health callbacks, keepalive leases, delivery batches and acknowledgement callbacks.
 `PushServiceSocket` accepts separate HTTPS clients for service, storage and CDN authorities.
 `ServiceEndpoints` provides the Android production and staging direct authorities and
 the production circumvention catalogs for the service, storage and CDNs 0, 2 and 3.
@@ -575,7 +575,7 @@ enclave tests in `EnclaveClientTests`.
 | `ContentRange_parse_Test`, `ContentRange_parse_withInvalidStrings_Test`, `GroupMismatchedDevicesTest`, `GroupStaleDevicesTest` | `ServiceTransportTests` checks the same valid range, six invalid inputs, and group device error payloads. |
 | `CredentialsProviderTest` | The managed tests cover primary and linked usernames and the absence of an ACI. `Username` is nullable in C#. The REST helper falls back to the phone number for registration. |
 | `NetworkResultTest` | The managed tests cover the four result cases, propagation, success-only mapping and chaining, and cancellation. The Android error observer tests exercise its Kotlin callback API. |
-| `SignalWebSocketTest`, `LibSignalChatConnectionTest` | The loopback tests cover the existing-connection read precondition, connection cancellation, upgrade errors, health callbacks, direct routes, keepalive leases, delivery batch boundaries and acknowledgements. Existing `LiveSignalTests` cover concurrent replies and native chat closures. Android listener ordering, idle deferral during delivery, logging and the remaining connection-race permutations still need a case-by-case audit. |
+| `SignalWebSocketTest`, `LibSignalChatConnectionTest` | `ServiceTransportTests` and `ServiceWebSocketLifecycleTests` cover state listener order, precondition and timeout for reads, cancellation and late connection results, shared connection success and failure with queued sends, reverse-order replies, upgrade errors, health callbacks, leases, idle deferral during delivery, and acknowledgements after interruption and replacement. RxJava subscription and JVM logger stack-trace assertions exercise Android runtime behavior. |
 | `DigestingRequestBodyTest`, `DigestingUploadStreamTest` | `ServiceApiTests` compares the original and resumed ciphertext, SHA-256 digest and optional incremental MAC. The managed uploader prepares a seekable ciphertext snapshot. Android single-pass chunk router tests for ordering, progress and cancellation do not yet have equivalent managed cases. |
 | `BlacklistingTrustManagerTest` | `ServiceTrustTests` uses the 16 Android certificates to verify the configured denylist and checks that platform trust failures propagate. JVM trust-manager cache assertions are specific to its delegate. |
 | `SecondaryProvisioningCipherTest` | `ServiceProvisioningTests` exercises the typed link and registration ciphers. `ServiceApiTests` exercises the legacy provisional socket, and `SignalProvisioningSessionTests` covers the hybrid gRPC flow. |

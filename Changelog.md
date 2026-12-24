@@ -53,6 +53,8 @@ Change history
 
   Add Signal-Android's country-specific and combined HTTPS front catalogs for service, storage and CDN traffic, using the Android trust anchors and separate TLS and HTTP authorities.
 
+  Publish ordered service WebSocket state transitions and share the connection result with queued requests. Verify idle shutdown during delivery, disconnect races, and the lifetime of acknowledgements on displaced connections.
+
   Verify SGX collateral masks, certificate paths and signing keys. Expand chat message response coverage and reject malformed device mismatches and invalid sync-send responses.
 
   Port backup unit cases covering chat styles, quotes, link previews, reactions, stickers, shared contacts, gift badges, folders, notification profiles, timestamps and encrypted framing. Record upstream test module coverage in the porting ledger.

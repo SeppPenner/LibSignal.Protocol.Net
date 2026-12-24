@@ -9,8 +9,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using LibSignal.Net;
 using LibSignal.Service.Messages;
@@ -25,6 +27,8 @@ public sealed class SignalWebSocket : IAsyncDisposable
 {
     private readonly SemaphoreSlim lifecycle = new(1, 1);
     private readonly object connectionAttemptLock = new();
+    private readonly object stateLock = new();
+    private readonly HashSet<ChannelWriter<WebSocketConnectionState>> stateListeners = [];
     private readonly WebSocketFactory factory;
     private readonly Func<bool> canConnect;
     private readonly IHealthMonitor? healthMonitor;
@@ -33,10 +37,13 @@ public sealed class SignalWebSocket : IAsyncDisposable
     private readonly ITimer? idleTimer;
     private readonly HashSet<string> keepAliveTokens = new(StringComparer.Ordinal);
     private CancellationTokenSource? connectionAttempt;
+    private TaskCompletionSource<LibSignalChatConnection>? pendingConnection;
+    private long connectionGeneration;
     private long lastUse;
     private volatile LibSignalChatConnection? current;
     private volatile WebSocketConnectionState state;
     private bool disposed;
+    private bool stateCompleted;
 
     /// <summary>Creates a service socket using the supplied chat connection factory.</summary>
     public SignalWebSocket(WebSocketFactory factory, bool identified, IHealthMonitor? healthMonitor = null,
@@ -82,6 +89,32 @@ public sealed class SignalWebSocket : IAsyncDisposable
             return snapshot == WebSocketConnectionState.Connected && current?.Connection.Completion is
                 { IsCompletedSuccessfully: true } completion
                 ? FailureState(completion.Result) : snapshot;
+        }
+    }
+
+    /// <summary>Observes the current state and subsequent transitions in order until the socket is disposed.</summary>
+    public async IAsyncEnumerable<WebSocketConnectionState> WatchStateAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var channel = Channel.CreateUnbounded<WebSocketConnectionState>(new UnboundedChannelOptions { SingleReader = true });
+        lock (stateLock)
+        {
+            channel.Writer.TryWrite(state);
+            if (stateCompleted)
+                channel.Writer.TryComplete();
+            else
+                stateListeners.Add(channel.Writer);
+        }
+
+        try
+        {
+            await foreach (WebSocketConnectionState transition in channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+                yield return transition;
+        }
+        finally
+        {
+            lock (stateLock)
+                stateListeners.Remove(channel.Writer);
         }
     }
 
@@ -211,8 +244,7 @@ public sealed class SignalWebSocket : IAsyncDisposable
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await CancelConnectionAttemptAsync().ConfigureAwait(false);
-        await lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await BeginCloseAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await CloseConnectionAsync().ConfigureAwait(false);
@@ -226,8 +258,7 @@ public sealed class SignalWebSocket : IAsyncDisposable
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
-        await CancelConnectionAttemptAsync().ConfigureAwait(false);
-        await lifecycle.WaitAsync().ConfigureAwait(false);
+        await BeginCloseAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (disposed)
@@ -238,6 +269,13 @@ public sealed class SignalWebSocket : IAsyncDisposable
         }
         finally
         {
+            lock (stateLock)
+            {
+                stateCompleted = true;
+                foreach (var listener in stateListeners)
+                    listener.TryComplete();
+                stateListeners.Clear();
+            }
             lifecycle.Release();
         }
     }
@@ -252,12 +290,58 @@ public sealed class SignalWebSocket : IAsyncDisposable
         return current ?? throw new IOException("No open connection.");
     }
 
-    private async Task<LibSignalChatConnection> GetConnectionAsync(CancellationToken token)
+    private Task<LibSignalChatConnection> GetConnectionAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        TaskCompletionSource<LibSignalChatConnection> pending;
+        long generation;
+        lock (connectionAttemptLock)
+        {
+            if (pendingConnection is { } existing)
+                return existing.Task.WaitAsync(token);
+            pending = pendingConnection = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            generation = connectionGeneration;
+        }
+        _ = ResolveConnectionAsync(pending, generation, token);
+        return pending.Task;
+    }
+
+    private async Task ResolveConnectionAsync(TaskCompletionSource<LibSignalChatConnection> pending, long generation, CancellationToken token)
+    {
+        try
+        {
+            var connection = await OpenConnectionAsync(generation, token).ConfigureAwait(false);
+            ClearPending();
+            pending.TrySetResult(connection);
+        }
+        catch (OperationCanceledException error)
+        {
+            ClearPending();
+            pending.TrySetCanceled(error.CancellationToken);
+        }
+        catch (Exception error)
+        {
+            ClearPending();
+            pending.TrySetException(error);
+        }
+
+        void ClearPending()
+        {
+            lock (connectionAttemptLock)
+                if (ReferenceEquals(pending, pendingConnection))
+                    pendingConnection = null;
+        }
+    }
+
+    private async Task<LibSignalChatConnection> OpenConnectionAsync(long generation, CancellationToken token)
     {
         await lifecycle.WaitAsync(token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
+            lock (connectionAttemptLock)
+                if (generation != connectionGeneration)
+                    throw new OperationCanceledException("The pending service connection was disconnected.");
             if (!canConnect())
                 throw new WebSocketUnavailableException();
 
@@ -268,28 +352,38 @@ public sealed class SignalWebSocket : IAsyncDisposable
             }
 
             await CloseConnectionAsync().ConfigureAwait(false);
-            state = WebSocketConnectionState.Connecting;
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
             lock (connectionAttemptLock)
+            {
+                if (generation != connectionGeneration)
+                    throw new OperationCanceledException("The pending service connection was disconnected.");
                 connectionAttempt = attempt;
+            }
+            PublishState(WebSocketConnectionState.Connecting);
             try
             {
                 ChatConnection connection = await factory(attempt.Token).ConfigureAwait(false);
+                if (attempt.IsCancellationRequested)
+                {
+                    await connection.DisposeAsync().ConfigureAwait(false);
+                    attempt.Token.ThrowIfCancellationRequested();
+                }
                 var adapter = new LibSignalChatConnection(connection, healthMonitor, IsIdentified);
                 current = adapter;
-                state = WebSocketConnectionState.Connected;
+                PublishState(WebSocketConnectionState.Connected);
+                _ = ObserveCompletionAsync(adapter);
                 ResetIdleDeadline();
                 return adapter;
             }
             catch (SignalUpgradeException error) when (error.IsServerRejection)
             {
-                state = FailureState(error);
+                PublishState(FailureState(error));
                 var headers = error.Headers.SelectMany(pair => pair.Value.Select(value => $"{pair.Key}: {value}")).ToArray();
                 throw new ServiceStatusException(new ChatResponse((int)error.StatusCode, null, headers, null));
             }
             catch (Exception error)
             {
-                state = FailureState(error);
+                PublishState(FailureState(error));
                 throw;
             }
             finally
@@ -304,10 +398,44 @@ public sealed class SignalWebSocket : IAsyncDisposable
         }
     }
 
-    private Task CancelConnectionAttemptAsync()
+    private Task BeginCloseAsync(CancellationToken token)
     {
         lock (connectionAttemptLock)
-            return connectionAttempt?.CancelAsync() ?? Task.CompletedTask;
+        {
+            connectionGeneration++;
+            pendingConnection = null;
+            Task entered = lifecycle.WaitAsync(token);
+            if (connectionAttempt is { } attempt)
+                _ = attempt.CancelAsync();
+            return entered;
+        }
+    }
+
+    private async Task ObserveCompletionAsync(LibSignalChatConnection adapter)
+    {
+        Exception? error = await adapter.Connection.Completion.ConfigureAwait(false);
+        await lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (ReferenceEquals(adapter, current))
+                PublishState(FailureState(error));
+        }
+        finally
+        {
+            lifecycle.Release();
+        }
+    }
+
+    private void PublishState(WebSocketConnectionState next)
+    {
+        lock (stateLock)
+        {
+            if (state == next)
+                return;
+            state = next;
+            foreach (var listener in stateListeners)
+                listener.TryWrite(next);
+        }
     }
 
     private void ResetIdleDeadline()
@@ -342,7 +470,7 @@ public sealed class SignalWebSocket : IAsyncDisposable
     {
         if (current is not { } adapter)
             return;
-        state = WebSocketConnectionState.Disconnecting;
+        PublishState(WebSocketConnectionState.Disconnecting);
         current = null;
         if (!disposed)
             idleTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -352,7 +480,7 @@ public sealed class SignalWebSocket : IAsyncDisposable
         }
         finally
         {
-            state = WebSocketConnectionState.Disconnected;
+            PublishState(WebSocketConnectionState.Disconnected);
         }
     }
 
