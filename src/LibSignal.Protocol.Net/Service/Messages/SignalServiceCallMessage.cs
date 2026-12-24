@@ -153,6 +153,10 @@ public sealed record SignalServiceCallMessage
     /// <summary>The timestamp associated with an outgoing group call message.</summary>
     public ulong? Timestamp { get; init; }
 
+    /// <summary>Whether the calling payload requests immediate delivery.</summary>
+    public bool IsUrgent => Offer is not null || Hangup is not null ||
+        Opaque?.Urgency == Wire.Types.Opaque.Types.Urgency.HandleImmediately;
+
     /// <summary>Reads call signaling, applying the Android receive order for conflicting fields.</summary>
     public static SignalServiceCallMessage FromProto(Wire value)
     {

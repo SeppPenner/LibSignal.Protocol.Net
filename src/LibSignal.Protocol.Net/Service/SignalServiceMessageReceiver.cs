@@ -68,9 +68,9 @@ public sealed class SignalServiceMessageReceiver(ISignalServiceDataStore stores,
         if (!envelope.HasContent)
             return new ReceivedServiceMessage.Empty(envelope.Clone());
 
-        var target = envelope.HasDestinationServiceIdBinary
-            ? ServiceId.ParseBinary(envelope.DestinationServiceIdBinary.Span)
-            : envelope.HasDestinationServiceId ? ServiceId.Parse(envelope.DestinationServiceId) : stores.Aci.ToServiceId();
+        var target = envelope.HasDestinationServiceIdBinary || envelope.HasDestinationServiceId
+            ? ServiceIdentifiers.Parse(envelope.DestinationServiceId, envelope.DestinationServiceIdBinary.Span)
+            : stores.Aci.ToServiceId();
         if (target is not { } destination || (destination != stores.Aci.ToServiceId() && destination != stores.Pni?.ToServiceId()))
             return new ReceivedServiceMessage.Invalid(new EnvelopeContentValidator.Result.Invalid("Invalid envelope destination."));
 

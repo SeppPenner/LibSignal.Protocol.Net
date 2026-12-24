@@ -178,7 +178,7 @@ public static class EnvelopeContentValidator
         if (sync.CallEvent is { HasCallId: true, HasConversationId: true } call)
         {
             if (call.Type is SyncMessage.Types.CallEvent.Types.Type.AudioCall or SyncMessage.Types.CallEvent.Types.Type.VideoCall &&
-                Aci.ParseBinary(call.ConversationId.Span) is null)
+                ServiceIdentifiers.ParseAci(null, call.ConversationId.Span) is null)
                 return Invalid("Invalid one-to-one call conversation identifier.");
             if (call.Type == SyncMessage.Types.CallEvent.Types.Type.AdHocCall &&
                 call.Event == SyncMessage.Types.CallEvent.Types.Event.Observed &&
@@ -241,9 +241,8 @@ public static class EnvelopeContentValidator
     private static bool ValidAci(string legacy, ByteString binary) =>
         MessageConversions.ParseAci(legacy, binary) is { } aci && aci.Uuid != Guid.Empty;
 
-    private static bool ValidPni(ByteString binary) => binary.Length == 16
-        ? new Guid(binary.Span, bigEndian: true) != Guid.Empty
-        : Pni.ParseBinary(binary.Span) is { } pni && pni.Uuid != Guid.Empty;
+    private static bool ValidPni(ByteString binary) =>
+        ServiceIdentifiers.ParsePni(null, binary.Span) is { } pni && pni.Uuid != Guid.Empty;
 
     private static bool ValidServiceId(ServiceId? value) => value.HasValue && value.Value.Uuid != Guid.Empty;
 

@@ -295,5 +295,5 @@ public sealed class SignalServiceSyncMessage
 internal static class LinkedDeviceConversions
 {
     internal static ServiceId? ParseServiceId(string legacy, ByteString binary) =>
-        binary.IsEmpty ? ServiceId.Parse(legacy) : ServiceId.ParseBinary(binary.Span);
+        ServiceIdentifiers.Parse(legacy, binary.Span);
 }

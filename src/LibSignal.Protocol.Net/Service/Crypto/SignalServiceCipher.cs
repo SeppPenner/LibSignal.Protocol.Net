@@ -192,9 +192,7 @@ public sealed class SignalServiceCipher
         if (!envelope.HasContent)
             return null;
 
-        ServiceId? source = envelope.HasSourceServiceIdBinary
-            ? ServiceId.ParseBinary(envelope.SourceServiceIdBinary.Span)
-            : ServiceId.Parse(envelope.SourceServiceId);
+        ServiceId? source = ServiceIdentifiers.Parse(envelope.SourceServiceId, envelope.SourceServiceIdBinary.Span);
         bool sealedSender = envelope.Type == Envelope.Types.Type.UnidentifiedSender;
         bool needsReceipt = sealedSender && source is null;
         string? e164 = null;

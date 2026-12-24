@@ -632,6 +632,8 @@ The Groups v2 change passes 2,504 unit cases and 84 interop cases in each
 configuration, with zero warnings or skips.
 The account workflow change passes 2,517 unit cases and 84 interop cases in
 each configuration, with zero warnings or skips.
+The messaging follow-up passes 2,521 unit cases and 84 interop cases in
+each configuration, with zero warnings or skips.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
@@ -669,7 +671,7 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/storage/SignalStorageCipherTest.java` | ported | Checks cipher symmetry and wrong-key rejection. |
 | `api/storage/SignalContactRecordTest.java` | ported | Checks contact equality and hash behavior using distinct key buffers. |
 | `api/kbs/MasterKeyTest.java` | ported | Uses the existing `SvrKey` type. The span constructor rejects both missing and incorrectly sized input with `ArgumentException`. |
-| `api/SignalServiceMessageSender.java` | partially ported | Individual and sender-key fan-out, direct data, edit, story, receipt, typing and call models, attachment uploads, retries, and sent transcripts. Android event listeners, REST fallback, specialized story recipient sync, and some sync convenience workflows remain open. |
+| `api/SignalServiceMessageSender.java` | partially ported | Individual and sender-key fan-out, direct and group data, edits, stories, receipts, typing and calls, attachment uploads, retries, sent transcripts, and story recipient and identity-verification sync. An injected REST socket provides fallback. Android RxJava listeners and request-wide send events are absent. |
 | `api/SignalServiceMessageReceiver.java` | ported | Downloads attachments, archived media, profiles, group avatars, stickers, backups, and link and sync data. The C# receiver also processes delivered envelopes. |
 | `api/crypto/SignalServiceCipher.java` | ported | Stage 9a cipher extended with shared session locking and sender metadata for retry receipts. |
 | `api/crypto/SignalServiceCipherResult.kt` | ported | Returns decrypted content and authenticated metadata. |
@@ -683,13 +685,13 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/SignalServiceSenderKeyStore.java` | ported | Stores sender keys and per-device distribution history. |
 | `api/SignalServiceSessionStore.java` | ported | Finds active sessions and archives superseded sessions. |
 | `api/SignalSessionLock.java` | ported | Asynchronous lock with a disposable lease. |
-| `api/messages/EnvelopeContentValidator.kt` | partially ported | Stage 9a validator is called by the receive pipeline. A rule-by-rule comparison remains open. |
+| `api/messages/EnvelopeContentValidator.kt` | ported | Checks Android plaintext, envelope, data, story, edit, receipt, typing, call and linked-device sync rules before processing the message. |
 | `api/messages/multidevice/DeviceContact.kt` | ported | Stage 9a contact framing model. |
 | `api/messages/multidevice/DeviceContactAvatar.kt` | ported | Stage 9a bounded inline avatar stream. |
 | `api/messages/multidevice/DeviceContactsReader.kt` | ported | Stage 9a reader advances past unread avatar bytes. |
 | `api/messages/multidevice/DeviceContactsWriter.kt` | ported | Stage 9a writer frames contacts and inline avatar data. |
 | `api/messages/multidevice/DeviceContactsReaderTest.kt` | ported | Stage 9a `DeviceContactsTests` checks round trips and stream alignment. |
-| `api/messages/EnvelopeContentValidatorTest.kt` | partially ported | Stage 9a `EnvelopeContentValidatorTests` exercises validation. Coverage of the full Android test inventory remains open. |
+| `api/messages/EnvelopeContentValidatorTest.kt` | ported | Stage 9a `EnvelopeContentValidatorTests` combines the Android cases into table-driven fixtures. |
 | `src/main/protowire/MessageProcessing.proto` | ported | Stage 9a generated schema used by the receive pipeline to persist complete messages. |
 | `api/groupsv2/ChangeSetModifier.java` | ported | Shared change reconciliation operates on the corresponding encrypted and decrypted actions. |
 | `api/groupsv2/ClientZkOperations.java` | ported | Creates auth, profile, and receipt presentations with existing zkgroup APIs. |

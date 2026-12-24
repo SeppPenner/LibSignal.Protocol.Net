@@ -72,6 +72,90 @@ public sealed class ServiceMessagingPipelineTests
         Assert.IsEmpty(alice.Inbox);
     }
 
+    /// <summary>Tries an alternative anonymous authorization before using the identified route.</summary>
+    [TestMethod]
+    [DataRow(1, true)]
+    [DataRow(2, false)]
+    public async Task FallsBackAfterAnonymousAuthorizationRejection(int rejected, bool unidentified)
+    {
+        var network = new Network { RejectAnonymousSends = rejected };
+        var alice = network.Add();
+        var bob = network.Add();
+        var first = SealedSenderAccess.ForRecipient(alice.Certificate, new UnidentifiedAccess(new byte[16]));
+        var fallback = SealedSenderAccess.Unrestricted(alice.Certificate);
+        var sent = Assert.IsInstanceOfType<SendMessageResult.Success>(
+            await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "fallback" },
+                new(Access: first, FallbackAccess: fallback)));
+        Assert.AreEqual(rejected, network.RejectedAnonymousSends);
+        Assert.AreEqual(unidentified, sent.Unidentified);
+        var message = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox.Single());
+        Assert.AreEqual(unidentified, message.Metadata.EnvelopeMetadata.SealedSender);
+        Assert.AreEqual("fallback", message.Content.DataMessage.Body);
+    }
+
+    /// <summary>Preserves the reply setting in a sent story's linked-device transcript.</summary>
+    [TestMethod]
+    public async Task SyncsStoryDistributionManifest()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        alice.Store.IsMultiDevice = true;
+        var linked = network.Add(alice.Identity, device: 2);
+        var bob = network.Add();
+        var manifest = new[] { new LibSignal.Service.Messages.Multidevice.SignalServiceStoryMessageRecipient(bob.Id, ["distribution"], false) };
+        var results = await alice.Sender.SendGroupStoryAsync(Guid.NewGuid(), [bob.Id], Timestamp,
+            new SignalServiceStoryMessage { TextAttachment = new SignalServiceTextAttachment { Text = "story" } },
+            alice.Certificate, manifest);
+        Assert.HasCount(1, results);
+        var story = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox.Last());
+        Assert.AreEqual("story", story.Content.StoryMessage.TextAttachment.Text);
+        var transcript = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox.Single()).Content.SyncMessage.Sent;
+        Assert.AreEqual("story", transcript.StoryMessage.TextAttachment.Text);
+        var recipient = transcript.StoryMessageRecipients.Single();
+        Assert.AreEqual(bob.Id, ServiceIdentifiers.Parse(null, recipient.DestinationServiceIdBinary.Span));
+        Assert.IsTrue(recipient.HasIsAllowedToReply);
+        Assert.IsFalse(recipient.IsAllowedToReply);
+        Assert.AreEqual("distribution", recipient.DistributionListIds.Single());
+    }
+
+    /// <summary>Routes a message addressed to the PNI through its protocol identity store.</summary>
+    [TestMethod]
+    public async Task ReceivesThroughPniStore()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        var pni = new Pni(Guid.NewGuid());
+        var pniKeys = IdentityKeyPair.Generate();
+        var pniStore = new InMemorySignalServiceAccountDataStore(pniKeys, 124);
+        var bobStores = new InMemorySignalServiceDataStore(bob.Identity.Aci, bob.Store, pni, pniStore);
+        var keyPair = KeyPair.Generate();
+        var signed = new SignedPreKeyRecord(1, new Timestamp(Timestamp), keyPair,
+            pniKeys.PrivateKey.CalculateSignature(keyPair.PublicKey.Serialize()));
+        var pq = KyberPreKeyRecord.Generate(KemKeyType.Kyber1024, 2, pniKeys.PrivateKey);
+        await pniStore.SaveSignedPreKeyAsync(signed.Id, signed);
+        await pniStore.SaveLastResortKyberPreKeyAsync(pq.Id, pq);
+        var bundle = new PreKeyBundle(124, bob.Device, null, signed.Id, signed.PublicKey, signed.Signature.Span,
+            pq.Id, pq.PublicKey, pq.Signature.Span, pniKeys.IdentityKey);
+        var remote = pni.ToServiceId().ToProtocolAddress(bob.Device);
+        var source = alice.Id.ToProtocolAddress(alice.Device);
+        await new SignalSessionBuilder(source, remote, alice.Store).ProcessAsync(bundle, Now);
+        var encrypted = await new SignalServiceCipher(alice.Id, alice.Device, alice.Store).EncryptAsync(remote,
+            EnvelopeContent.Encrypted(new Content { DataMessage = new() { Timestamp = Timestamp, Body = "pni" } }), Now);
+        var envelope = new Envelope
+        {
+            Type = Envelope.Types.Type.PrekeyMessage, ClientTimestamp = Timestamp, ServerTimestamp = Timestamp + 1,
+            SourceServiceIdBinary = ByteString.CopyFrom(alice.Id.ToBinary()), SourceDeviceId = alice.Device.Value,
+            DestinationServiceIdBinary = ByteString.CopyFrom(pni.ToBinary()), Content = ByteString.CopyFrom(encrypted.Content.Span)
+        };
+        var result = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(
+            await new SignalServiceMessageReceiver(bobStores, bob.Device, []).ReceiveAsync(envelope, Timestamp + 2));
+        Assert.AreEqual(pni.ToServiceId(), result.Metadata.EnvelopeMetadata.DestinationServiceId);
+        Assert.AreEqual("pni", result.Content.DataMessage.Body);
+        Assert.IsNull(await bob.Store.LoadSessionAsync(source));
+        Assert.IsNotNull(await pniStore.LoadSessionAsync(source));
+    }
+
     /// <summary>Repairs both missing devices and changed registrations before resending.</summary>
     [TestMethod]
     [DataRow(false)]
@@ -161,10 +245,10 @@ public sealed class ServiceMessagingPipelineTests
         await bob.Sender.SendRetryReceiptAsync(alice.Id, Timestamp + 3, failure.RetryReceipt);
         var report = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(alice.Inbox.Last());
         Assert.IsNotNull(report.DecryptionError);
-        Assert.IsTrue(await alice.Sender.ApplyRetryReceiptAsync(bob.Id, bob.Device, report.DecryptionError));
-        await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp + 2, Body = "recovered" });
+        await alice.Sender.ResendForRetryAsync(bob.Id, bob.Device, report.DecryptionError, Timestamp + 2,
+            new Content { DataMessage = new() { Timestamp = Timestamp + 2, Body = "lost" } });
         var recovered = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox.Last());
-        Assert.AreEqual("recovered", recovered.Content.DataMessage.Body);
+        Assert.AreEqual("lost", recovered.Content.DataMessage.Body);
     }
 
     /// <summary>Returns the original proof or rate-limit status so the app can decide when to retry.</summary>
@@ -240,6 +324,8 @@ public sealed class ServiceMessagingPipelineTests
         internal Dictionary<(ServiceId Id, DeviceId Device), Client> Clients { get; } = [];
         internal int DeviceErrors { get; set; }
         internal int? RejectedStatus { get; init; }
+        internal int RejectAnonymousSends { get; init; }
+        internal int RejectedAnonymousSends { get; set; }
 
         internal Client Add(ClientIdentity? identity = null, int device = 1, uint registration = 113)
         {
@@ -271,6 +357,11 @@ public sealed class ServiceMessagingPipelineTests
         {
             if (network.RejectedStatus is { } rejection)
                 throw Status(destination, rejection, """{"token":"challenge","options":["captcha"]}""");
+            if (authorization is not null && network.RejectedAnonymousSends < network.RejectAnonymousSends)
+            {
+                network.RejectedAnonymousSends++;
+                throw Status(destination, 401, "{}");
+            }
             var targets = network.Clients.Values.Where(client => client.Id == destination && client != sender).ToArray();
             byte[] missing = targets.Where(target => !messages.Any(message => message.DeviceId == target.Device))
                 .Select(client => client.Device.Value).ToArray();

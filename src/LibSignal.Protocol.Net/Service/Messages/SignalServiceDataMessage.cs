@@ -458,7 +458,7 @@ internal static class MessageConversions
         BodyRange.AssociatedValueOneofCase.MentionAci or BodyRange.AssociatedValueOneofCase.MentionAciBinary;
 
     internal static Aci? ParseAci(string legacy, ByteString binary) =>
-        !binary.IsEmpty ? Aci.ParseBinary(binary.Span) : Aci.Parse(legacy);
+        ServiceIdentifiers.ParseAci(legacy, binary.Span);
 
     internal static Aci RequireAci(string legacy, ByteString binary) =>
         ParseAci(legacy, binary) is { } aci && aci.Uuid != Guid.Empty
