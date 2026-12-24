@@ -600,10 +600,10 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `http_client_e2e_test` | open | Body comparison pending. |
-| `pending_requests_cancelled_on_explicit_disconnect` | open | Body comparison pending. |
-| `http_client_invalid_hostname` | open | Body comparison pending. |
-| `test_default_header_merging` | open | Body comparison pending. |
+| `http_client_e2e_test` | ported | `SignalHttpTests.Http2RequestPath` sends the empty POST over pinned HTTP/2 with both prefixes and a distinct authority, then checks the response status, header and body. |
+| `pending_requests_cancelled_on_explicit_disconnect` | ported | `SignalHttpTests.CancelPendingHttp2Requests` runs ready and pending streams together and verifies explicit cancellation reaches the caller and the server. |
+| `http_client_invalid_hostname` | ported | `SignalHttpTests.InvalidHttpAuthority` checks the same invalid authority reports a request error and the service receives no request. |
+| `test_default_header_merging` | ported | `SignalHttpTests.DefaultHeaderMerging` verifies all three original header sets, including repeated values and per-request precedence, over HTTP/2. |
 
 ### `rust/net/infra/src/lib.rs`
 
