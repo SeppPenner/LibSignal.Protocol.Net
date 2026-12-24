@@ -214,6 +214,8 @@ await payments.PutSubscriptionAsync(subscriber, cancellationToken);
 
 Persist the subscriber identifier after creation. For a subscription level change, call `IdempotencyKey.Generate()` once per user action and reuse the serialized key on retries.
 
+Use `MobileCoin.ParseAmount` and `ToAmountString` for plain decimal amounts in backup payment records. Use `Serialize` and `Parse` with the stored `MOB:` picomob representation. `ToUInt64` checks that the amount fits the unsigned transaction field.
+
 ## Sanitize an MP4 attachment
 
 ```csharp
