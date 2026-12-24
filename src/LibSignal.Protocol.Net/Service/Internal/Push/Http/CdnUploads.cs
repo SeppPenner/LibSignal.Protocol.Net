@@ -124,11 +124,22 @@ public sealed class CdnUploads(PushServiceSocket socket)
             request.Headers.Add(Tus, TusVersion);
 
         using var response = await SendAsync(cdn, request, cancellationToken).ConfigureAwait(false);
-        if (cdn == 2 && (int)response.StatusCode == 308)
-            return ReadCdn2Range(response, length);
+        if (cdn != 2 || (int)response.StatusCode != 308)
+        {
+            if (!response.IsSuccessStatusCode)
+                throw CdnUploadException.ForOffset(await PushServiceSocket.SnapshotAsync(response, cancellationToken).ConfigureAwait(false), cdn);
+            if (cdn == 2)
+                return length;
+        }
 
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        return cdn == 2 ? length : ReadTusOffset(response, 0, length, null);
+        try
+        {
+            return cdn == 2 ? ReadCdn2Range(response, length) : ReadTusOffset(response, 0, length, null);
+        }
+        catch (MalformedServiceResponseException)
+        {
+            throw CdnUploadException.InvalidLocation(await PushServiceSocket.SnapshotAsync(response, cancellationToken).ConfigureAwait(false));
+        }
     }
 
     /// <summary>Sends the next portion of ciphertext from the stream's current position and returns the persisted offset.</summary>

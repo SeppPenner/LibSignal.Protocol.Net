@@ -91,8 +91,32 @@ public sealed class CdnEndpointTests
             {
                 var error = await Assert.ThrowsExactlyAsync<CdnUploadException>(scenario.Invoke);
                 Assert.AreEqual(status, error.StatusCode);
-                Assert.AreEqual(reason, error.Failure);
+                var expected = endpoint == nameof(CdnUploads.GetOffsetAsync) ? (cdn, status) switch
+                {
+                    (_, 429) => CdnUploadFailure.RateLimited,
+                    (2, 400) => CdnUploadFailure.InvalidRequest,
+                    (2, 404 or 410) => CdnUploadFailure.InvalidResumeLocation,
+                    (2, _) => CdnUploadFailure.Retryable,
+                    _ => CdnUploadFailure.InvalidResumeLocation
+                } : reason;
+                Assert.AreEqual(expected, error.Failure);
                 Assert.AreEqual(12L, error.RetryAfterSeconds);
+            });
+        }
+
+        if (endpoint == nameof(CdnUploads.GetOffsetAsync))
+        {
+            await VerifyAsync(503, "", async () =>
+            {
+                var error = await Assert.ThrowsExactlyAsync<CdnUploadException>(scenario.Invoke);
+                Assert.AreEqual(503, error.StatusCode);
+                Assert.AreEqual(CdnUploadFailure.Retryable, error.Failure);
+            });
+            await VerifyAsync(scenario.Status, tus ? "Upload-Offset: 15\r\n" : "Range: bytes=0-14\r\n", async () =>
+            {
+                var error = await Assert.ThrowsExactlyAsync<CdnUploadException>(scenario.Invoke);
+                Assert.AreEqual(scenario.Status, error.StatusCode);
+                Assert.AreEqual(CdnUploadFailure.InvalidResumeLocation, error.Failure);
             });
         }
 

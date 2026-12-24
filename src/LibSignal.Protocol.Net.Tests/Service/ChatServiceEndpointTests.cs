@@ -31,6 +31,7 @@ using LibSignal.Service.Proto.Groups;
 using LibSignal.Service.Proto.Provisioning;
 using LibSignal.Usernames;
 using LibSignal.ZkGroup;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.Protocol.Net.Tests.Service;
@@ -341,6 +342,72 @@ public sealed class ChatServiceEndpointTests
             else if (endpoint == nameof(KeysApi.CheckRepeatedUseKeysConsistencyAsync) && status == 409)
                 Assert.IsInstanceOfType<RepeatedUseKeysMismatchException>(rejected);
         }
+        await server;
+    }
+
+    /// <summary>Fetches a versioned profile with optional credential issuance and anonymous authorization.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task VersionedProfile(bool credential)
+    {
+        using var fake = new LocalSignalWebSocket();
+        using var unused = new LocalSignalWebSocket();
+        await using var authenticated = ServiceTransportTests.OpenChat(unused, true);
+        await using var anonymous = ServiceTransportTests.OpenChat(fake, false);
+        var issuer = ServerSecretParams.Generate(new byte[32]);
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var api = new ProfileService(authenticated, anonymous, issuer.GetPublicParams(), clock);
+        string versionPath = $"/v1/profile/{AccountId}/{ProfileKey.GetVersion(Aci)}";
+        const ulong expiration = 2 * 86400;
+        Task server = fake.RunAsync(async (ssl, upgrade, token) =>
+        {
+            Assert.DoesNotContain("authorization:", upgrade.ToLowerInvariant());
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var message = await ServiceTransportTests.ReadRequestAsync(peer, token);
+            Assert.AreEqual("GET", message.Verb);
+            Assert.IsFalse(message.HasBody);
+            CollectionAssert.Contains(message.Headers, "unidentified-access-key: AAAAAAAAAAAAAAAAAAAAAA==");
+            string response = """{"avatar":"profile/avatar"}""";
+            if (credential)
+            {
+                const string query = "?credentialType=expiringProfileKey";
+                StringAssert.StartsWith(message.Path, versionPath + "/");
+                StringAssert.EndsWith(message.Path, query);
+                string payload = message.Path[(versionPath.Length + 1)..^query.Length];
+                var request = ProfileKeyCredentialRequest.Deserialize(Convert.FromHexString(payload));
+                var issued = request.Issue(issuer, Aci, ProfileKey.GetCommitment(Aci), expiration, new byte[32]);
+                response = $$"""{"avatar":"profile/avatar","credential":"{{Convert.ToBase64String(issued.Serialize())}}"}""";
+            }
+            else
+                Assert.AreEqual(versionPath, message.Path);
+            await ServiceTransportTests.ReplyAsync(peer, message, 200, response, token);
+        });
+
+        var profile = await api.GetProfileAsync(Destination, ProfileKey, credential, SealedSendAuthorization.Unrestricted,
+            cancellationToken: fake.Token);
+        Assert.AreEqual("profile/avatar", profile.Profile.Avatar);
+        Assert.AreEqual(credential ? expiration : (ulong?)null, profile.Credential?.ExpirationTime);
+        await server;
+    }
+
+    /// <summary>Requests a sender certificate using the path that includes the account's phone number.</summary>
+    [TestMethod]
+    public async Task CertificateWithPhoneNumber()
+    {
+        using var fake = new LocalSignalWebSocket();
+        await using var chat = ServiceTransportTests.OpenChat(fake, true);
+        Task server = fake.RunAsync(async (ssl, upgrade, token) =>
+        {
+            StringAssert.Contains(upgrade, "Basic ZGV2aWNlOnNlY3JldA==");
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var request = await ServiceTransportTests.ReadRequestAsync(peer, token);
+            Assert.AreEqual("GET", request.Verb);
+            Assert.AreEqual("/v1/certificate/delivery", request.Path);
+            Assert.IsFalse(request.HasBody);
+            await ServiceTransportTests.ReplyAsync(peer, request, 200, """{"certificate":"AQI="}""", token);
+        });
+        CollectionAssert.AreEqual(new byte[] { 1, 2 }, await new CertificateApi(chat).GetSenderCertificateAsync(true, fake.Token));
         await server;
     }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of app/src/main/java/org/thoughtcrime/securesms/push/SignalServiceNetworkAccess.kt,
 // DomainFrontingTrustStore.java and DomainFrontingDigicertTrustStore.java (Signal-Android v8.40.2).
+// Fastly uses okhttp/src/commonJvmAndroid/kotlin/okhttp3/ConnectionSpec.kt (OkHttp 5.3.2).
 
 #nullable enable
 
@@ -49,6 +50,26 @@ internal static class AndroidServiceFronts
         TlsCipherSuite.TLS_RSA_WITH_AES_256_GCM_SHA384,
         TlsCipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA,
         TlsCipherSuite.TLS_RSA_WITH_AES_256_CBC_SHA
+    ];
+
+    private static readonly TlsCipherSuite[] FastlySuites =
+    [
+        TlsCipherSuite.TLS_AES_128_GCM_SHA256,
+        TlsCipherSuite.TLS_AES_256_GCM_SHA384,
+        TlsCipherSuite.TLS_CHACHA20_POLY1305_SHA256,
+        TlsCipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+        TlsCipherSuite.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        TlsCipherSuite.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+        TlsCipherSuite.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        TlsCipherSuite.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        TlsCipherSuite.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+        TlsCipherSuite.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+        TlsCipherSuite.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+        TlsCipherSuite.TLS_RSA_WITH_AES_128_GCM_SHA256,
+        TlsCipherSuite.TLS_RSA_WITH_AES_256_GCM_SHA384,
+        TlsCipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA,
+        TlsCipherSuite.TLS_RSA_WITH_AES_256_CBC_SHA,
+        TlsCipherSuite.TLS_RSA_WITH_3DES_EDE_CBC_SHA
     ];
 
     private static readonly byte[][] GoogleRoots = SignalTlsPolicy.ReadGoogleRoots();
@@ -113,7 +134,7 @@ internal static class AndroidServiceFronts
         try
         {
             return new SignalTlsPolicy(certificates.Select(certificate => certificate.RawData).ToArray(),
-                SslProtocols.Tls12 | SslProtocols.Tls13);
+                SslProtocols.Tls12 | SslProtocols.Tls13, FastlySuites);
         }
         finally
         {

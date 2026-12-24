@@ -63,6 +63,8 @@ Change history
 
   Port Android's calling, rate-limit challenge, conditional remote configuration, username lookup, re-registration provisioning and Signal Login purchase endpoints.
 
+  Add current Android registration and linked-device claiming for accounts with or without a phone number. Verify the three account proof variants, registration errors, and CDN offset recovery against local services.
+
   Verify SGX collateral masks, certificate paths and signing keys. Expand chat message response coverage and reject malformed device mismatches and invalid sync-send responses.
 
   Port backup unit cases covering chat styles, quotes, link previews, reactions, stickers, shared contacts, gift badges, folders, notification profiles, timestamps and encrypted framing. Record upstream test module coverage in the porting ledger.
