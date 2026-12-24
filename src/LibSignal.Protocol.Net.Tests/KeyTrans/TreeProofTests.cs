@@ -82,6 +82,29 @@ public sealed class TreeProofTests
         Assert.IsNull(ImplicitTree.NextMonitor([ulong.MaxValue]));
     }
 
+    /// <summary>Searches the upstream version and most-recent cases within the requested log bounds.</summary>
+    [TestMethod]
+    [DataRow(700UL, 399UL, 0U, 100UL)]
+    [DataRow(700UL, 399UL, 1U, 399UL)]
+    [DataRow(700UL, 701UL, null, 100UL)]
+    [DataRow(700UL, 399UL, null, 399UL)]
+    [DataRow(700UL, 699UL, null, 699UL)]
+    [DataRow(701UL, 700UL, null, 700UL)]
+    public void GuidesProofSearch(ulong end, ulong target, uint? desiredVersion, ulong expected)
+    {
+        const ulong start = 100;
+        var requested = new List<ulong>();
+        var tree = new ImplicitTree(start, end);
+        var (step, position) = tree.Guide(desiredVersion, id =>
+        {
+            Assert.IsTrue(start <= id && id < end);
+            requested.Add(id);
+            return id < target ? 0u : 1u;
+        });
+        Assert.AreEqual(expected, position);
+        Assert.AreEqual(expected, requested[step]);
+    }
+
     /// <summary>Exercises the upstream root, frontier, monitoring path and next monitor properties with seeded inputs.</summary>
     [TestMethod]
     [DataRow(0x5150)]

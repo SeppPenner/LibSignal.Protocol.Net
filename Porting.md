@@ -442,6 +442,16 @@ connect-state table above tracks individual cases.
 | `src/util.rs` | `SgxAttestationTests` and `SgxCollateralTests` exercise byte layouts through the managed parsers. |
 | `tests/hsm_enclave.rs` | `NoiseTests`, `NoiseInteropTests` |
 
+#### Key transparency cases
+
+| Rust case | Managed coverage |
+|---|---|
+| `rust/keytrans/src/lib.rs::monitoring_data_try_from` | `KeyTransparencyTests.StoredMonitoringBoundaries` checks all ten input combinations. It round-trips the valid representations and rejects invalid index lengths, out-of-range positions and missing or out-of-range pointers. |
+| `rust/keytrans/src/lib.rs::account_data_accepts_well_formed_store` and `account_data_rejects_malformed_stored_root` | `KeyTransparencyTests.StoredAccountRootLength` restores the well-formed 32-byte root and rejects the empty, short and long roots. |
+| `rust/keytrans/src/guide.rs::test_version_proof_guide` and `test_most_recent_proof_guide` | `TreeProofTests.GuidesProofSearch` checks all six boundaries, every requested entry's range, the returned step index and the resolved leaf. |
+| `rust/keytrans/src/log.rs::test_evaluate_batch_proof` and `test_verify_consistency_proof` | `TreeProofTests.BatchInclusion` checks the same ordered six leaves, seven proof hashes and expected root. `VerifyConsistency` checks acceptance for the original roots and rejection when either supplies the wrong root. |
+| `rust/keytrans/src/commitments.rs::test_commit` | `KeyTransparencyTests.Commitment` checks the four upstream key and value permutations against their recorded digests. |
+
 #### Backup reader cases
 
 | Rust case | Managed coverage or reason |

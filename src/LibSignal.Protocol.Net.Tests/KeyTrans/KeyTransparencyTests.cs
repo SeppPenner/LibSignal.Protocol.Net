@@ -161,6 +161,56 @@ public sealed class KeyTransparencyTests
         Assert.ThrowsExactly<KeyTransparencyException>(() => KeyMonitoringState.FromStored(stored.Aci));
     }
 
+    /// <summary>Checks every upstream monitoring index, position and pointer boundary in the stored representation.</summary>
+    [TestMethod]
+    [DataRow(32, 0UL, 0UL, true)]
+    [DataRow(0, 0UL, 0UL, false)]
+    [DataRow(31, 0UL, 0UL, false)]
+    [DataRow(33, 0UL, 0UL, false)]
+    [DataRow(32, LeftBalancedTree.MaxSize - 1, LeftBalancedTree.MaxSize - 1, true)]
+    [DataRow(32, LeftBalancedTree.MaxSize, LeftBalancedTree.MaxSize, false)]
+    [DataRow(32, 0UL, ulong.MaxValue, false)]
+    [DataRow(32, 5UL, 5UL, true)]
+    [DataRow(32, 5UL, 4UL, false)]
+    [DataRow(32, 0UL, LeftBalancedTree.MaxSize, false)]
+    public void StoredMonitoringBoundaries(int indexLength, ulong position, ulong pointer, bool valid)
+    {
+        var stored = new StoredMonitoringData
+        {
+            Index = ByteString.CopyFrom(new byte[indexLength]),
+            Pos = position,
+            Owned = true,
+            MaxObservedVersion = 1,
+        };
+        if (pointer != ulong.MaxValue)
+            stored.Ptrs[pointer] = 1;
+        if (valid)
+            Assert.AreEqual(stored, KeyMonitoringState.FromStored(stored).ToStored());
+        else
+            Assert.ThrowsExactly<KeyTransparencyException>(() => KeyMonitoringState.FromStored(stored));
+    }
+
+    /// <summary>Restores account data with a valid stored root and rejects each invalid root length.</summary>
+    [TestMethod]
+    [DataRow(32, true)]
+    [DataRow(0, false)]
+    [DataRow(31, false)]
+    [DataRow(33, false)]
+    public void StoredAccountRootLength(int size, bool valid)
+    {
+        var (_, stored, _) = Fixture();
+        stored.LastTreeHead.Root = ByteString.CopyFrom(new byte[size]);
+        if (valid)
+        {
+            KeyTransparencyAccount account = KeyTransparencyAccount.FromStored(stored);
+            Assert.AreEqual(stored.LastTreeHead.Root, account.ToStored(ValidAt).LastTreeHead.Root);
+        }
+        else
+        {
+            Assert.ThrowsExactly<KeyTransparencyException>(() => KeyTransparencyAccount.FromStored(stored));
+        }
+    }
+
     internal static (SearchResponse Search, StoredAccountData Account, VerifiedTreeHead Distinguished) Fixture() =>
         (SearchResponse.Parser.ParseFrom(Read("chat_search_response")),
             StoredAccountData.Parser.ParseFrom(Read("stored_account_data_681")),
