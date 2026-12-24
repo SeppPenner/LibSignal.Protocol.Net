@@ -19,6 +19,13 @@ public sealed class StorageService(StorageServiceApi api, StorageKey key)
 {
     private const int ReadBatchSize = 1000;
 
+    /// <summary>Downloads the latest manifest version without decrypting its contents.</summary>
+    public async Task<ulong?> GetManifestVersionAsync(CancellationToken cancellationToken = default)
+    {
+        string authorization = await api.GetAuthAsync(cancellationToken).ConfigureAwait(false);
+        return (await api.GetManifestAsync(authorization, cancellationToken).ConfigureAwait(false))?.Version;
+    }
+
     /// <summary>Downloads and decrypts the latest manifest, or returns null when none exists.</summary>
     public async Task<SignalStorageManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
     {

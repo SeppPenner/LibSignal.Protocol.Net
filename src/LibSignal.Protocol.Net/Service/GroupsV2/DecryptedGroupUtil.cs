@@ -30,19 +30,37 @@ public static class DecryptedGroupUtil
 {
     /// <summary>Returns the member ACIs in order, optionally including unknown identifiers.</summary>
     public static IReadOnlyList<Aci> GetAcis(IEnumerable<DecryptedMember> members, bool includeUnknown = false) =>
-        members.Select(member => Aci.ParseBinary(member.AciBytes.Span) ?? new Aci(Guid.Empty))
-            .Where(aci => includeUnknown || aci.Uuid != Guid.Empty).ToArray();
+        includeUnknown
+            ? members.Select(member => Aci.ParseBinary(member.AciBytes.Span) ?? new Aci(Guid.Empty)).ToArray()
+            : members.Select(member => ServiceIdentifiers.ParseAci(null, member.AciBytes.Span)).OfType<Aci>().ToArray();
 
-    /// <summary>Returns the well-formed pending member identifiers.</summary>
+    /// <summary>Returns pending member identifiers in order, with unknown ACIs for undecodable entries.</summary>
     public static IReadOnlyList<ServiceId> GetPendingIds(IEnumerable<DecryptedPendingMember> members) =>
-        ValidIds(members.Select(member => member.ServiceIdBytes));
+        members.Select(member => ServiceIdentifiers.Parse(null, member.ServiceIdBytes.Span) ??
+            new Aci(Guid.Empty).ToServiceId()).ToArray();
+
+    /// <summary>Returns the group members removed by a change.</summary>
+    public static IReadOnlyList<ServiceId> GetRemovedMemberIds(DecryptedGroupChange change) => ValidIds(change.DeleteMembers);
+
+    /// <summary>Returns the identifiers of pending invitations removed by a change when their decryption succeeded.</summary>
+    public static IReadOnlyList<ServiceId> GetRemovedPendingIds(DecryptedGroupChange change) =>
+        ValidIds(change.DeletePendingMembers.Select(member => member.ServiceIdBytes));
+
+    /// <summary>Returns the identifiers of removed or refused join requests.</summary>
+    public static IReadOnlyList<ServiceId> GetRemovedRequestingIds(DecryptedGroupChange change) =>
+        ValidIds(change.DeleteRequestingMembers);
 
     /// <summary>Returns the valid identifiers of banned members.</summary>
     public static IReadOnlySet<ServiceId> GetBannedIds(IEnumerable<DecryptedBannedMember> members) =>
         ValidIds(members.Select(member => member.ServiceIdBytes)).ToHashSet();
 
     /// <summary>Returns the editor from a decrypted change, when known.</summary>
-    public static ServiceId? GetEditor(DecryptedGroupChange change) => ServiceId.ParseBinary(change.EditorServiceIdBytes.Span);
+    public static ServiceId? GetEditor(DecryptedGroupChange? change) => change is null
+        ? null : ServiceIdentifiers.Parse(null, change.EditorServiceIdBytes.Span);
+
+    /// <summary>Returns the member identifiers in their binary storage representation.</summary>
+    public static IReadOnlySet<ByteString> GetMemberAciBytes(IEnumerable<DecryptedMember> members) =>
+        members.Select(member => member.AciBytes).ToHashSet();
 
     /// <summary>Finds the current member with the specified account identifier.</summary>
     public static DecryptedMember? FindMember(this DecryptedGroup group, Aci aci)
@@ -63,6 +81,24 @@ public static class DecryptedGroupUtil
     {
         var id = ByteString.CopyFrom(aci.ToBinary());
         return group.RequestingMembers.FirstOrDefault(member => member.AciBytes == id);
+    }
+
+    /// <summary>Checks for a pending invitation or join request addressed to either local identifier.</summary>
+    public static bool IsPendingOrRequesting(this DecryptedGroup group, Aci aci, Pni? pni = null) =>
+        group.FindPending(aci.ToServiceId()) is not null ||
+        pni is { } phone && group.FindPending(phone.ToServiceId()) is not null ||
+        group.FindRequesting(aci) is not null;
+
+    /// <summary>Removes the account from local state when it can no longer fetch a snapshot after leaving.</summary>
+    public static DecryptedGroup RemoveMember(this DecryptedGroup group, Aci aci, uint revision)
+    {
+        var id = ByteString.CopyFrom(aci.ToBinary());
+        if (!group.Members.Any(member => member.AciBytes == id))
+            return group;
+        var result = group.Clone();
+        RemoveWhere(result.Members, member => member.AciBytes == id);
+        result.Revision = revision;
+        return result;
     }
 
     /// <summary>Returns a local tombstone for a group whose data was deleted.</summary>
@@ -181,8 +217,8 @@ public static class DecryptedGroupUtil
     private static Role ValidateRole(Role role) => role is Role.Administrator or Role.Default
         ? role : throw new GroupChangeApplicationException("Invalid group member role.");
 
-    private static ServiceId[] ValidIds(IEnumerable<ByteString> ids) => ids.Select(id => ServiceId.ParseBinary(id.Span))
-        .OfType<ServiceId>().Where(id => id.Uuid != Guid.Empty).ToArray();
+    private static ServiceId[] ValidIds(IEnumerable<ByteString> ids) =>
+        ids.Select(id => ServiceIdentifiers.Parse(null, id.Span)).OfType<ServiceId>().ToArray();
 
     private static bool RemoveFirst<T>(RepeatedField<T> values, Func<T, bool> predicate)
     {
@@ -238,8 +274,8 @@ public static class GroupChangeReconstruct
                 change.NewMemberLabelAccess = access.MemberLabel;
         }
 
-        var oldMembers = previous.Members.ToDictionary(member => member.AciBytes);
-        var members = current.Members.ToDictionary(member => member.AciBytes);
+        var oldMembers = previous.Members.ToLookup(member => member.AciBytes);
+        var members = current.Members.Select(member => member.AciBytes).ToHashSet();
         var remainingInvites = current.PendingMembers.Select(member => member.ServiceIdBytes).ToHashSet();
         var removedInvites = previous.PendingMembers.Where(member => !remainingInvites.Contains(member.ServiceIdBytes))
             .Select(member => member.ServiceIdBytes).ToHashSet();
@@ -248,7 +284,7 @@ public static class GroupChangeReconstruct
             .Select(member => member.AciBytes).ToHashSet();
         foreach (var member in current.Members)
         {
-            if (oldMembers.TryGetValue(member.AciBytes, out var old))
+            if (oldMembers[member.AciBytes].LastOrDefault() is { } old)
             {
                 if (old.Role != member.Role)
                     change.ModifyMemberRoles.Add(new DecryptedModifyMemberRole { AciBytes = member.AciBytes, Role = member.Role });
@@ -273,7 +309,7 @@ public static class GroupChangeReconstruct
             }
         }
 
-        change.DeleteMembers.Add(previous.Members.Where(member => !members.ContainsKey(member.AciBytes)).Select(member => member.AciBytes));
+        change.DeleteMembers.Add(previous.Members.Where(member => !members.Contains(member.AciBytes)).Select(member => member.AciBytes));
         change.DeletePendingMembers.Add(previous.PendingMembers.Where(member => removedInvites.Contains(member.ServiceIdBytes)).Select(member =>
             new DecryptedPendingMemberRemoval { ServiceIdBytes = member.ServiceIdBytes, ServiceIdCipherText = member.ServiceIdCipherText }));
         change.DeleteRequestingMembers.Add(previous.RequestingMembers.Where(member => removedRequests.Contains(member.AciBytes)).Select(member => member.AciBytes));

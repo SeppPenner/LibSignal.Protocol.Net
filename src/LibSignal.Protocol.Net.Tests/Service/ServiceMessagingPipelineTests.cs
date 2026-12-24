@@ -14,10 +14,13 @@ using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Service;
 using LibSignal.Service.Crypto;
+using LibSignal.Service.GroupsV2;
 using LibSignal.Service.Keys;
 using LibSignal.Service.Message;
 using LibSignal.Service.Messages;
 using LibSignal.Service.Proto;
+using LibSignal.Service.Proto.Groups.Local;
+using LibSignal.ZkGroup;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.Protocol.Net.Tests.Service;
@@ -185,12 +188,12 @@ public sealed class ServiceMessagingPipelineTests
         var bob = network.Add();
         var carol = network.Add();
         var distribution = Guid.NewGuid();
-        var access = SealedSenderAccess.ForStory(alice.Certificate);
+        var access = network.Endorse(alice, bob, carol);
         for (ulong i = 0; i < 2; i++)
         {
             ulong timestamp = Timestamp + i;
             var results = await alice.Sender.SendGroupAsync(distribution, [bob.Id, carol.Id], timestamp,
-                new Content { DataMessage = new() { Timestamp = timestamp, Body = "group" } }, _ => access);
+                new Content { DataMessage = new() { Timestamp = timestamp, Body = "group" } }, access.ForGroup, access.ForIndividual);
             Assert.HasCount(2, results);
             Assert.IsTrue(results.All(result => result is SendMessageResult.Success { Unidentified: true }));
         }
@@ -216,12 +219,12 @@ public sealed class ServiceMessagingPipelineTests
         var alice = network.Add();
         var bob = network.Add();
         var distribution = Guid.NewGuid();
-        var authorization = SealedSenderAccess.ForStory(alice.Certificate);
+        var authorization = network.Endorse(alice, bob);
         var body = new Content { DataMessage = new() { Timestamp = Timestamp, Body = "group" } };
-        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp, body, _ => authorization);
+        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp, body, authorization.ForGroup, authorization.ForIndividual);
         var linked = network.Add(bob.Identity, device: 2);
         body.DataMessage.Timestamp++;
-        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp + 1, body, _ => authorization);
+        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp + 1, body, authorization.ForGroup, authorization.ForIndividual);
         Assert.AreEqual(1, network.DeviceErrors);
         Assert.HasCount(2, linked.Inbox);
         Assert.IsTrue(Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox[0]).Content.HasSenderKeyDistributionMessage);
@@ -321,6 +324,7 @@ public sealed class ServiceMessagingPipelineTests
     {
         private readonly KeyPair root = KeyPair.Generate();
         private readonly KeyPair signer = KeyPair.Generate();
+        internal ServerSecretParams GroupIssuer { get; } = ServerSecretParams.Generate(new byte[32]);
         internal Dictionary<(ServiceId Id, DeviceId Device), Client> Clients { get; } = [];
         internal int DeviceErrors { get; set; }
         internal int? RejectedStatus { get; init; }
@@ -333,6 +337,20 @@ public sealed class ServiceMessagingPipelineTests
             client.Initialize(root.PublicKey, ServerCertificate.Create(1, signer.PublicKey, root.PrivateKey), signer.PrivateKey);
             Clients[(client.Id, client.Device)] = client;
             return client;
+        }
+
+        internal GroupSendEndorsements Endorse(Client sending, params Client[] targets)
+        {
+            var group = GroupSecretParams.Generate();
+            var ids = targets.Prepend(sending).Select(client => client.Id).ToArray();
+            var state = new DecryptedGroup();
+            state.Members.Add(ids.Select(id => new DecryptedMember { AciBytes = ByteString.CopyFrom(id.ToBinary()) }));
+            ulong expires = GroupSendEndorsementsResponse.DefaultExpiration(Timestamp / 1000);
+            var key = GroupSendDerivedKeyPair.ForExpiration(expires, GroupIssuer);
+            var response = GroupSendEndorsementsResponse.Issue(ids.Select(group.EncryptServiceId), key, new byte[32]);
+            var accepted = new GroupsV2Operations(new ClientZkOperations(GroupIssuer.GetPublicParams()), 12)
+                .ForGroup(group).ReceiveEndorsements(sending.Identity.Aci, state, response, Now);
+            return new(accepted!, sending.Certificate, group);
         }
 
         public async Task<IReadOnlyList<PreKeyBundle>> GetPreKeysAsync(ServiceId destination, DeviceId device,
@@ -390,6 +408,12 @@ public sealed class ServiceMessagingPipelineTests
             CancellationToken cancellationToken = default)
         {
             var payload = SealedSenderV2SentMessage.Parse(body.Span);
+            if (authorization.Header == "group-send-token")
+            {
+                var token = GroupSendFullToken.Deserialize(Convert.FromBase64String(authorization.Value!));
+                Assert.IsTrue(token.Verify(payload.Recipients.Keys, GroupSendDerivedKeyPair.ForExpiration(token.Expiration, network.GroupIssuer),
+                    timestamp / 1000));
+            }
             var mismatches = new List<ChatDeviceMismatch>();
             foreach (var (id, recipient) in payload.Recipients)
             {

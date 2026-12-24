@@ -7,6 +7,7 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using Google.Protobuf;
 using Google.Protobuf.Collections;
@@ -16,6 +17,61 @@ using Actions = LibSignal.Service.Proto.Groups.GroupChange.Types.Actions;
 using Change = LibSignal.Service.Proto.Groups.GroupChange.Types.Actions.Types;
 
 namespace LibSignal.Service.GroupsV2;
+
+/// <summary>Fields that describe a user-visible or silent change to a group.</summary>
+public enum GroupChangeField
+{
+    /// <summary>Direct member additions.</summary>
+    Members = 3,
+    /// <summary>Removal of full members.</summary>
+    MemberRemovals = 4,
+    /// <summary>Role changes for full members.</summary>
+    MemberRoles = 5,
+    /// <summary>Profile key changes.</summary>
+    ProfileKeys = 6,
+    /// <summary>New pending invitations.</summary>
+    PendingMembers = 7,
+    /// <summary>Removal of pending invitations.</summary>
+    PendingMemberRemovals = 8,
+    /// <summary>Acceptance of pending invitations.</summary>
+    PendingMemberPromotions = 9,
+    /// <summary>An updated group title.</summary>
+    Title = 10,
+    /// <summary>An updated group avatar.</summary>
+    Avatar = 11,
+    /// <summary>An updated disappearing message timer.</summary>
+    Timer = 12,
+    /// <summary>Permissions to update group attributes.</summary>
+    AttributeAccess = 13,
+    /// <summary>Permissions to change group membership.</summary>
+    MemberAccess = 14,
+    /// <summary>Permissions to join through an invite link.</summary>
+    InviteLinkAccess = 15,
+    /// <summary>New pending join requests.</summary>
+    RequestingMembers = 16,
+    /// <summary>Removal or refusal of join requests.</summary>
+    RequestingMemberRemovals = 17,
+    /// <summary>Approval of join requests.</summary>
+    RequestingMemberApprovals = 18,
+    /// <summary>An updated invite link password.</summary>
+    InviteLinkPassword = 19,
+    /// <summary>An updated group description.</summary>
+    Description = 20,
+    /// <summary>An updated announcement-only policy.</summary>
+    AnnouncementGroup = 21,
+    /// <summary>New bans.</summary>
+    BannedMembers = 22,
+    /// <summary>Removal of existing bans.</summary>
+    BannedMemberRemovals = 23,
+    /// <summary>Acceptance of invitations addressed to a PNI.</summary>
+    PniAciPromotions = 24,
+    /// <summary>Updated group member labels.</summary>
+    MemberLabels = 26,
+    /// <summary>Permissions to set member labels.</summary>
+    MemberLabelAccess = 27,
+    /// <summary>Termination of the group.</summary>
+    TerminateGroup = 28
+}
 
 /// <summary>Reconciles pending group changes against the latest known group revision.</summary>
 public static class GroupChangeUtil
@@ -40,13 +96,30 @@ public static class GroupChangeUtil
     }
 
     /// <summary>Checks whether the change consists only of profile keys, new bans and member labels.</summary>
-    public static bool IsSilent(DecryptedGroupChange change)
+    public static bool IsSilent(DecryptedGroupChange change) => GetChangedFields(change).All(field =>
+        field is GroupChangeField.ProfileKeys or GroupChangeField.BannedMembers or GroupChangeField.MemberLabels);
+
+    /// <summary>Reports the known action fields present in a decrypted change.</summary>
+    public static IReadOnlySet<GroupChangeField> GetChangedFields(DecryptedGroupChange change)
     {
-        var copy = change.Clone();
-        copy.ModifiedProfileKeys.Clear();
-        copy.NewBannedMembers.Clear();
-        copy.ModifyMemberLabels.Clear();
-        return IsEmpty(copy);
+        var fields = new HashSet<GroupChangeField>();
+        foreach (var action in Enum.GetValues<GroupChangeField>())
+        {
+            var descriptor = DecryptedGroupChange.Descriptor.FindFieldByNumber((int)action);
+            var value = descriptor.Accessor.GetValue(change);
+            bool present = value switch
+            {
+                IList list => list.Count != 0,
+                ByteString bytes => !bytes.IsEmpty,
+                Enum mode => Convert.ToInt32(mode) != 0,
+                bool enabled => enabled,
+                IMessage => true,
+                _ => false
+            };
+            if (present)
+                fields.Add(action);
+        }
+        return fields;
     }
 
     /// <summary>Removes actions that are redundant or inapplicable against the latest state.</summary>

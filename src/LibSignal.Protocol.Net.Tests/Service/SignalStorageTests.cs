@@ -5,11 +5,17 @@
 #nullable enable
 
 using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.AccountKeys;
 using LibSignal.Core;
+using LibSignal.Protocol.Net.Tests.Net;
+using LibSignal.Service;
 using LibSignal.Service.Proto.Storage;
 using LibSignal.Service.Storage;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -159,5 +165,85 @@ public sealed class SignalStorageTests
         Assert.AreEqual(a.GetHashCode(), b.GetHashCode());
         Assert.AreNotEqual(a, c);
         Assert.AreNotEqual(a.GetHashCode(), c.GetHashCode());
+    }
+
+    /// <summary>Reads and writes encrypted service records through scoped authorization and bounded batches.</summary>
+    [TestMethod]
+    public async Task StorageWorkflow()
+    {
+        using var authorization = new LocalSignalWebSocket();
+        using var remote = new LocalSignalWebSocket();
+        using HttpClient client = ServiceApiTests.CreateHttpClient(remote);
+        await using var chat = ServiceTransportTests.OpenChat(authorization, true);
+        var api = new StorageServiceApi(chat, new PushServiceSocket(client, client, new Dictionary<uint, HttpClient>()));
+        var key = new StorageKey(KeyBytes);
+        var service = new StorageService(api, key);
+        var records = Enumerable.Range(0, 1001).Select(value =>
+        {
+            Span<byte> id = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(id, value);
+            return new StorageId(IdentifierType.Contact, id);
+        }).ToArray();
+        var opaque = new StorageId(195, ByteString.CopyFrom([1]));
+        var ikm = new RecordIkm(ByteString.CopyFrom(KeyBytes));
+        var manifest = new SignalStorageManifest(8, 3, ikm, records.Append(opaque));
+        var contact = new SignalContactRecord(records[0], new ContactRecord { GivenName = "contact" }).ToStorageRecord();
+        var wire = manifest.Encrypt(key);
+        var auth = authorization.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            for (int i = 0; i < 3; i++)
+            {
+                var request = await ServiceTransportTests.ReadRequestAsync(peer, token);
+                Assert.AreEqual("/v1/storage/auth", request.Path);
+                await ServiceTransportTests.ReplyAsync(peer, request, 200, """{"username":"store","password":"key"}""", token);
+            }
+        });
+        var load = ServiceApiTests.RunHttpAsync(remote, (head, body) =>
+        {
+            StringAssert.StartsWith(head, "GET /v1/storage/manifest HTTP/1.1");
+            StringAssert.Contains(head, "Authorization: Basic c3RvcmU6a2V5");
+            Assert.IsEmpty(body);
+            return (200, "", wire.ToByteArray());
+        });
+        var decoded = await service.GetManifestAsync(remote.Token);
+        await load;
+        Assert.IsNotNull(decoded);
+        Assert.AreEqual(1002, decoded.StorageIds.Count);
+        Assert.AreEqual(opaque, decoded.StorageIds[^1]);
+        var firstBatch = ReadBatch(0, 1000, contact.Encrypt(key, ikm));
+        var read = service.ReadRecordsAsync(decoded.StorageIds, decoded.RecordIkm, remote.Token);
+        await firstBatch;
+        await ReadBatch(1000, 1, null);
+        var result = await read;
+        CollectionAssert.AreEqual(new[] { contact, SignalStorageRecord.ForUnknown(opaque) }, result.ToArray());
+
+        var write = ServiceApiTests.RunHttpAsync(remote, (head, body) =>
+        {
+            StringAssert.StartsWith(head, "PUT /v1/storage?sendRemoteManifestOnConflict=false HTTP/1.1");
+            StringAssert.Contains(head, "Authorization: Basic c3RvcmU6a2V5");
+            var request = WriteOperation.Parser.ParseFrom(body);
+            var next = SignalStorageManifest.Decrypt(request.Manifest, key);
+            Assert.AreEqual(9UL, next.Version);
+            Assert.AreEqual(opaque, next.StorageIds[^1]);
+            Assert.AreEqual(contact, SignalStorageRecord.Decrypt(request.InsertItem.Single(), contact.Id.Type, key, next.RecordIkm));
+            Assert.AreEqual(records[1].Raw, request.DeleteKey.Single());
+            return (200, "", []);
+        });
+        await service.WriteRecordsAsync(new SignalStorageManifest(9, 3, ikm, [records[0], opaque]),
+            [contact], [records[1].Raw], cancellationToken: remote.Token);
+        await write;
+        await auth;
+
+        Task ReadBatch(int start, int count, StorageItem? item) => ServiceApiTests.RunHttpAsync(remote, (head, body) =>
+        {
+            StringAssert.StartsWith(head, "PUT /v1/storage/read HTTP/1.1");
+            var request = ReadOperation.Parser.ParseFrom(body);
+            CollectionAssert.AreEqual(records.Skip(start).Take(count).Select(record => record.Raw).ToArray(), request.ReadKey.ToArray());
+            var response = new StorageItems();
+            if (item is not null)
+                response.Items.Add(item);
+            return (200, "", response.ToByteArray());
+        });
     }
 }

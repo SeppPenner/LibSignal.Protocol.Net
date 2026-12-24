@@ -60,6 +60,13 @@ public sealed class DecryptedGroupChangeLog
 public sealed record DecryptedGroupHistoryPage(IReadOnlyList<DecryptedGroupChangeLog> Changes,
     GroupSendEndorsementsResponse? Endorsements, int? NextRevision);
 
+/// <summary>A group patch with the signed bytes to forward and the locally decoded actions.</summary>
+/// <param name="SignedChange">The signed change returned by the service.</param>
+/// <param name="Change">The decrypted change if the returned epoch is supported.</param>
+/// <param name="Endorsements">The new membership endorsements supplied by the service, when present.</param>
+public sealed record DecryptedGroupPatch(GroupChange SignedChange, DecryptedGroupChange? Change,
+    GroupSendEndorsementsResponse? Endorsements);
+
 /// <summary>Combines the Groups v2 API with group encryption, credentials and history processing.</summary>
 public sealed class GroupsV2Service(GroupsV2Api api, ClientZkOperations crypto, int maxGroupSize,
     GroupAvatarUploader? avatars = null)
@@ -113,11 +120,18 @@ public sealed class GroupsV2Service(GroupsV2Api api, ClientZkOperations crypto, 
     /// <summary>Submits a change and verifies the returned signed action sequence.</summary>
     public async Task<DecryptedGroupChange?> PatchAsync(GroupSecretParams group, Actions change,
         GroupsV2AuthorizationString authorization, ReadOnlyMemory<byte>? password = null,
+        CancellationToken cancellationToken = default) =>
+        (await PatchWithEndorsementsAsync(group, change, authorization, password, cancellationToken).ConfigureAwait(false)).Change;
+
+    /// <summary>Submits a change and returns the verified action sequence, signed bytes and any renewed endorsements.</summary>
+    public async Task<DecryptedGroupPatch> PatchWithEndorsementsAsync(GroupSecretParams group, Actions change,
+        GroupsV2AuthorizationString authorization, ReadOnlyMemory<byte>? password = null,
         CancellationToken cancellationToken = default)
     {
         var response = await api.PatchGroupAsync(change, authorization, password, cancellationToken).ConfigureAwait(false);
-        return operations.ForGroup(group).DecryptChange(response.GroupChange ??
-            throw new InvalidDataException("The groups service omitted its signed change."));
+        var signed = response.GroupChange ?? throw new InvalidDataException("The groups service omitted its signed change.");
+        return new(signed, operations.ForGroup(group).DecryptChange(signed),
+            GroupsV2Operations.GroupOperations.ParseEndorsements(response.GroupSendEndorsementsResponse));
     }
 
     /// <summary>Fetches and decrypts a page of group history.</summary>

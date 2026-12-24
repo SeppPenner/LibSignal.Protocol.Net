@@ -194,6 +194,48 @@ public sealed class DeviceContactsTests
         Assert.AreEqual("last", records[1].Name);
     }
 
+    /// <summary>Keeps contacts aligned across large and small avatars with an unadorned contact between them.</summary>
+    [TestMethod]
+    public void DifferingAvatarSizes()
+    {
+        byte[] large = Enumerable.Range(0, 10_000).Select(value => unchecked((byte)value)).ToArray();
+        byte[] small = [9, 8, 7];
+        using var wire = Write(
+            new DeviceContact(Aci, Number) { Name = "first", Avatar = new(new MemoryStream(large), large.Length, "image/*") },
+            new DeviceContact(Aci) { Name = "second" },
+            new DeviceContact(e164: Number) { Name = "third", Avatar = new(new MemoryStream(small), small.Length, "image/*") });
+        using var contacts = new DeviceContactsReader(wire).Contacts().GetEnumerator();
+        Assert.IsTrue(contacts.MoveNext());
+        Assert.AreEqual("first", contacts.Current.Name);
+        using var avatar = new MemoryStream();
+        contacts.Current.Avatar!.Input.CopyTo(avatar);
+        CollectionAssert.AreEqual(large, avatar.ToArray());
+        Assert.IsTrue(contacts.MoveNext());
+        Assert.AreEqual("second", contacts.Current.Name);
+        Assert.IsNull(contacts.Current.Avatar);
+        Assert.IsTrue(contacts.MoveNext());
+        Assert.AreEqual("third", contacts.Current.Name);
+        avatar.SetLength(0);
+        contacts.Current.Avatar!.Input.CopyTo(avatar);
+        CollectionAssert.AreEqual(small, avatar.ToArray());
+        Assert.IsFalse(contacts.MoveNext());
+    }
+
+    /// <summary>Uses the upstream wildcard content type when an avatar's content type is absent.</summary>
+    [TestMethod]
+    public void MissingAvatarContentType()
+    {
+        using var wire = new MemoryStream();
+        new ContactDetails { Number = Number, Avatar = new() { Length = 1 } }.WriteDelimitedTo(wire);
+        wire.WriteByte(3);
+        wire.Position = 0;
+        using var reader = new DeviceContactsReader(wire).Contacts().GetEnumerator();
+        Assert.IsTrue(reader.MoveNext());
+        Assert.AreEqual("image/*", reader.Current.Avatar!.ContentType);
+        Assert.AreEqual(3, reader.Current.Avatar.Input.ReadByte());
+        Assert.IsFalse(reader.MoveNext());
+    }
+
     /// <summary>Fails on truncated avatars even if the caller skips them.</summary>
     [TestMethod]
     [DataRow(false)]
