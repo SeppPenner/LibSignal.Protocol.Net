@@ -22,7 +22,12 @@ public static class AttachmentPreparation
     /// </summary>
     public static (long PlaintextSize, AttachmentDigest Digest) EncryptForUpload(SignalServiceAttachmentStream attachment,
         Stream destination, ReadOnlySpan<byte> key, Stream? incrementalDigestOutput = null, uint? cumulativeMdatBoxSize = null,
-        ReadOnlySpan<byte> iv = default, CancellationToken cancellationToken = default)
+        ReadOnlySpan<byte> iv = default, CancellationToken cancellationToken = default) =>
+        EncryptForUpload(attachment, destination, key, incrementalDigestOutput, cumulativeMdatBoxSize, iv, null, cancellationToken);
+
+    internal static (long PlaintextSize, AttachmentDigest Digest) EncryptForUpload(SignalServiceAttachmentStream attachment,
+        Stream destination, ReadOnlySpan<byte> key, Stream? incrementalDigestOutput, uint? cumulativeMdatBoxSize,
+        ReadOnlySpan<byte> iv, Action<long>? onCiphertextLength, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(attachment);
         ArgumentNullException.ThrowIfNull(destination);
@@ -73,7 +78,9 @@ public static class AttachmentPreparation
             input.Position = dataOffset;
         long plaintextSize = checked((long)metadata.Length + dataLength);
         long paddedSize = PaddingInputStream.GetPaddedSize(plaintextSize);
-        int chunkSize = incrementalDigestOutput is null ? 0 : IncrementalMac.CalculateChunkSize((ulong)paddedSize);
+        long ciphertextLength = AttachmentCipherStreamUtil.GetCiphertextLength(paddedSize);
+        onCiphertextLength?.Invoke(ciphertextLength);
+        int chunkSize = incrementalDigestOutput is null ? 0 : IncrementalMac.CalculateChunkSize((ulong)ciphertextLength);
         using var macs = incrementalDigestOutput is null ? null : new MemoryStream();
         var cipher = new AttachmentCipherOutputStream(destination, key, iv, leaveOpen: true,
             incrementalDigestOutput: macs, incrementalMacChunkSize: chunkSize);

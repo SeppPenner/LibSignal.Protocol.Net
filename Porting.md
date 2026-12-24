@@ -530,8 +530,8 @@ sanitizer before writing ciphertext.
 
 ## Stage 9b verification
 
-Debug and Release build with zero warnings. Each configuration passes 2,256 unit
-cases and 84 interop cases, with zero skips. Stage 9b adds 86 managed unit cases.
+Debug and Release build with zero warnings. Each configuration passes 2,269 unit
+cases and 84 interop cases, with zero skips. Stage 9b adds 99 managed unit cases.
 
 The service WebSocket wraps the managed chat connection. The adapter exposes connection
 state transitions, health callbacks, keepalive leases, delivery batches and acknowledgement callbacks.
@@ -539,9 +539,9 @@ state transitions, health callbacks, keepalive leases, delivery batches and ackn
 `ServiceEndpoints` provides the Android production and staging direct authorities and
 the production circumvention catalogs for the service, storage and CDNs 0, 2 and 3.
 It preserves the endpoint status, headers, and body for application-level error handling.
-The attachment uploader uses a temporary ciphertext snapshot so a resumed upload can seek
-without changing the attachment digest. A resumed download validates the returned range
-before appending bytes.
+The attachment uploader supports a seekable ciphertext snapshot and a bounded single-pass
+stream. The single-pass resume path digests the acknowledged prefix before sending the
+remaining bytes. A resumed download validates the returned range before appending bytes.
 
 `AccountApi`, `KeysApi`, `MessageApi`, `ProfileService`, `RegistrationApi`, `LinkDeviceApi`,
 `StorageServiceApi`, `GroupsV2Api`, `CdsiV2Service`, `SecureValueRecoveryV2` and `ArchiveApi`
@@ -576,7 +576,7 @@ enclave tests in `EnclaveClientTests`.
 | `CredentialsProviderTest` | The managed tests cover primary and linked usernames and the absence of an ACI. `Username` is nullable in C#. The REST helper falls back to the phone number for registration. |
 | `NetworkResultTest` | The managed tests cover the four result cases, propagation, success-only mapping and chaining, and cancellation. The Android error observer tests exercise its Kotlin callback API. |
 | `SignalWebSocketTest`, `LibSignalChatConnectionTest` | `ServiceTransportTests` and `ServiceWebSocketLifecycleTests` cover state listener order, precondition and timeout for reads, cancellation and late connection results, shared connection success and failure with queued sends, reverse-order replies, upgrade errors, health callbacks, leases, idle deferral during delivery, and acknowledgements after interruption and replacement. RxJava subscription and JVM logger stack-trace assertions exercise Android runtime behavior. |
-| `DigestingRequestBodyTest`, `DigestingUploadStreamTest` | `ServiceApiTests` compares the original and resumed ciphertext, SHA-256 digest and optional incremental MAC. The managed uploader prepares a seekable ciphertext snapshot. Android single-pass chunk router tests for ordering, progress and cancellation do not yet have equivalent managed cases. |
+| `DigestingRequestBodyTest`, `DigestingUploadStreamTest` | `ServiceApiTests` compares the original and resumed snapshot. `DigestingUploadStreamTests` compares ordered streams to the snapshot for CDN 2 and across the CDN 3 chunk boundary, including the complete SHA-256 and incremental MAC. Cases exercise progress, cancellation during a request, block boundaries, empty reads, backward offsets and resumes including a fully uploaded object. The managed router uses a bounded stream and the HTTP body consumes each chunk once. |
 | `BlacklistingTrustManagerTest` | `ServiceTrustTests` uses the 16 Android certificates to verify the configured denylist and checks that platform trust failures propagate. JVM trust-manager cache assertions are specific to its delegate. |
 | `SecondaryProvisioningCipherTest` | `ServiceProvisioningTests` exercises the typed link and registration ciphers. `ServiceApiTests` exercises the legacy provisional socket, and `SignalProvisioningSessionTests` covers the hybrid gRPC flow. |
 | `SignalServiceNetworkAccess.kt` | `ServiceFrontTests` checks all nine country profiles and the combined catalog, routes both front providers through local HTTPS for each of the five authorities, and checks the bundled trust stores. TLS cipher suite selection follows platform support for `CipherSuitesPolicy`. |

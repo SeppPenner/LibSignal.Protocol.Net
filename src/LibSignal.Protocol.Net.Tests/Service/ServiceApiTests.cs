@@ -644,11 +644,11 @@ public sealed class ServiceApiTests
     private static Uri HttpsAuthority(LocalSignalWebSocket server) =>
         new UriBuilder(server.Uri) { Scheme = "https", Path = "/" }.Uri;
 
-    private static HttpClient CreateHttpClient(LocalSignalWebSocket server) =>
+    internal static HttpClient CreateHttpClient(LocalSignalWebSocket server) =>
         new SignalNetwork(SignalEnvironment.Production, ServiceTransportTests.NetworkOptions(server))
             .CreateHttpClient(new SignalServiceEndpoint(HttpsAuthority(server)));
 
-    private static Task RunHttpAsync(LocalSignalWebSocket server, Func<string, byte[], (int Status, string Headers, byte[] Body)> handle) =>
+    internal static Task RunHttpAsync(LocalSignalWebSocket server, Func<string, byte[], (int Status, string Headers, byte[] Body)> handle) =>
         server.RunAsync(async (stream, head, token) =>
         {
             string? length = head.Split("\r\n").FirstOrDefault(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
