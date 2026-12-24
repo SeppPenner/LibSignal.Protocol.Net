@@ -54,6 +54,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Keep single-pass attachment uploads bounded and forward-only. Digest bytes already acknowledged during a resume and require each one-shot HTTP body to be accepted before sending the next chunk.
 - Validate the sender certificate before decrypting sealed inner content or mutating session state. Keep service model conversion and envelope validation independent of network I/O.
 - Share the session lock across sender and receiver operations for each account store. After a successful distribution send, mark only the devices whose session base key and registration ID still match.
+- Verify group changes over their original action bytes and check the signed group identifier before decrypting. Apply changes to a detached snapshot and enforce the next revision when processing a live change.
 - Keep account, storage, groups and CDN authorization scoped to their intended requests. Route signed upload locations through the configured CDN authority, and validate both acknowledged upload offsets and resumed download ranges.
 - Preserve the status, headers and body when converting endpoint-specific service errors. Keep storage manifest conflicts in their original binary form and keep backup credential tokens out of diagnostics.
 - Preserve unknown storage identifier numbers and legacy Group v1 entries when rewriting manifests. Derive record keys from the manifest's record IKM when present and use the legacy storage root key derivation otherwise.

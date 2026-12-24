@@ -628,6 +628,8 @@ The storage change builds with zero warnings in Debug and Release. Each
 configuration passes 2,429 unit cases and 84 interop cases, with zero skips.
 The messaging and store change raises the count to 2,439 unit cases in each
 configuration, with the same 84 interop cases and zero warnings or skips.
+The Groups v2 change passes 2,504 unit cases and 84 interop cases in each
+configuration, with zero warnings or skips.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
@@ -687,3 +689,43 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/messages/multidevice/DeviceContactsReaderTest.kt` | ported | Stage 9a `DeviceContactsTests` checks round trips and stream alignment. |
 | `api/messages/EnvelopeContentValidatorTest.kt` | partially ported | Stage 9a `EnvelopeContentValidatorTests` exercises validation. Coverage of the full Android test inventory remains open. |
 | `src/main/protowire/MessageProcessing.proto` | ported | Stage 9a generated schema used by the receive pipeline to persist complete messages. |
+| `api/groupsv2/ChangeSetModifier.java` | ported | Shared change reconciliation operates on the corresponding encrypted and decrypted actions. |
+| `api/groupsv2/ClientZkOperations.java` | ported | Creates auth, profile, and receipt presentations with existing zkgroup APIs. |
+| `api/groupsv2/CredentialResponse.kt` | ported | Stage 9b credential DTOs are reused by the authorization workflow. |
+| `api/groupsv2/DecryptChangeVerificationMode.kt` | ported | Verifies the server signature and group identifier or accepts actions from authenticated history. |
+| `api/groupsv2/DecryptedGroupChangeActionsBuilderChangeSetModifier.kt` | ported | Decrypted protobuf changes are cloned and reconciled with current state. |
+| `api/groupsv2/DecryptedGroupChangeLog.kt` | ported | Validates each logged snapshot and change's revision. |
+| `api/groupsv2/DecryptedGroupExtensions.kt` | partially ported | Queries members, classifies silent changes and builds tombstones. The named changed-field set is absent. |
+| `api/groupsv2/DecryptedGroupResponse.kt` | ported | Pairs decrypted state with the endorsement response. |
+| `api/groupsv2/DecryptedGroupUtil.java` | partially ported | Applies membership and attribute changes to a clone. Some identifier-list convenience methods remain open. |
+| `api/groupsv2/GroupAvatarUploader.kt` | ported | Encrypts avatars as group attribute blobs and uses the CDN 0 upload form. |
+| `api/groupsv2/GroupCandidate.java` | ported | Models candidates and validates direct-add credential ownership. |
+| `api/groupsv2/GroupChangeActionsBuilderChangeSetModifier.kt` | ported | The matching encrypted actions are removed or rewritten in order. |
+| `api/groupsv2/GroupChangeReconstruct.java` | ported | Reconstructs visible attribute and membership changes between two snapshots. |
+| `api/groupsv2/GroupChangeUtil.java` | ported | Checks empty changes, removes redundant actions, and rewrites additions of already-invited members. |
+| `api/groupsv2/GroupHistoryPage.kt` | ported | Decrypted entries and endorsement response with the next revision from the transport range. |
+| `api/groupsv2/GroupLinkNotActiveException.java` | ported | Uses Stage 9b's typed group status and preserves the forbidden reason. |
+| `api/groupsv2/GroupSendEndorsements.kt` | ported | Builds individual and combined group send tokens. |
+| `api/groupsv2/GroupsV2Api.java` | ported | Stage 9b transport and Stage 9c encrypted workflows. |
+| `api/groupsv2/GroupsV2ApiHelper.kt` | ported | Stage 9b obtains a seven-day credential batch. |
+| `api/groupsv2/GroupsV2AuthorizationString.java` | ported | Encodes scoped Basic authorization using a verified temporal credential. |
+| `api/groupsv2/GroupsV2Operations.java` | ported | Creates and decrypts group snapshots and changes through epoch 7 and handles endorsements. |
+| `api/groupsv2/InvalidGroupStateException.java` | ported | Managed exceptions cover malformed identifiers, payloads and revision mismatches. |
+| `api/groupsv2/NoCredentialForRedemptionTimeException.java` | ported | Returns an explicit missing-credential error when the requested day is absent. |
+| `api/groupsv2/NotAbleToApplyGroupV2ChangeException.java` | ported | `GroupChangeApplicationException` reports invalid application or revision. |
+| `api/groupsv2/ReceivedGroupSendEndorsements.kt` | ported | Binds verified endorsements to member ACIs in service order. |
+| `api/groupsv2/TemporalCredential.kt` | ported | Reuses the Stage 9b credential and Unix redemption-time DTO. |
+| `api/groupsv2/GroupsV2Operations_ban_Test.kt` | ported | Covers all four capacity and oldest-ban cases. |
+| `api/groupsv2/GroupsV2Operations_decrypt_group_Test.java` | partially ported | Exercises the full snapshot with combined fields. Several upstream fixture variants remain open. |
+| `api/groupsv2/GroupsV2Operations_decrypt_change_Test.java` | partially ported | Checks signature, group binding, epoch rejection, attributes and several membership transitions. The full upstream action permutation suite remains open. |
+| `api/groupsv2/GroupsV2Operations_decrypt_groupJoinInfo_Test.java` | ported | Both access policies and approval states, decrypted text, remaining fields and invalid blob handling. |
+| `api/groupsv2/DecryptedGroupUtilTest.kt` | partially ported | Checks editor extraction and unknown invite data in change processing. |
+| `api/groupsv2/DecryptedGroupUtil_apply_Test.java` | partially ported | Covers application, revision rejection and input isolation. Several individual scenarios remain open. |
+| `api/groupsv2/DecryptedGroupUtil_empty_Test.java` | partially ported | Tests every action field dynamically. Dedicated silent-change scenarios are pending. |
+| `api/groupsv2/GroupChangeUtil_changeIsEmpty_Test.java` | ported | Enumerates all wire action fields and checks metadata-only changes. |
+| `api/groupsv2/GroupChangeUtil_resolveConflict_Test.java` | partially ported | Covers attribute reconciliation, invite-password preservation and both addition rewrites. Other action permutations remain open. |
+| `api/groupsv2/GroupChangeUtil_resolveConflict_decryptedOnly_Test.java` | partially ported | Exercises decrypted promotions and compares encrypted results. Other action permutations remain open. |
+| `api/groupsv2/GroupChangeReconstructTest.java` | partially ported | Reconstructs a combined attribute and label change and reapplies it to the prior snapshot. Individual membership scenarios remain open. |
+| `api/groupsv2/TestZkGroupServer.java` | ported | Uses local server parameters to issue and verify profile credentials, signatures and endorsements. |
+| `api/groupsv2/ProtoTestUtils.java` | not applicable | Google.Protobuf descriptors provide the field metadata directly. |
+| `api/groupsv2/ProtobufTestUtils.java` | not applicable | Managed tests use schema descriptors and native protobuf equality. |

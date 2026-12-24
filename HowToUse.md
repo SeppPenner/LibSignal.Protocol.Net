@@ -439,6 +439,12 @@ Use `fingerprint.Scannable.Compare(peerQrPayload)` to compare a scanned fingerpr
 
 ## Encrypt group attributes
 
+The service-level `GroupsV2Operations.ForGroup` builds and decrypts group changes
+using the group's secret parameters. Use `GroupsV2Service` to obtain group
+authorization, fetch snapshots and history, and submit changes through
+`GroupsV2Api`. Apply a verified change to a local snapshot with
+`DecryptedGroupUtil.Apply`, which checks revision continuity.
+
 Group members derive the same parameters from their shared master key. The server receives the public parameters and ciphertexts. Keep the master key and secret parameters in client storage.
 
 ```csharp

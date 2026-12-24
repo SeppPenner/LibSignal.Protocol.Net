@@ -16,6 +16,8 @@ The same package includes the Signal-Android v8.40.2 service schemas under `LibS
 
 `SignalServiceMessageSender` and `SignalServiceMessageReceiver` connect the service transport to replaceable account stores. They support individual and sender-key fan-out, sealed sender, linked-device sent transcripts, and retry receipts.
 
+`LibSignal.Service.GroupsV2` builds encrypted group requests, verifies signed changes and endorsements, decrypts group snapshots and history, and applies or reconciles group changes locally.
+
 `LibSignal.Media` validates MP4 layout and can move presentation metadata ahead of media data for streaming. It also checks WebP chunk layout and lossless prefix codes. `AttachmentPreparation` runs these sanitizers before encrypting supported media for upload.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
