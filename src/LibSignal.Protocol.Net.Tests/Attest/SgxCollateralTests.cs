@@ -37,9 +37,18 @@ public sealed class SgxCollateralTests
     [DataRow("wrong QE issuer", false)]
     [DataRow("wrong TCB signing key", false)]
     [DataRow("wrong QE signing key", false)]
+    [DataRow("PCK signs TCB", false)]
+    [DataRow("PCK signs QE", false)]
     [DataRow("swapped CRLs", false)]
     [DataRow("root absent", false)]
     public void CertificateRolesAndRevocation(string variant, bool accept) => VerifyFixture(variant, accept);
+
+    /// <summary>Rejects collateral signed by the PCK when the supplied signer path includes unrelated certificates.</summary>
+    [TestMethod]
+    [DataRow("TCB extra before root")]
+    [DataRow("TCB extra after root")]
+    [DataRow("QE extra after root")]
+    public void CollateralSignerPathMustMatchVerifiedPath(string variant) => VerifyFixture(variant, accept: false);
 
     /// <summary>Checks report identity, TCB selection, hardware IDs, advisory policy and freshness.</summary>
     [TestMethod]
@@ -305,11 +314,27 @@ public sealed class SgxCollateralTests
         });
         if (variant == "swapped CRLs")
             (platformCrl, rootCrl) = (rootCrl, platformCrl);
+        bool pckSignsTcb = variant is "wrong TCB signing key" or "PCK signs TCB" or "TCB extra before root" or "TCB extra after root";
+        bool pckSignsQe = variant is "wrong QE signing key" or "PCK signs QE" or "QE extra after root";
+        byte[] tcbPath = variant == "PCK signs TCB" ? Pem([leaf, platform, root]) : Pem([tcb, root]);
+        byte[] qePath = variant == "PCK signs QE" ? Pem([leaf, platform, root]) : Pem([qe, root]);
+        bool extraCertificates = variant is "TCB extra before root" or "TCB extra after root" or "QE extra after root";
+        if (extraCertificates)
+        {
+            byte[] alternatePath = BuildAlternateSignerPath(variant, root, platform, leaf);
+            using var parsed = CertChain.FromPem(alternatePath);
+            parsed.RequireIssuer("Intel SGX TCB Signing");
+            Assert.IsTrue(CertChain.SameCertificate(leaf, parsed.Leaf));
+            if (variant == "QE extra after root")
+                qePath = alternatePath;
+            else
+                tcbPath = alternatePath;
+        }
         byte[] endorsements = Layout([
-            [1, 0, 0, 0], Signed("tcbInfo", Tcb(variant, next), variant == "wrong TCB signing key" ? leafKey : tcbKey), Pem([tcb, root]),
+            [1, 0, 0, 0], Signed("tcbInfo", Tcb(variant, next), pckSignsTcb ? leafKey : tcbKey), tcbPath,
             platformCrl, rootCrl, Pem([crlIssuer, root]),
-            Signed("enclaveIdentity", Qe(variant, report, next), variant == "wrong QE signing key" ? leafKey : qeKey),
-            Pem([qe, root]), "fixture"u8.ToArray(),
+            Signed("enclaveIdentity", Qe(variant, report, next), pckSignsQe ? leafKey : qeKey),
+            qePath, "fixture"u8.ToArray(),
         ]);
         byte[] pin = root.PublicKey.EncodedKeyValue.RawData;
         byte[] measurement = evidence.AsSpan(48 + 64, 32).ToArray();
@@ -322,9 +347,29 @@ public sealed class SgxCollateralTests
         }
         else
         {
-            Assert.ThrowsExactly<AttestationException>(() =>
+            var error = Assert.ThrowsExactly<AttestationException>(() =>
                 SgxAttestation.Verify(evidence, endorsements, measurement, advisories, Now, pin, false));
+            if (extraCertificates)
+                Assert.AreEqual("Verified attestation certificate path differs from the supplied chain.", error.Message);
+            if (variant is "PCK signs TCB" or "PCK signs QE")
+                Assert.AreEqual("Unexpected issuer in attestation certificate chain. Expected Intel SGX TCB Signing.", error.Message);
         }
+    }
+
+    private static byte[] BuildAlternateSignerPath(string variant, X509Certificate2 root, X509Certificate2 platform,
+        X509Certificate2 leaf)
+    {
+        using ECDsa otherRootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa otherIssuerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa otherBranchKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2? otherRoot = variant == "QE extra after root"
+            ? Issue("unrelated test root", otherRootKey, 7, true) : null;
+        X509Certificate2 end = otherRoot ?? root;
+        using X509Certificate2 otherIssuer = Issue("Intel SGX TCB Signing", otherIssuerKey, 8, true, end);
+        using X509Certificate2 otherBranch = Issue("test root", otherBranchKey, 9, true, otherIssuer);
+        return variant == "TCB extra before root"
+            ? Pem([leaf, platform, otherBranch, otherIssuer, end])
+            : Pem([leaf, platform, root, otherBranch, otherIssuer, end]);
     }
 
     private static JsonObject Tcb(string variant, DateTimeOffset expiry)

@@ -456,7 +456,7 @@ connect-state table above tracks individual cases.
 | `src/dcap.rs::revoked_pck`, `revoked_other_pck`, `revoked_other_root`, `revoked_tcb_signer` and `revoked_qe_id_signer` | Each matching or unrelated certificate revocation is injected in `CertificateRolesAndRevocation` and checked against the locally issued chain. |
 | `src/dcap.rs::v2_tcb_level`, `tcb_level_too_low_tcb_info`, `tcb_level_too_low_enclave_identity`, `unsupported_tcb_level` and `sw_hardening_needed` | `AttestationPolicy` verifies the v2 TCB layout, both evaluation minima, unsupported TCB requirements and acceptance or rejection of the declared advisory. The public verifier applies the advisory allowlist at verification time. |
 | `src/dcap.rs::tcb_signed_with_pck_should_fail`, `qe_id_signed_with_pck_should_fail`, `pck_crl_signed_with_nonsgx_cert_should_fail` and `pck_signed_with_nonsgx_cert_should_fail` | The local collateral matrix checks incorrect signer names and rejects JSON signed with the PCK key. The PCK and CRL issuer cases validate the separate platform roles. |
-| `src/dcap.rs::tcb_signed_with_pck_extra_certs_before_root_should_fail`, `tcb_signed_with_pck_extra_certs_after_root_should_fail` and `qe_id_signed_with_pck_extra_certs_after_root_should_fail` | Open. `RejectsSuperfluousCertificates` checks generic path matching and the collateral matrix checks signer roles. The three combined upstream path and signer cases need a managed fixture. |
+| `src/dcap.rs::tcb_signed_with_pck_extra_certs_before_root_should_fail`, `tcb_signed_with_pck_extra_certs_after_root_should_fail` and `qe_id_signed_with_pck_extra_certs_after_root_should_fail` | `SgxCollateralTests.CollateralSignerPathMustMatchVerifiedPath` uses a local CA chain to exercise all three signer and path combinations. |
 | `src/dcap/evidence.rs::from_bytes`, `custom_claims`, `null_terminated_claims`, `underflow_claims` and `empty_claims` | `RecordedQuoteSignatures` checks the encoded measurement and recorded claims key. `CustomClaims` checks terminated and unterminated UTF-8 names, truncated claims and an empty collection. |
 | `src/dcap/endorsements.rs::verify_signature_chain_integrity` | The Rust test loads the bytes and leaves its parser call commented. There is no assertion to port. |
 | `src/dcap/endorsements.rs::make_endorsements`, `make_endorsements_header`, `parse_tcb_info_v2` and `parse_tcb_info_v3` | `RecordedEndorsementsHeader` and `ParseTcbInfo` check the recorded header and both TCB layouts, including the matching FMSPC, status, component versions and advisory presence. |
@@ -547,11 +547,10 @@ connect-state table above tracks individual cases.
 
 - The dedicated call-quality, legacy WebSocket reply and username gRPC override fixtures
   are present. The backup reader and SGX session cases are reconciled above.
-- Case-by-case reconciliation is still open for the remainder of the backup, networking,
-  attestation and key transparency test modules. This includes the route, DNS, HTTP
-  and WebSocket matrices beyond the named cases, the combined DCAP signer and certificate
-  path fixtures, the remaining key transparency proof permutations, and backup validation
-  and export permutations. The module inventory is a starting point.
+- Case-by-case reconciliation is still open for the remaining backup, networking and key
+  transparency test modules. This includes the route, DNS, HTTP and WebSocket matrices,
+  key transparency proof permutations, and backup validation and export permutations.
+  [PortingTests.md](PortingTests.md) lists the outstanding functions.
 - The upstream backup validator CLI exercises its own argument grammar. The managed
   library exposes key parsing, validation, comparison and export. Live Signal routing,
   deployed CDN fronts and live collateral rotation require the corresponding services.
@@ -1459,7 +1458,7 @@ reconciled under their declaring function.
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
 | `rust/net` | 599 | 0 | 0 | 0 | 599 |
-| `rust/attest` | 110 | 0 | 98 | 7 | 5 |
+| `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 0 | 0 | 0 | 49 |
 | `rust/message-backup` | 239 | 0 | 0 | 0 | 239 |
 | `Android src/test` | 727 | 0 | 0 | 0 | 727 |

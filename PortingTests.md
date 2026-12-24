@@ -1139,13 +1139,13 @@ The script retains the existing review entries by source path and function.
 | `tcb_level_too_low_enclave_identity` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
 | `unsupported_tcb_level` | covered | `SgxCollateralTests.AttestationPolicy` varies the stated report or TCB field while signing the fixture with the local keys. |
 | `sw_hardening_needed` | covered | `SgxCollateralTests.AttestationPolicy` checks acceptance with the named advisory on the caller's allowlist and rejection when it is absent. The managed entry point applies this policy when verifying. |
-| `tcb_signed_with_pck_should_fail` | open | Body comparison pending. |
-| `qe_id_signed_with_pck_should_fail` | open | Body comparison pending. |
+| `tcb_signed_with_pck_should_fail` | ported | `SgxCollateralTests.CertificateRolesAndRevocation` signs TCB info with the PCK leaf and checks the signer role error. |
+| `qe_id_signed_with_pck_should_fail` | ported | `SgxCollateralTests.CertificateRolesAndRevocation` signs the QE identity with the PCK leaf and checks the signer role error. |
 | `pck_crl_signed_with_nonsgx_cert_should_fail` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
 | `pck_signed_with_nonsgx_cert_should_fail` | covered | `SgxCollateralTests.CertificateRolesAndRevocation` varies the corresponding certificate serial or issuer role against a pinned local root. |
-| `tcb_signed_with_pck_extra_certs_before_root_should_fail` | open | Body comparison pending. |
-| `tcb_signed_with_pck_extra_certs_after_root_should_fail` | open | Body comparison pending. |
-| `qe_id_signed_with_pck_extra_certs_after_root_should_fail` | open | Body comparison pending. |
+| `tcb_signed_with_pck_extra_certs_before_root_should_fail` | ported | `SgxCollateralTests.CollateralSignerPathMustMatchVerifiedPath` signs TCB info with the PCK leaf and inserts an alternate path before the trusted root. |
+| `tcb_signed_with_pck_extra_certs_after_root_should_fail` | ported | `SgxCollateralTests.CollateralSignerPathMustMatchVerifiedPath` signs TCB info with the PCK leaf and appends a cloned issuer. |
+| `qe_id_signed_with_pck_extra_certs_after_root_should_fail` | ported | `SgxCollateralTests.CollateralSignerPathMustMatchVerifiedPath` signs the QE identity with the PCK leaf and appends a cloned issuer. |
 
 ### `rust/attest/src/error.rs`
 
