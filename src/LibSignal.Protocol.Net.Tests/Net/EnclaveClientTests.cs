@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -108,11 +109,54 @@ public sealed class EnclaveClientTests
         Assert.AreEqual(numbers[^1], response.Records[^1].Number);
     }
 
+    /// <summary>Delivers each large CDSI protobuf as one WebSocket message containing multiple Noise packets.</summary>
+    [TestMethod]
+    public async Task LargeLookupUsesOneMessagePerProtobuf()
+    {
+        const int count = 20_000;
+        using var remote = new FakeTransport();
+        E164[] numbers = Enumerable.Range(1, count).Select(i => new E164((ulong)i)).ToArray();
+        var access = new AciAndAccessKey[count];
+        byte[] response = new byte[count * 40];
+        for (int i = 0; i < count; i++)
+        {
+            byte[] identifier = new byte[16];
+            BinaryPrimitives.WriteUInt16BigEndian(identifier, checked((ushort)(i + 1)));
+            access[i] = new AciAndAccessKey(new Aci(new Guid(identifier, bigEndian: true)), identifier);
+            numbers[i].ToBigEndianBytes().CopyTo(response, i * 40);
+        }
+        var request = new CdsiLookupRequest(numbers, numbers, access, "valid but ignored token"u8.ToArray());
+        byte[] requestBytes = request.Serialize();
+        Assert.IsGreaterThan(10 * ClientConnection.MaxPacketSize, requestBytes.Length);
+        Assert.IsGreaterThan(10 * ClientConnection.MaxPacketSize, response.Length);
+        remote.Responses = (packet, index) =>
+        {
+            if (index == 0)
+            {
+                Assert.IsTrue(packet.AsSpan().SequenceEqual(requestBytes));
+                remote.Enqueue(new ClientResponse { Token = ByteString.CopyFromUtf8("new token") });
+            }
+            else
+            {
+                Assert.IsTrue(ClientRequest.Parser.ParseFrom(packet).TokenAck);
+                remote.Enqueue(new ClientResponse { E164PniAciTriples = ByteString.CopyFrom(response), DebugPermitsUsed = 1 });
+                remote.Enqueue(new EnclaveFrame(WebSocketMessageType.Close, CloseCode: 1000));
+            }
+        };
+        await using var client = new CdsiClient(await remote.ConnectAsync());
+        VerifyToken(await client.SendRequestAsync(request));
+        CdsiLookupResponse result = await client.CollectAsync();
+        Assert.AreEqual(2, remote.RequestCount);
+        Assert.AreEqual(1, result.DebugPermitsUsed);
+        CollectionAssert.AreEqual(numbers, result.Records.Select(item => item.Number).ToArray());
+    }
+
     /// <summary>Reads rate-limit and invalid-token errors at the respective protocol phases.</summary>
     [TestMethod]
     [DataRow(false, (ushort)4008)]
     [DataRow(true, (ushort)4008)]
     [DataRow(false, (ushort)4101)]
+    [DataRow(false, (ushort)4003)]
     public async Task LookupClose(bool afterToken, ushort code)
     {
         using var remote = new FakeTransport();

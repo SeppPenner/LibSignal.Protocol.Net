@@ -105,6 +105,55 @@ public sealed class TreeProofTests
         Assert.AreEqual(expected, requested[step]);
     }
 
+    /// <summary>Checks the bounded path for the upstream roots, interior leaves and invalid nodes.</summary>
+    [TestMethod]
+    [DataRow(0UL, 0UL, 1UL, new ulong[0])]
+    [DataRow(15UL, 0UL, 20UL, new ulong[0])]
+    [DataRow(10UL, 0UL, 20UL, new ulong[] { 11, 15 })]
+    [DataRow(19UL, 0UL, 20UL, new ulong[0])]
+    [DataRow(2UL, 2UL, 4UL, new ulong[] { 3 })]
+    [DataRow(LeftBalancedTree.MaxSize - 1, 0UL, LeftBalancedTree.MaxSize, new ulong[0])]
+    [DataRow(1UL, 2UL, 4UL, null)]
+    [DataRow(4UL, 2UL, 4UL, null)]
+    [DataRow(ulong.MaxValue, 0UL, 20UL, null)]
+    public void BoundedMonitoringPath(ulong node, ulong start, ulong size, ulong[]? expected)
+    {
+        var tree = new ImplicitTree(start, size);
+        if (expected is null)
+            Assert.ThrowsExactly<KeyTransparencyException>(() => tree.MonitoringPath(node).ToArray());
+        else
+            CollectionAssert.AreEqual(expected, tree.MonitoringPath(node).ToArray());
+    }
+
+    /// <summary>Rejects nodes outside every upstream small-tree monitoring range.</summary>
+    [TestMethod]
+    public void MonitoringRejectsOutOfRangeNodes()
+    {
+        for (ulong size = 1; size < 40; size++)
+        {
+            for (ulong start = 0; start < size; start++)
+            {
+                var tree = new ImplicitTree(start, size);
+                for (ulong node = 0; node < 60; node++)
+                {
+                    if (node < start || node >= size)
+                        Assert.ThrowsExactly<KeyTransparencyException>(() => tree.MonitoringPath(node).ToArray());
+                }
+            }
+        }
+    }
+
+    /// <summary>Checks the upstream overflow and empty-input boundaries for the next monitor size.</summary>
+    [TestMethod]
+    [DataRow(null, null)]
+    [DataRow((1UL << 63) - 1, null)]
+    [DataRow(ulong.MaxValue, null)]
+    [DataRow(ulong.MaxValue - 1, null)]
+    [DataRow(1UL << 63, (1UL << 63) + 2)]
+    [DataRow((1UL << 63) - 2, 1UL << 63)]
+    public void NextMonitorLargeEntries(ulong? node, ulong? expected) =>
+        Assert.AreEqual(expected, ImplicitTree.NextMonitor(node is { } entry ? [entry] : []));
+
     /// <summary>Exercises the upstream root, frontier, monitoring path and next monitor properties with seeded inputs.</summary>
     [TestMethod]
     [DataRow(0x5150)]
