@@ -1715,17 +1715,17 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `export_frames_returns_empty_chunk_for_no_frames` | open | Body comparison pending. |
-| `export_frames_formats_frame_boundaries_correctly` | open | Body comparison pending. |
-| `export_frames_handles_disappearing_messages` | open | Body comparison pending. |
-| `export_frames_reports_validation_error_for_filtered_frame` | open | Body comparison pending. |
-| `export_frames_strips_view_once_attachment` | open | Body comparison pending. |
-| `export_frames_filters_disappearing_revisions` | open | Body comparison pending. |
-| `export_frames_with_unknown_fields` | open | Body comparison pending. |
-| `export_frames_reports_rendering_error_without_aborting_batch` | open | Body comparison pending. |
-| `finish_returns_closing_chunk_without_validation` | open | Body comparison pending. |
-| `finish_reports_validation_error_when_enabled` | open | Body comparison pending. |
-| `exporter_matches_known_output` | open | Body comparison pending. |
+| `export_frames_returns_empty_chunk_for_no_frames` | covered | `BackupExporterTests.EmptyAndSingleFrameBatches` checks an empty batch yields no results. |
+| `export_frames_formats_frame_boundaries_correctly` | covered | `BackupExporterTests.EmptyAndSingleFrameBatches` checks the single self recipient frame renders one JSON object with no error. |
+| `export_frames_handles_disappearing_messages` | ported | `BackupExporterTests.DisappearingFrameIsFiltered` checks the original disappearing message produces neither a line nor a validation error. |
+| `export_frames_reports_validation_error_for_filtered_frame` | covered | `BackupExporterTests.DisappearingFrameIsFiltered` checks the original invalid disappearing frame stays filtered and reports an error when validation is on. |
+| `export_frames_strips_view_once_attachment` | ported | `BackupExporterTests.RemovesAttachmentsAndDisappearingRevisions` exports the isolated view-once message and requires the attachment field to be absent. |
+| `export_frames_filters_disappearing_revisions` | ported | `BackupExporterTests.RemovesAttachmentsAndDisappearingRevisions` exports the isolated revision fixture and checks that no disappearing revision remains. |
+| `export_frames_with_unknown_fields` | covered | `BackupExporterTests.UnknownFieldsAndIndependentRenderingFailures` requires the exact call-link JSON and the original unknown field tag and path diagnostic. |
+| `export_frames_reports_rendering_error_without_aborting_batch` | covered | `BackupExporterTests.UnknownFieldsAndIndependentRenderingFailures` checks enum value 50 produces the expected error and the following self recipient still renders. |
+| `finish_returns_closing_chunk_without_validation` | covered | `BackupExporterTests.FinishWithoutFrames` checks successful finalization with validation disabled. |
+| `finish_reports_validation_error_when_enabled` | covered | `BackupExporterTests.FinishWithoutFrames` checks a whole-backup completion error without frames. |
+| `exporter_matches_known_output` | covered | `BackupWireTests.TakeoutCanonical` checks a line and no error for each canonical frame, successful completion and the entire expected JSONL. |
 
 ### `rust/message-backup/src/key.rs`
 

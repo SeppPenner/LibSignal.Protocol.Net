@@ -36,10 +36,10 @@ public sealed class BackupExporterTests
     public void DisappearingFrameIsFiltered(bool validate)
     {
         var exporter = Exporter(validate);
-        var result = exporter.ExportFrames(Encode(new Frame { ChatItem = new ChatItem
-        {
-            ChatId = 42, AuthorId = 1, DateSent = 2, ExpiresInMs = 3,
-        } }));
+        var item = validate
+            ? new ChatItem { ChatId = 42, AuthorId = 1, DateSent = 2, ExpiresInMs = 3 }
+            : new ChatItem { ChatId = 1, AuthorId = 2, DateSent = 3, ExpiresInMs = 1 };
+        var result = exporter.ExportFrames(Encode(new Frame { ChatItem = item }));
         Assert.HasCount(1, result);
         Assert.IsNull(result[0].Line);
         Assert.AreEqual(validate, result[0].Error is not null);
@@ -47,20 +47,26 @@ public sealed class BackupExporterTests
 
     /// <summary>Strips attachments from view-once messages and drops disappearing revisions.</summary>
     [TestMethod]
-    public void RemovesAttachmentsAndDisappearingRevisions()
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void RemovesAttachmentsAndDisappearingRevisions(bool viewOnce, bool hasRevision)
     {
         var exporter = Exporter(validate: false);
-        var result = exporter.ExportFrames(Encode(new Frame { ChatItem = new ChatItem
-        {
-            ChatId = 1, AuthorId = 2, DateSent = 3, ViewOnceMessage = new() { Attachment = new() { WasDownloaded = true } },
-            Revisions = { new ChatItem { ChatId = 1, AuthorId = 2, DateSent = 4, ExpiresInMs = 5 } },
-        } }));
+        var original = new ChatItem { ChatId = 1, AuthorId = 2, DateSent = 3 };
+        if (viewOnce)
+            original.ViewOnceMessage = new() { Attachment = new() { WasDownloaded = true } };
+        if (hasRevision)
+            original.Revisions.Add(new ChatItem { ChatId = 1, AuthorId = 2, DateSent = 4, ExpiresInMs = 5 });
+        var result = exporter.ExportFrames(Encode(new Frame { ChatItem = original }));
         Assert.HasCount(1, result);
         Assert.IsNull(result[0].Error);
         using var json = JsonDocument.Parse(result[0].Line!);
         var item = json.RootElement.GetProperty("chatItem");
-        Assert.IsFalse(item.GetProperty("viewOnceMessage").TryGetProperty("attachment", out _));
-        Assert.IsFalse(item.TryGetProperty("revisions", out var revisions) && revisions.GetArrayLength() > 0);
+        if (viewOnce)
+            Assert.IsFalse(item.GetProperty("viewOnceMessage").TryGetProperty("attachment", out _));
+        if (hasRevision)
+            Assert.IsFalse(item.TryGetProperty("revisions", out var revisions) && revisions.GetArrayLength() > 0);
     }
 
     /// <summary>Reports unknown tags while rendering known fields and continues after an invalid enum.</summary>

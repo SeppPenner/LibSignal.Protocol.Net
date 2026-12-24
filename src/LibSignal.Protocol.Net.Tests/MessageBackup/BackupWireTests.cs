@@ -242,8 +242,8 @@ public sealed class BackupWireTests
         foreach (var line in exporter.ExportFrames(batch.ToArray()))
         {
             Assert.IsNull(line.Error);
-            if (line.Line is not null)
-                actual.Append('\n').Append(line.Line);
+            Assert.IsNotNull(line.Line);
+            actual.Append('\n').Append(line.Line);
         }
         Assert.IsNull(exporter.Finish());
         var expected = File.ReadAllText(Path.Combine(BackupFixtures.Root, "canonical-backup.takeout-export.expected.jsonl"))
