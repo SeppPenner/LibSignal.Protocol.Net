@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/SignalServiceMessageSender.java
-// (Signal-Android v8.40.2).
+// and api/keys/PreKeyRepository.kt (Signal-Android v8.40.2).
 
 #nullable enable
 
@@ -68,6 +68,7 @@ public sealed record ServiceSendOptions(SealedSenderAccess? Access = null, Conte
 public sealed class SignalServiceMessageSender
 {
     private const int Attempts = 4;
+    private const int MaximumParallelPreKeyFetches = 32;
     private static readonly DeviceId Primary = new(1);
     private readonly ServiceId local;
     private readonly DeviceId device;
@@ -454,6 +455,9 @@ public sealed class SignalServiceMessageSender
     {
         options ??= new();
         var results = new List<SendMessageResult>(recipients.Count);
+        var sends = recipients.Select(destination => (Recipient: destination,
+            Access: access is null ? options.Access : access(destination))).ToArray();
+        await PrefetchSessionsAsync(sends, options.Story, cancellationToken).ConfigureAwait(false);
         bool reportedEncryption = false;
         var progress = options.Progress;
         var recipientOptions = progress is null ? options : options with
@@ -467,10 +471,10 @@ public sealed class SignalServiceMessageSender
                 }
             }
         };
-        foreach (var destination in recipients)
+        foreach (var (destination, authorization) in sends)
             results.Add(await SendContentAsync(destination, timestamp, content, recipientOptions with
             {
-                Access = access is null ? options.Access : access(destination)
+                Access = authorization
             }, cancellationToken).ConfigureAwait(false));
         if (results.OfType<SendMessageResult.Success>().Any(result => result.Devices.Count != 0))
             progress?.Invoke(ServiceSendStage.MessageSent);
@@ -666,8 +670,7 @@ public sealed class SignalServiceMessageSender
         if (recipient != local && !sessions.ContainsKey(recipient.ToProtocolAddress(Primary)) ||
             recipient == local && sessions.Keys.All(address => address.DeviceId == device))
         {
-            var authorization = story && ReferenceEquals(access?.Authorization, SealedSendAuthorization.Story) ? null : access?.Authorization;
-            var bundles = await keys.GetPreKeysAsync(recipient, Primary, authorization, token).ConfigureAwait(false);
+            var bundles = await FetchRecipientKeysAsync(recipient, access, story, token).ConfigureAwait(false);
             foreach (var bundle in bundles)
             {
                 var address = recipient.ToProtocolAddress(bundle.DeviceId);
@@ -690,6 +693,87 @@ public sealed class SignalServiceMessageSender
                 encrypted.Add(await cipher.EncryptLockedAsync(address, content, now, access?.SenderCertificate).ConfigureAwait(false));
         }
         return (encrypted, sessions, established);
+    }
+
+    private async Task<IReadOnlyList<PreKeyBundle>> FetchRecipientKeysAsync(ServiceId recipient, SealedSenderAccess? access,
+        bool story, CancellationToken token)
+    {
+        var authorization = story && ReferenceEquals(access?.Authorization, SealedSendAuthorization.Story) ? null : access?.Authorization;
+        try
+        {
+            return await keys.GetPreKeysAsync(recipient, Primary, authorization, token).ConfigureAwait(false);
+        }
+        catch (PreKeyStatusException error) when (story && authorization is not null && error.Failure == PreKeyFailure.Unauthorized)
+        {
+            return await keys.GetPreKeysAsync(recipient, Primary, null, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task PrefetchSessionsAsync(IReadOnlyCollection<(ServiceId Recipient, SealedSenderAccess? Access)> sends,
+        bool story, CancellationToken token)
+    {
+        var targets = sends.Where(send => send.Recipient != local).DistinctBy(send => send.Recipient).ToArray();
+        if (targets.Length == 0)
+            return;
+
+        IReadOnlyDictionary<ProtocolAddress, SessionRecord> active;
+        using (await sessionLock.AcquireAsync(token).ConfigureAwait(false))
+            active = await account.LoadActiveSessionsAsync(targets.Select(send => send.Recipient).ToArray(), clock.GetUtcNow())
+                .ConfigureAwait(false);
+        var pending = targets.Where(send => !active.ContainsKey(send.Recipient.ToProtocolAddress(Primary))).ToArray();
+        if (pending.Length == 0)
+            return;
+        var fetched = new IReadOnlyList<PreKeyBundle>?[pending.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, pending.Length),
+            new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = MaximumParallelPreKeyFetches },
+            async (index, cancellation) =>
+            {
+                var (recipient, authorization) = pending[index];
+                try
+                {
+                    fetched[index] = await FetchRecipientKeysAsync(recipient, authorization, story, cancellation).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or HttpRequestException)
+                {
+                    // The individual send will handle the failure, including any authorization fallback.
+                }
+            }).ConfigureAwait(false);
+
+        var established = new List<ServiceId>();
+        using (await sessionLock.AcquireAsync(token).ConfigureAwait(false))
+        {
+            for (int i = 0; i < pending.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (fetched[i] is not { Count: > 0 } bundles)
+                    continue;
+                var recipient = pending[i].Recipient;
+                bool installed = false;
+                try
+                {
+                    var now = clock.GetUtcNow();
+                    foreach (var bundle in bundles)
+                    {
+                        var address = recipient.ToProtocolAddress(bundle.DeviceId);
+                        var current = await account.LoadSessionAsync(address).ConfigureAwait(false);
+                        if (current?.HasUsableSenderChain(now, SessionUsabilityRequirements.NotStale) == true)
+                            continue;
+                        await InstallBundleAsync(address, bundle, now).ConfigureAwait(false);
+                        installed = true;
+                    }
+                }
+                catch (SignalProtocolException error) when (error.Error is SignalProtocolError.UntrustedIdentity or
+                    SignalProtocolError.SignatureValidationFailed or SignalProtocolError.InvalidKeyAgreement or
+                    SignalProtocolError.BadKemPublicKey or SignalProtocolError.InvalidRegistrationId)
+                {
+                    continue;
+                }
+                if (installed)
+                    established.Add(recipient);
+            }
+        }
+        foreach (var recipient in established)
+            SessionsEstablished?.Invoke(recipient);
     }
 
     private async Task MarkSharedSessionsAsync(ServiceId recipient, Guid distributionId,
@@ -754,10 +838,13 @@ public sealed class SignalServiceMessageSender
 
         var body = new Content { SenderKeyDistributionMessage = ByteString.CopyFrom(distribution.Serialize()) };
         var results = new List<SendMessageResult>(needingKey.Length);
-        foreach (var recipient in needingKey)
+        bool story = options.Story && options.GroupId is null;
+        var sends = needingKey.Select(recipient => (Recipient: recipient, Access: authorize?.Invoke(recipient))).ToArray();
+        await PrefetchSessionsAsync(sends, story, token).ConfigureAwait(false);
+        foreach (var (recipient, access) in sends)
         {
             var result = await SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Encrypted(body, ContentHint.Implicit, options.GroupId),
-                options with { Access = authorize?.Invoke(recipient), Story = options.Story && options.GroupId is null, Progress = null },
+                options with { Access = access, Story = story, Progress = null },
                 token, distributionId).ConfigureAwait(false);
             results.Add(result);
         }

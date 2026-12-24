@@ -153,6 +153,8 @@ public sealed class DeviceContactsTests
     [DataRow("80")]
     [DataRow("050A012B")]
     [DataRow("818040")]
+    [DataRow("8080808008")]
+    [DataRow("FFFFFFFF07")]
     [DataRow("FFFFFFFF0F")]
     public void RecordFraming(string hex)
     {
@@ -170,6 +172,38 @@ public sealed class DeviceContactsTests
             Assert.ThrowsExactly<InvalidProtocolBufferException>(() => next.MoveNext());
         else
             Assert.ThrowsExactly<InvalidDataException>(() => next.MoveNext());
+    }
+
+    /// <summary>Keeps reading after an addressless record and stops at a malformed protobuf between valid contacts.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void MalformedMiddleRecord(bool malformed)
+    {
+        using var wire = new MemoryStream();
+        new ContactDetails { Number = Number, Name = "first" }.WriteDelimitedTo(wire);
+        if (malformed)
+            wire.Write(Convert.FromHexString("04FFFFFFFF"));
+        else
+            new ContactDetails { Name = "no address", ExpireTimer = 0, ExpireTimerVersion = 0, InboxPosition = 0 }.WriteDelimitedTo(wire);
+        new ContactDetails { Number = Number, Name = "last" }.WriteDelimitedTo(wire);
+        wire.Position = 0;
+        var contacts = new DeviceContactsReader(wire);
+        using var reader = contacts.Contacts().GetEnumerator();
+        Assert.IsTrue(reader.MoveNext());
+        Assert.AreEqual("first", reader.Current.Name);
+        if (malformed)
+        {
+            Assert.ThrowsExactly<InvalidProtocolBufferException>(() => reader.MoveNext());
+            Assert.AreEqual(0, contacts.SkippedRecords);
+        }
+        else
+        {
+            Assert.IsTrue(reader.MoveNext());
+            Assert.AreEqual("last", reader.Current.Name);
+            Assert.IsFalse(reader.MoveNext());
+            Assert.AreEqual(1, contacts.SkippedRecords);
+        }
     }
 
     /// <summary>Ignores unknown protobuf fields without consuming the next contact.</summary>
@@ -192,6 +226,22 @@ public sealed class DeviceContactsTests
         Assert.AreEqual(15U, records[0].ExpireTimer);
         Assert.AreEqual(2U, records[0].ExpireTimerVersion);
         Assert.AreEqual("last", records[1].Name);
+    }
+
+    /// <summary>Decodes explicit positive and zero timers while preserving a zero inbox position.</summary>
+    [TestMethod]
+    [DataRow(0U, 0U)]
+    [DataRow(30U, 4U)]
+    public void WireTimers(uint timer, uint version)
+    {
+        using var wire = new MemoryStream();
+        new ContactDetails { Number = Number, ExpireTimer = timer, ExpireTimerVersion = version, InboxPosition = 0 }
+            .WriteDelimitedTo(wire);
+        wire.Position = 0;
+        var record = new DeviceContactsReader(wire).Contacts().Single();
+        Assert.AreEqual(timer == 0 ? (uint?)null : timer, record.ExpireTimer);
+        Assert.AreEqual(version == 0 ? (uint?)null : version, record.ExpireTimerVersion);
+        Assert.AreEqual(0U, record.InboxPosition);
     }
 
     /// <summary>Keeps contacts aligned across large and small avatars with an unadorned contact between them.</summary>

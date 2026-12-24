@@ -21,6 +21,8 @@ Change history
 
   Report encryption, delivery, sender key distribution and transcript progress. Support scoped cancellation for in-flight REST requests.
 
+  Fetch missing prekey bundles in parallel before fan-out and preserve session updates made by concurrent sends. Check contact sync framing and username consistency boundaries against the Android cases.
+
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.
 
   Add v1 and post-quantum v2 provisioning ciphers and the provisioning envelope protobuf. Add device transfer RSA keys and self-signed certificates.

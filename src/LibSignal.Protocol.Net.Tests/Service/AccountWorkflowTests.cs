@@ -104,6 +104,20 @@ public sealed class AccountWorkflowTests
     public void UsernameConsistencyEligibility(bool linked, long lastSync, bool eligible) =>
         Assert.AreEqual(eligible, SignalServiceAccountManager.CanCheckUsernameConsistency(linked, lastSync));
 
+    /// <summary>Requires three consecutive mismatches and resets the counter after successful validation.</summary>
+    [TestMethod]
+    [DataRow(UsernameConsistencyStatus.LinkMismatch)]
+    [DataRow(UsernameConsistencyStatus.UsernameAndLinkMismatch)]
+    public void ConfirmsPersistentUsernameMismatch(UsernameConsistencyStatus mismatch)
+    {
+        var state = new UsernameConsistency();
+        state = state.Observe(mismatch).Observe(mismatch);
+        Assert.AreEqual(UsernameConsistencyStatus.InSync, state.Status);
+        Assert.AreEqual(2, state.ConsecutiveMismatches);
+        Assert.AreEqual(new UsernameConsistency(), state.Observe(UsernameConsistencyStatus.InSync));
+        Assert.AreEqual(new UsernameConsistency(mismatch, 0), state.Observe(mismatch));
+    }
+
     /// <summary>Claims a secondary device from an authenticated legacy envelope and installs its local stores.</summary>
     [TestMethod]
     [DataRow(true)]

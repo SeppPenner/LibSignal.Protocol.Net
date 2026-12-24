@@ -38,7 +38,7 @@ interop tests against the official library green, then commit and push to master
 | 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | ported with coverage gaps listed below |
 | 9a | Service protobufs, cryptography, message models, and attachment sanitization | Signal-Android lib/libsignal-service, rust/media, mp4san 0.5.4 and webpsan 0.5.4 | Managed ports of Android and Rust test scenarios | done |
 | 9b | Service APIs on `LibSignal.Net` for account, prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration, linking, CDSI, SVR and archives | Signal-Android lib/libsignal-service and lib/network | Endpoint fixtures generated from public API methods, local TLS and gRPC services, and ported lifecycle and chunking scenarios | done |
-| 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | Ported pipeline tests and a local fake server | partially complete |
+| 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | 2,649 unit cases and 84 interop cases per configuration against local fakes and the native oracle | done |
 | 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Case-by-case upstream parity audit and the full local suite | open |
 | 10 | Local mock Signal server, end-to-end scenarios (register, link a second device, 1:1 and group messages, attachments, profiles, sync, storage service, contact discovery) and an example console client | - | end-to-end tests against the mock server, no real Signal servers | open |
 | 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
@@ -645,10 +645,15 @@ The Groups v2 parity and messaging progress verification passes 2,629 unit
 cases and 84 interop cases in each configuration, with zero warnings or skips.
 The registration, linking and username workflow verification passes 2,640 unit
 cases and 84 interop cases in each configuration, with zero warnings or skips.
+The completed Stage 9c passes 2,649 unit cases and 84 interop cases in both
+Debug and Release, with zero warnings or skips. The message exchange, upload,
+registration and recovery tests use in-process fakes or loopback fixtures.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
 directly and preserves unknown payload fields through normal parsing and serialization.
+MSTest data rows and shared fixtures exercise multiple Java and Kotlin scenarios.
+Android UI, database integration, job scheduling and RxJava adapters are app concerns.
 
 | Android file | Status | Managed coverage |
 |---|---|---|
@@ -695,6 +700,28 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/crypto/SignalGroupCipher.java` | ported | Adapter encrypts and decrypts with a sender key store. |
 | `api/crypto/SignalSealedSessionCipher.java` | ported | Stage 9a adapter uses managed sealed sender and the receiver validates certificate and inner sender. |
 | `api/crypto/UntrustedIdentityException.java` | ported | The protocol exception carries the untrusted identity and the sender preserves it in its failure result. |
+| `api/crypto/AttachmentCipherInputStream.kt` | ported | Stage 9a authenticated attachment, sticker and archive reads used by the receiver. |
+| `api/crypto/AttachmentCipherOutputStream.kt` | ported | Stage 9a ciphertext and incremental digest pipeline used by the uploader. |
+| `api/crypto/AttachmentCipherStreamUtil.kt` | ported | Calculates padded ciphertext sizing and integrity metadata for attachments. |
+| `api/crypto/BetterCipherInputStream.kt` | ported | Managed read streams surface truncation and authentication failures while delivering verified bytes. |
+| `api/crypto/Crypto.kt` | ported | Reuses the managed HKDF and content hint conversion in the service. |
+| `api/crypto/DigestingOutputStream.java` | ported | Streams ciphertext digests as the uploader writes. |
+| `api/crypto/DigestValidatingInputStream.kt` | ported | Verifies the stream digest against the expected bytes. |
+| `api/crypto/IncrementalMacAdditionalValidationsInputStream.kt` | ported | Uses incremental MAC validation with the declared MAC, encrypted digest and plaintext hash. |
+| `api/crypto/MacValidatingInputStream.kt` | ported | Validates received stream authentication. |
+| `api/crypto/NoCipherOutputStream.java` | ported | Passes bytes through the digesting upload stream. |
+| `api/crypto/ProfileCipher.java` | ported | Encrypts and authenticates versioned profile fields. |
+| `api/crypto/ProfileCipherInputStream.java` | ported | Authenticates avatars before exposing plaintext. |
+| `api/crypto/ProfileCipherOutputStream.java` | ported | Writes encrypted avatars and their upload digest. |
+| `api/crypto/SkippingOutputStream.java` | ported | Consumes a leading prefix when continuing a known transfer. |
+| `api/crypto/AttachmentCipherStreamUtilTest.kt` | ported | `AttachmentCipherTests` checks ciphertext lengths and digest coverage across padding boundaries. |
+| `api/crypto/AttachmentCipherTest.kt` | ported | `AttachmentCipherTests` exercises regular and incremental attachment modes, archived media, thumbnails and stickers, including failure paths. |
+| `api/crypto/AttachmentCipherTestHelper.kt` | not applicable | Managed tests construct the typed key material directly. |
+| `api/crypto/DigestValidatingInputStreamTest.kt` | ported | `ValidatingStreamTests` checks successful and failed digests across read sizes. |
+| `api/crypto/MacValidatingInputStreamTest.kt` | ported | `ValidatingStreamTests` verifies authentication with different read sizes and rejects modified MACs. |
+| `api/crypto/ProfileCipherTest.java` | ported | `ProfileCipherTests` checks profile length buckets and stream authentication. |
+| `api/crypto/SkippingOutputStreamTest.java` | ported | `ValidatingStreamTests` checks skip boundaries for direct writes and buffer slices. |
+| `internal/crypto/PaddingInputStreamTest.kt` | ported | `ServicePaddingTests` checks padding over a size sweep and large-size arithmetic. |
 | `internal/push/PushTransportDetails.java` | ported | Pads to the Android message length buckets and removes the sentinel before parsing. |
 | `api/push/PushTransportDetailsTest.kt` | ported | `ServicePaddingTests` checks all lengths in the first three buckets and verifies the round trip. |
 | `api/push/DistributionId.java` | ported | The service sender and sender key store use `Guid` for distribution IDs. |
@@ -758,7 +785,7 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/messages/multidevice/VerifiedMessage.java` | ported | Sends the cover message and syncs verification state. |
 | `api/messages/multidevice/ViewedMessage.java` | ported | Converts viewed message references. |
 | `api/messages/multidevice/ViewOnceOpenMessage.java` | ported | Converts view-once open notifications. |
-| `api/messages/multidevice/DeviceContactsReaderTest.kt` | ported | Stage 9a `DeviceContactsTests` checks round trips and stream alignment. |
+| `api/messages/multidevice/DeviceContactsReaderTest.kt` | ported | `DeviceContactsTests` combines the upstream round-trip, framing, timer, avatar and malformed-record cases. |
 | `api/messages/EnvelopeContentValidatorTest.kt` | ported | Stage 9a `EnvelopeContentValidatorTests` combines the Android cases into table-driven fixtures. |
 | `src/main/protowire/MessageProcessing.proto` | ported | Stage 9a generated schema used by the receive pipeline to persist complete messages. |
 | `api/groupsv2/ChangeSetModifier.java` | ported | Shared change reconciliation operates on the corresponding encrypted and decrypted actions. |
@@ -840,9 +867,10 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `app/.../components/settings/app/changenumber/ChangeNumberRepository.kt` | ported | Prepares distinct per-device registrations, persists the attempt before sending, repairs linked sessions and installs the confirmed number and PNI through a replaceable store. Apps own database updates and scheduling after commit. |
 | `app/.../migrations/FixChangeNumberErrorMigrationJob.kt` | ported | Reconciles a saved attempt against the account number and the reported PNI public identity. Apps decide when to run reconciliation. |
 | `app/.../messages/SyncMessageProcessor.kt` (PNI change) | ported | Accepts a fresh authenticated update from the primary, validates the serializations and signatures, and installs the new PNI without replacing ACI sessions. Tests use actual ciphertext exchanged between two in-process devices. |
-| `app/.../profiles/manage/UsernameRepository.kt` | partially ported | Supports exact and candidate reservations, reclaim, current link updates, decoding and anonymous resolution. Consistency eligibility is covered. The consecutive-mismatch state is pending verification. |
+| `app/.../profiles/manage/UsernameRepository.kt` | ported | Supports exact and candidate reservations, reclaim, current link updates, decoding, anonymous resolution and the consecutive-mismatch policy. Apps persist username and link state and schedule consistency checks and sync. |
 | `app/.../profiles/manage/UsernameRepositoryTest.kt` | ported | Rejects a one-character link payload and checks eligibility for primary and linked devices with and without storage sync. |
 | `api/keys/KeysApi.kt` | ported | Stage 9b prekey operations supply the sender and refresh workflows. |
+| `api/keys/PreKeyRepository.kt` | ported | Fetches missing bundles in bounded parallel batches, establishes sessions under the account lock, and reports new sessions after releasing the lock. The Android database batch wrapper is app-specific. |
 | `app/.../crypto/PreKeyUtil.java` | ported | Generates batches with distinct IDs, persists private records, retains historical keys and prunes stale records. |
 | `app/.../crypto/storage/PreKeyMetadataStore.kt` | ported | Replaceable refresh metadata with an in-memory implementation. |
 | `app/.../jobs/PreKeysSyncJob.kt` | ported | Replenishes one-time keys, rotates repeated-use keys and checks consistency for forced refresh. Stores the PNI override across failures and exposes the refresh-due predicate. Apps provide scheduling and job persistence. |

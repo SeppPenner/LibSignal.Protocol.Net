@@ -274,6 +274,29 @@ public sealed class ServiceMessagingPipelineTests
         }
     }
 
+    /// <summary>Establishes missing sessions for the fan-out before transmitting individual messages.</summary>
+    [TestMethod]
+    public async Task PrefetchesFanOutSessionsBeforeSending()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        var carol = network.Add();
+        var established = new List<ServiceId>();
+        alice.Sender.SessionsEstablished += recipient =>
+        {
+            Assert.IsEmpty(bob.Inbox);
+            Assert.IsEmpty(carol.Inbox);
+            established.Add(recipient);
+        };
+        var content = new Content { DataMessage = new() { Timestamp = Timestamp, Body = "fan-out" } };
+        var results = await alice.Sender.SendIndividualFanOutAsync([bob.Id, carol.Id], Timestamp, content);
+        CollectionAssert.AreEqual(new[] { bob.Id, carol.Id }, established);
+        Assert.IsTrue(results.All(result => result is SendMessageResult.Success));
+        Assert.AreEqual("fan-out", Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox.Single()).Content.DataMessage.Body);
+        Assert.AreEqual("fan-out", Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(carol.Inbox.Single()).Content.DataMessage.Body);
+    }
+
     /// <summary>Distributes an existing sender key to a new device before retrying a group send.</summary>
     [TestMethod]
     public async Task RetriesGroupDeviceMismatch()
