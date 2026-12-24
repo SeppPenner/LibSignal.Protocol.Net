@@ -23,6 +23,8 @@ Change history
 
   Add WebP chunk and lossless prefix code validation, following libsignal's wrapper and webpsan 0.5.4.
 
+  Add sealed and identified service envelope encryption, typed service provisioning, message model and envelope validation, and linked-device contact framing. Sanitize MP4 and WebP before encrypting attachments for upload.
+
   Add production and staging domain fronting, CDN reflector tunnels, SOCKS4 and SOCKS4a, and the upstream Signal TLS proxy configuration. Race resolved routes through the TLS handshake and WebSocket upgrade. Track route outcomes and interface changes, and cache Cloudflare DNS-over-HTTPS results by TTL.
 
   Add bidirectional gRPC for message delivery and identity key checks, additional Signal service descriptors, versioned transport overrides and typed chat and registration error classifications. Verify the TLS route policy with loopback tests and port seeded key transparency, SVRB and message backup properties and validation cases.

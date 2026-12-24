@@ -36,10 +36,10 @@ interop tests against the official library green, then commit and push to master
 | 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
 | 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | partially complete |
 | 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | ported with coverage gaps listed below |
-| 9a | Service layer part 1: all libsignal-service protobufs, attachment and profile crypto, padding, message models, and media sanitization | Signal-Android lib/libsignal-service; rust/media, mp4san 0.5.4 and webpsan 0.5.4 | upstream Java/Kotlin and Rust tests | in progress |
-| 9b | Service layer part 2: REST and websocket service APIs on top of `LibSignal.Net` (keys, messages, attachments and CDNs, profiles, groups v2, storage service, devices, registration, linking) | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
-| 9c | Service layer part 3: message sender and receiver pipelines, sync messages, receipts, retries, groups v2 operations, storage service records, account manager, prekey refresh, contact discovery, PIN backup | Signal-Android lib/libsignal-service | ported tests, local fake server | open |
-| 9d | Service layer part 4: remaining libsignal-service tests and gaps | Signal-Android lib/libsignal-service | all ported tests green | open |
+| 9a | Service protobufs, cryptography, message models, and attachment sanitization | Signal-Android lib/libsignal-service, rust/media, mp4san 0.5.4 and webpsan 0.5.4 | Managed ports of Android and Rust test scenarios | done |
+| 9b | Service APIs on `LibSignal.Net` for prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration and linking | Signal-Android lib/libsignal-service | Ported service tests and a local fake server | open |
+| 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | Ported pipeline tests and a local fake server | open |
+| 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Case-by-case upstream parity audit and the full local suite | open |
 | 10 | Local mock Signal server, end-to-end scenarios (register, link a second device, 1:1 and group messages, attachments, profiles, sync, storage service, contact discovery) and an example console client | - | end-to-end tests against the mock server, no real Signal servers | open |
 | 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
 
@@ -486,3 +486,44 @@ distribution and spread properties. It adds chat frame, chat item, expiration an
 validation permutations. Stage 7c adds the record and payload permutations described above.
 The upstream CLI harness stays upstream. The library tests exercise its comparable,
 scramble and takeout output paths against the upstream artifacts.
+
+## Stage 9a verification
+
+Debug and Release build with zero warnings. The solution passes 2,170 unit cases and
+84 interop cases with zero skips. Stage 9a adds 285 managed unit cases.
+
+`LibSignal.Service` and `LibSignal.Media` ship in the existing assembly and NuGet package.
+All fourteen schemas come from Signal-Android v8.40.2. Google.Protobuf.Tools 3.37.1
+generated the C# types in service-specific namespaces without changing protobuf packages
+or field definitions. The wire tests check imports, proto2 defaults, proto3 optional
+presence, oneof selection, and unknown-field reserialization.
+
+The service cipher uses the existing managed session, sender-key, certificate, sealed
+sender, and provisioning implementations. The attachment tests independently verify its
+CBC, full HMAC, SHA-256, and cumulative HMAC encodings. Tests also cover double-layer
+archived media, archived thumbnails, sticker pack keys, padding, digest streams, legacy
+profile fields, avatar authentication, and typed provisioning. The message tests cover
+data, quote, mention, attachment, contact, story, edit, call, receipt, typing, and linked-device
+wire models. The envelope validator tests cover the Android range, timestamp, poll,
+plaintext, attachment, and sync cases. A local attachment resolver and in-memory protocol
+stores provide the test dependencies.
+
+The MP4 and WebP port uses mp4san 0.5.4 and webpsan 0.5.4. Both crate archives were
+checked against the SHA-256 digests in libsignal's Cargo.lock. The managed tests cover
+MP4 box layout and offset relocation, and WebP chunk order, animation, and lossless
+bitstreams, including the upstream largest-image vector. Attachment preparation runs the
+sanitizer before writing ciphertext.
+
+### Test port differences
+
+- The Android crypto and message tests run as MSTest scenarios. The avatar reader
+  authenticates a complete snapshot before returning plaintext, so the Java assertions
+  about the encrypted source cursor during incremental reads are specific to Android.
+  The managed tests check all three upstream application read sizes and tag rejection.
+- The MP4 managed API uses .NET stream lengths and signed 64-bit offsets. Rust's
+  synthetic cases near `u64::MAX`, the FFmpeg and GPAC cross-checks, and the media corpus
+  invoked by the crates' separate `test-data.rs` harnesses are outside the managed test run.
+  The published crate archives include those harnesses without the corpus files.
+- JVM provider setup, Kotlin optional utility tests, and Android transport mocks have no
+  direct managed equivalents in Stage 9a. The remaining service transport and pipeline
+  tests belong to 9b through 9d.

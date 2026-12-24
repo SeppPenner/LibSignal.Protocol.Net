@@ -17,6 +17,10 @@ if (content.DataMessage is { HasBody: true } message)
 byte[] serialized = content.ToByteArray();
 ```
 
+When working with a data message, use `SignalServiceDataMessage.FromProto(content.DataMessage)` to read its attachments, mentions, quote and other payloads. Call `ToProto()` to serialize a model. Supply a resolver for local attachment streams to map them to uploaded pointers.
+
+Use `SignalServiceCipher` with the local account and device's protocol store to encrypt or open service envelopes. It returns `ChatDeviceMessage` for `LibSignal.Net` and supplies decrypted envelope metadata for receive processing. Pass the configured sender certificate trust roots when receiving sealed envelopes and check the returned content with `EnvelopeContentValidator.Validate` before using it.
+
 ## Encrypt a legacy profile
 
 ```csharp
@@ -64,6 +68,10 @@ SanitizedMp4 result = Mp4Sanitizer.Sanitize(video);
 When `result.Metadata` contains replacement bytes, write them first and append exactly `result.Data.Length` bytes from `result.Data.Offset` in the original file. When the metadata is null, use the full original file.
 
 For WebP, call `WebpSanitizer.Sanitize(stream)` and reuse the original bytes after validation succeeds. Rewind a seekable input before encrypting it.
+
+To prepare a local attachment for upload, pass it to `AttachmentPreparation.EncryptForUpload`. It sanitizes MP4 and WebP before applying attachment padding and encryption. Use the returned plaintext size and digest when creating the attachment pointer.
+
+Use `DeviceContactsWriter` to write the linked-device contact payload and `DeviceContactsReader` to parse it. Read a contact's avatar before advancing to the next contact. The reader skips unread avatar bytes as it advances.
 
 ## Validate and inspect a message backup
 

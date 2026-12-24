@@ -8,9 +8,9 @@ The library includes v1 and post-quantum v2 device provisioning, device transfer
 
 The same package includes the Signal-Android v8.40.2 service schemas under `LibSignal.Service.Proto`. This namespace keeps the Android service types separate from the Rust libsignal types in the assembly.
 
-`LibSignal.Service.Crypto` encrypts legacy profile fields and avatars, provides Signal message and attachment padding, and opens standard attachments, stickers, and archived media.
+`LibSignal.Service.Crypto` handles Signal service envelopes, legacy profile fields and avatars, message padding, and standard and archived attachment formats. `LibSignal.Service.Messages` models data, story, call, and linked-device messages and converts them to and from the service protobufs.
 
-`LibSignal.Media` validates MP4 layout and can move presentation metadata ahead of media data for streaming. It also checks WebP chunk layout and lossless prefix codes.
+`LibSignal.Media` validates MP4 layout and can move presentation metadata ahead of media data for streaming. It also checks WebP chunk layout and lossless prefix codes. `AttachmentPreparation` runs these sanitizers before encrypting supported media for upload.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/network)
@@ -40,6 +40,6 @@ The interop suite uses official `@signalapp/libsignal-client` 0.110.0. The unit 
 
 ## License and credits
 
-The port follows Signal Messenger's Rust libsignal sources under AGPL-3.0-only. See [License.txt](License.txt) for the license text. The Curve25519 key implementation uses [curve25519-dotnet](https://www.nuget.org/packages/curve25519-dotnet/). The managed Ristretto255 and Lizard port retains curve25519-dalek's BSD-3-Clause notice in the source files and [ThirdPartyNotices.txt](ThirdPartyNotices.txt).
+The port follows Signal Messenger's Rust libsignal and Signal-Android service sources under AGPL-3.0-only. See [License.txt](License.txt) for the license text. The Curve25519 key implementation uses [curve25519-dotnet](https://www.nuget.org/packages/curve25519-dotnet/). The BSD-3-Clause notice for curve25519-dalek and the MIT notice for mp4san and webpsan are included in [ThirdPartyNotices.txt](ThirdPartyNotices.txt).
 
 See [Changelog.md](Changelog.md) for the release history.
