@@ -154,13 +154,15 @@ public sealed class BackupWireTests
     [TestMethod]
     public void DelimitedRecords()
     {
+        using var empty = new MemoryStream();
+        Assert.IsNull(BackupFrames.ReadRecord(empty));
         using var stream = new MemoryStream([0, 3, 0x98, 3, 1, 0]);
         CollectionAssert.AreEqual(Array.Empty<byte>(), BackupFrames.ReadRecord(stream));
         CollectionAssert.AreEqual(new byte[] { 0x98, 3, 1 }, BackupFrames.ReadRecord(stream));
         CollectionAssert.AreEqual(Array.Empty<byte>(), BackupFrames.ReadRecord(stream));
         Assert.IsNull(BackupFrames.ReadRecord(stream));
 
-        using var truncated = new MemoryStream([10, 0, 0]);
+        using var truncated = new MemoryStream([10, .. new byte[9]]);
         var error = Assert.ThrowsExactly<BackupException>(() => BackupFrames.ReadRecord(truncated));
         Assert.AreEqual(BackupError.Parse, error.Error);
         Assert.AreEqual("unexpected end of file", error.Message);

@@ -54,12 +54,13 @@ public static class BackupFrames
             uint length = 0;
             for (int index = 0; ; index++)
             {
-                if (index == 10)
-                    throw new BackupException(BackupError.Parse, "incorrect varint");
                 if (next < 0)
                     throw new BackupException(BackupError.Parse, "unexpected EOF");
+                int payload = next & 0x7f;
+                if (index == 4 && payload > 0x0f || index > 4 && payload != 0 || index == 9 && next >= 0x80)
+                    throw new BackupException(BackupError.Parse, "incorrect varint");
                 if (index < 5)
-                    length |= ((uint)next & 0x7f) << (7 * index);
+                    length |= (uint)payload << (7 * index);
                 if (next < 0x80)
                     break;
                 next = source.ReadByte();

@@ -47,6 +47,8 @@ Change history
 
   Validate DNS compression targets and pointer depth. Allow changing IPv6 use for new lookups while preserving the original policy of pending requests.
 
+  Reject backup frame lengths that overflow a 32-bit varint. Check the original container layouts, padding, authentication and short-read cases.
+
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.
 
   Add v1 and post-quantum v2 provisioning ciphers and the provisioning envelope protobuf. Add device transfer RSA keys and self-signed certificates.

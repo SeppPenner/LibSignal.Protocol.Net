@@ -1314,7 +1314,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `parse_hex_bytes` | open | Body comparison pending. |
+| `parse_hex_bytes` | covered | `BackupWireTests.HexArgumentValue` and `HexArgumentErrors` check all four original values and exact diagnostics. |
 
 ### `rust/message-backup/src/backup/account_data.rs`
 
@@ -1639,77 +1639,77 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `cli_parse_empty` | open | Body comparison pending. |
-| `cli_parse_no_keys_plaintext_binproto` | open | Body comparison pending. |
-| `cli_parse_derive_keys` | open | Body comparison pending. |
-| `cli_parse_derive_keys_with_metadata` | open | Body comparison pending. |
-| `cli_parse_key_parts` | open | Body comparison pending. |
-| `cli_parse_key_parts_all_required` | open | Body comparison pending. |
-| `cli_parse_derive_key_flags_conflict_with_key_parts_flags` | open | Body comparison pending. |
-| `cli_parse_purpose` | open | Body comparison pending. |
+| `cli_parse_empty` | not applicable | Checks the Rust validator's Clap error for the missing positional `<FILE>` argument. The managed library has no validator executable or argv parser. |
+| `cli_parse_no_keys_plaintext_binproto` | not applicable | Checks the Rust validator accepts a positional filename without any key flags and keeps the remote-backup default. Managed callers pass their stream and purpose directly. |
+| `cli_parse_derive_keys` | not applicable | Checks the Rust validator parses its account entropy and ACI arguments into derived-key mode. `BackupWireTests.KeyVectors` checks the managed derivation APIs. |
+| `cli_parse_derive_keys_with_metadata` | not applicable | Checks the Rust validator parses a metadata file path and account entropy while leaving the ACI and token flags absent. Managed callers supply backup metadata and key inputs through separate APIs. |
+| `cli_parse_key_parts` | not applicable | Checks the Rust validator's `--hmac-key` and `--aes-key` argument group. Managed callers provide both raw components to a strongly typed constructor. |
+| `cli_parse_key_parts_all_required` | not applicable | Checks the Rust CLI rejects an HMAC key with the required AES key flag omitted. The managed constructor requires both operands. |
+| `cli_parse_derive_key_flags_conflict_with_key_parts_flags` | not applicable | Checks mutually exclusive command-line flags. The managed library exposes separate construction and derivation APIs. |
+| `cli_parse_purpose` | not applicable | Checks nine aliases in the Rust command-line parser. The managed validator receives a typed `BackupPurpose`. |
 
 ### `rust/message-backup/src/frame/aes_read.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `aes_reader_round_trip` | open | Body comparison pending. |
-| `aes_reader_inner_returns_pending` | open | Body comparison pending. |
-| `aes_reader_too_short` | open | Body comparison pending. |
-| `into_inner` | open | Body comparison pending. |
+| `aes_reader_round_trip` | covered | `BackupFrameTests.ContainerPayloadRoundTrip` checks empty input, alphabet, repeated 0xab and 1,024 sequential bytes through the authenticated container. |
+| `aes_reader_inner_returns_pending` | not applicable | Rust sends 15, 1, 17 and 15 ciphertext bytes and polls for decrypted blocks before EOF. Managed `BackupContainer.Open` authenticates a complete buffer and has no observable intermediate ciphertext polls. `BackupFrameTests.ContainerSnapshotReadBoundaries` reads the same plaintext with different application buffer sizes. |
+| `aes_reader_too_short` | covered | `BackupFrameTests.AuthenticatedContainerRejectsBadBlocks` checks a 10-byte short ciphertext with independently calculated authentication. |
+| `into_inner` | not applicable | Checks extraction and cursor inspection of the Rust AES reader after partial consumption. Managed input is a span and its output is a decompression stream. |
 
 ### `rust/message-backup/src/frame/block_stream.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `empty` | open | Body comparison pending. |
-| `multiple_blocks` | open | Body comparison pending. |
-| `reader_returns_pending` | open | Body comparison pending. |
-| `reader_returns_error` | open | Body comparison pending. |
-| `exact_block_stream_valid` | open | Body comparison pending. |
-| `exact_block_stream_ragged_block` | open | Body comparison pending. |
-| `exact_block_stream_converts_error` | open | Body comparison pending. |
+| `empty` | not applicable | Rust polls a separate ciphertext block stream for immediate EOF. Managed `BackupContainer.Open` has no block stream and rejects an empty ciphertext body. |
+| `multiple_blocks` | not applicable | Rust checks three emitted chunks with exact two-byte boundaries, including a ragged last chunk. The managed reader emits decompressed bytes without exposing such chunks. |
+| `reader_returns_pending` | not applicable | Rust retains one byte from `abc` across `Pending`, completes a second block with `d` and emits `e` at EOF. The managed container receives all ciphertext at once. |
+| `reader_returns_error` | not applicable | Injects a Rust ciphertext-stream I/O error after emitting a block. Managed container input is a span. `BackupFrameTests.FrameShortReadsAndIoError` checks source errors in the separate stream-based frame reader. |
+| `exact_block_stream_valid` | not applicable | Asserts exact block items from the Rust `ExactBlockStream` adapter. Managed CBC receives the complete authenticated ciphertext and exposes decompressed bytes. |
+| `exact_block_stream_ragged_block` | covered | `BackupFrameTests.AuthenticatedContainerRejectsBadBlocks` rejects authenticated ciphertext with a ragged final block. |
+| `exact_block_stream_converts_error` | not applicable | Asserts generic conversion of a Rust source error into the wrapper's item error type. Managed authenticated ciphertext input is a span and has no item errors. |
 
 ### `rust/message-backup/src/frame/cbc.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `stream_empty` | open | Body comparison pending. |
-| `stream_decrypts` | open | Body comparison pending. |
-| `stream_passes_errors` | open | Body comparison pending. |
+| `stream_empty` | not applicable | Asserts the Rust CBC transform emits no items for an empty source stream. Managed container decryption requires a padded ciphertext and exposes no raw CBC stream. |
+| `stream_decrypts` | covered | `BackupFrameTests.ContainerPayloadRoundTrip` checks CBC decryption through the complete container, including payloads that span multiple ciphertext blocks. |
+| `stream_passes_errors` | not applicable | Rust injects an unexpected EOF as an item after an AES block. Managed CBC receives a span. `BackupFrameTests.AuthenticatedContainerRejectsBadBlocks` checks an observable short-block failure. |
 
 ### `rust/message-backup/src/frame/forward_secrecy.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid` | open | Body comparison pending. |
-| `invalid` | open | Body comparison pending. |
+| `valid` | ported | `BackupFrameTests.UpstreamContainerRoundTrip` accepts a modern header with both original pairs and zero IV before reading its authenticated payload. |
+| `invalid` | covered | `BackupValidationTests.ForwardSecrecyMetadata` checks the four upstream missing-field and pair-count permutations plus an invalid IV. |
 
 ### `rust/message-backup/src/frame/mac_read.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `mac_read` | open | Body comparison pending. |
+| `mac_read` | covered | `BackupFrameTests.UpstreamRawContainerErrors` verifies authentication of the upstream independently tagged bytes before rejecting truncated ciphertext. Managed container authentication consumes a snapshot rather than finalizing an incremental read adapter. |
 
 ### `rust/message-backup/src/frame/unpad.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `empty` | open | Body comparison pending. |
-| `single` | open | Body comparison pending. |
-| `multiple` | open | Body comparison pending. |
-| `last_is_all_padding` | open | Body comparison pending. |
-| `empty_without_padding` | open | Body comparison pending. |
+| `empty` | not applicable | Rust polls an empty `UnpadLast` source for no plaintext blocks. Managed .NET AES removes padding from an authenticated ciphertext and exposes no unpad iterator. |
+| `single` | covered | `BackupFrameTests.ContainerPayloadRoundTrip` and `AuthenticatedContainerRejectsBadBlocks` check unpadded plaintext and rejection of incorrect block padding through the container. |
+| `multiple` | covered | `BackupFrameTests.ContainerPayloadRoundTrip` checks the managed container preserves all preceding plaintext across multi-block decryptions. |
+| `last_is_all_padding` | ported | `BackupFrameTests.ContainerWithFullPaddingBlock` authenticates and decrypts a container with a final AES block consisting entirely of PKCS#7 padding. |
+| `empty_without_padding` | not applicable | Asserts a raw all-padding block emits no items from Rust's unpad stream. A managed container needs gzip data after CBC and has no raw plaintext block iterator. |
 
 ### `rust/message-backup/src/frame.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `frame_from_raw_too_short` | open | Body comparison pending. |
-| `frame_from_raw_invalid_hmac` | open | Body comparison pending. |
-| `frame_failed_decrypt` | open | Body comparison pending. |
-| `frame_round_trip` | open | Body comparison pending. |
-| `mismatched_hmac` | open | Body comparison pending. |
-| `invalid_start_of_file` | open | Body comparison pending. |
+| `frame_from_raw_too_short` | covered | `BackupFrameTests.InvalidContainerPrefix` checks a zero-byte container yields an unexpected EOF. |
+| `frame_from_raw_invalid_hmac` | ported | `BackupFrameTests.UpstreamRawContainerErrors` rejects the original 16-byte body and all-zero tag under the upstream key. |
+| `frame_failed_decrypt` | ported | `BackupFrameTests.UpstreamRawContainerErrors` authenticates the original 26-byte body and rejects the remaining 10-byte ciphertext. |
+| `frame_round_trip` | ported | `BackupFrameTests.UpstreamContainerRoundTrip` checks the original plaintext in both layouts with and without the 55 bytes of gzip padding. |
+| `mismatched_hmac` | ported | `BackupFrameTests.CallerCannotSwapAuthenticatedContents` replaces the caller buffer with a second valid container and verifies reads retain the first authenticated payload in both padding cases. Managed authentication and decryption share a snapshot. |
+| `invalid_start_of_file` | ported | `BackupFrameTests.InvalidContainerPrefix` checks all eight original prefixes, including the overflowing six-byte metadata length. |
 
 ### `rust/message-backup/src/json/exporter.rs`
 
@@ -1731,8 +1731,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `message_backup_key_known` | open | Body comparison pending. |
-| `message_backup_key_legacy` | open | Body comparison pending. |
+| `message_backup_key_known` | covered | `BackupWireTests.KeyVectors` checks both derived key components against the original forward secrecy fixture. |
+| `message_backup_key_legacy` | covered | `BackupWireTests.KeyVectors` checks both legacy key components using the same account entropy and ACI without a token. |
 
 ### `rust/message-backup/src/padding.rs`
 
@@ -1753,13 +1753,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `read_length_delimited_empty` | open | Body comparison pending. |
-| `read_length_delimited_truncated` | open | Body comparison pending. |
-| `read_length_delimited_huge_length_truncated` | open | Body comparison pending. |
-| `read_length_delimited_larger_than_preallocation` | open | Body comparison pending. |
-| `read_length_delimited_exceeds_max_len` | open | Body comparison pending. |
-| `read_length_delimited_multiple_messages` | open | Body comparison pending. |
-| `varint_read_with_empty_target_slice` | open | Body comparison pending. |
+| `read_length_delimited_empty` | ported | `BackupWireTests.DelimitedRecords` checks an empty source immediately yields EOF. |
+| `read_length_delimited_truncated` | ported | `BackupWireTests.DelimitedRecords` checks the same length of ten with exactly nine body bytes. |
+| `read_length_delimited_huge_length_truncated` | covered | `BackupWireTests.LargeDelimitedRecords` checks the `uint.MaxValue` varint followed by no payload. |
+| `read_length_delimited_larger_than_preallocation` | covered | `BackupWireTests.LargeDelimitedRecords` checks the original 0xab payload of three 64 KiB preallocation chunks plus one byte, and EOF. |
+| `read_length_delimited_exceeds_max_len` | covered | `BackupFrameTests.ReadRecordMaximumLength` rejects `hello` with a four-byte limit before reading its body and accepts it at the five-byte limit. |
+| `read_length_delimited_multiple_messages` | covered | `BackupFrameTests.ReadsConsecutiveUpstreamRecords` checks all three original messages and clean EOF. |
+| `varint_read_with_empty_target_slice` | ported | `BackupFrameTests.ReadingLengthNeverUsesEmptyBuffer` reads the original two records and EOF on a source that forbids zero-length reads. |
 
 ### `rust/message-backup/src/scramble/randomize.rs`
 

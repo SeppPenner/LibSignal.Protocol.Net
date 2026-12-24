@@ -10,6 +10,8 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
+using Google.Protobuf;
+using LibSignal.Svrb.Proto;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.MessageBackup.Tests;
@@ -26,6 +28,7 @@ public sealed class BackupFrameTests
     [DataRow("534241434b555001", BackupError.Parse, "unexpected end of file")]
     [DataRow("534241434b55500101", BackupError.Parse, "unexpected end of file")]
     [DataRow("534241434b5550010100", BackupError.InvalidProtobuf, "invalid protobuf")]
+    [DataRow("534241434b555001808080808001", BackupError.Parse, "incorrect varint")]
     [DataRow("534241434b555001ffffffff0f", BackupError.Parse, "exceeds maximum")]
     [DataRow("534241434b55500180", BackupError.Parse, "unexpected EOF")]
     [DataRow("534241434b555001808080808080808080808001", BackupError.Parse, "incorrect varint")]
@@ -35,6 +38,77 @@ public sealed class BackupFrameTests
         var error = Assert.ThrowsExactly<BackupException>(() => BackupContainer.Open(container, BackupFixtures.Key(legacy: false)));
         Assert.AreEqual(expected, error.Error);
         StringAssert.Contains(error.Message, message);
+    }
+
+    /// <summary>Checks the upstream raw containers with invalid authentication or authenticated incomplete ciphertext.</summary>
+    [TestMethod]
+    public void UpstreamRawContainerErrors()
+    {
+        var key = UpstreamKey();
+        byte[] badHmac = [.. "abcdefghijklmnop"u8, .. new byte[32]];
+        var authentication = Assert.ThrowsExactly<BackupException>(() => BackupContainer.Open(badHmac, key));
+        Assert.AreEqual(BackupError.InvalidHmac, authentication.Error);
+
+        byte[] validTag = Convert.FromHexString("9cc04bb3286dfb4f3f2ba292c9ef192bbec3d8b244aa65e69341a935f61f4fda");
+        byte[] incomplete = [.. "abcdefghijklmnopqrstuvwxyz"u8, .. validTag];
+        var ciphertext = Assert.ThrowsExactly<BackupException>(() => BackupContainer.Open(incomplete, key));
+        Assert.AreEqual(BackupError.Parse, ciphertext.Error);
+        Assert.AreEqual("truncated AES-CBC ciphertext", ciphertext.Message);
+    }
+
+    /// <summary>Reads both upstream container layouts with and without padding after the gzip member.</summary>
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void UpstreamContainerRoundTrip(bool modern, bool pad)
+    {
+        var key = UpstreamKey();
+        byte[] contents = "this was a triumph"u8.ToArray();
+        using var wire = new MemoryStream();
+        if (modern)
+        {
+            var metadata = new MetadataPb
+            {
+                Iv = ByteString.CopyFrom(new byte[12]),
+                Pair = { Pair(1, 2), Pair(3, 4) },
+            };
+            wire.Write("SBACKUP\x01"u8);
+            metadata.WriteDelimitedTo(wire);
+        }
+        wire.Write(MakeContainer(contents, key, pad, paddingLength: 55));
+        using Stream opened = BackupContainer.Open(wire.ToArray(), key);
+        using var result = new MemoryStream();
+        opened.CopyTo(result);
+        CollectionAssert.AreEqual(contents, result.ToArray());
+
+        static MetadataPb.Types.Pair Pair(byte ct, byte salt) => new()
+        {
+            Ct = ByteString.CopyFrom(Enumerable.Repeat(ct, 48).ToArray()),
+            PwSalt = ByteString.CopyFrom(Enumerable.Repeat(salt, 32).ToArray()),
+        };
+    }
+
+    /// <summary>Removes the complete terminal PKCS#7 block from an aligned compressed payload.</summary>
+    [TestMethod]
+    public void ContainerWithFullPaddingBlock()
+    {
+        byte[] expected = "this was a triumph"u8.ToArray();
+        using var compressed = new MemoryStream();
+        using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+            gzip.Write(expected);
+        compressed.SetLength((compressed.Length + 15) / 16 * 16);
+        var key = UpstreamKey();
+        using var aes = Aes.Create();
+        aes.SetKey(key.AesKeyBytes);
+        byte[] ciphertext = aes.EncryptCbc(compressed.ToArray(), new byte[16], PaddingMode.PKCS7);
+        Assert.AreEqual(compressed.Length + 16, ciphertext.LongLength);
+
+        using Stream opened = BackupContainer.Open(AssembleContainer(ciphertext, key), key);
+        using var output = new MemoryStream();
+        opened.CopyTo(output);
+        CollectionAssert.AreEqual(expected, output.ToArray());
     }
 
     /// <summary>Rejects an invalid HMAC on compressed backups with and without length padding.</summary>
@@ -57,6 +131,24 @@ public sealed class BackupFrameTests
             Assert.ThrowsExactly<BackupException>(() => BackupContainer.Open(container, key)).Error);
     }
 
+    /// <summary>Keeps authenticated input stable when the caller replaces the original buffer.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void CallerCannotSwapAuthenticatedContents(bool pad)
+    {
+        var key = UpstreamKey();
+        byte[] expected = "this was a triumph"u8.ToArray();
+        byte[] first = MakeContainer(expected, key, pad, paddingLength: 55);
+        byte[] replacement = MakeContainer("THIS WAS A TRIUMPH"u8.ToArray(), key, pad, paddingLength: 55);
+        using Stream opened = BackupContainer.Open(first, key);
+        Assert.HasCount(first.Length, replacement);
+        replacement.CopyTo(first, 0);
+        using var output = new MemoryStream();
+        opened.CopyTo(output);
+        CollectionAssert.AreEqual(expected, output.ToArray());
+    }
+
     /// <summary>Reads different plaintext sizes from the authenticated AES and gzip container.</summary>
     [TestMethod]
     [DataRow(0, false)]
@@ -65,7 +157,12 @@ public sealed class BackupFrameTests
     [DataRow(1024, true)]
     public void ContainerPayloadRoundTrip(int size, bool pad)
     {
-        byte[] expected = Enumerable.Range(0, size).Select(index => (byte)index).ToArray();
+        byte[] expected = size switch
+        {
+            26 => "abcdefghijklmnopqrstuvwxyz"u8.ToArray(),
+            256 => Enumerable.Repeat((byte)0xab, 256).ToArray(),
+            _ => Enumerable.Range(0, size).Select(index => (byte)index).ToArray(),
+        };
         var key = BackupFixtures.Key(legacy: true);
         using Stream opened = BackupContainer.Open(MakeContainer(expected, key, pad), key);
         using var output = new MemoryStream();
@@ -122,6 +219,7 @@ public sealed class BackupFrameTests
     /// <summary>Checks EOF, truncated prefixes and maximum-length enforcement before reading a frame body.</summary>
     [TestMethod]
     [DataRow("80", 3u, "unexpected EOF")]
+    [DataRow("8080808010", 3u, "incorrect varint")]
     [DataRow("8080808080808080808000", 3u, "incorrect varint")]
     [DataRow("04", 3u, "frame length 4 exceeds maximum of 3")]
     [DataRow("030101", 3u, "unexpected end of file")]
@@ -143,6 +241,16 @@ public sealed class BackupFrameTests
         CollectionAssert.AreEqual("12345"u8.ToArray(), BackupFrames.ReadRecord(input));
         CollectionAssert.AreEqual("abcdefg"u8.ToArray(), BackupFrames.ReadRecord(input));
         CollectionAssert.AreEqual(last, BackupFrames.ReadRecord(input));
+        Assert.IsNull(BackupFrames.ReadRecord(input));
+    }
+
+    /// <summary>Reads the upstream records without asking the source to read an empty span.</summary>
+    [TestMethod]
+    public void ReadingLengthNeverUsesEmptyBuffer()
+    {
+        using var input = new ShortReads([9, .. "123456789"u8, 7, .. "abcdefg"u8]);
+        CollectionAssert.AreEqual("123456789"u8.ToArray(), BackupFrames.ReadRecord(input));
+        CollectionAssert.AreEqual("abcdefg"u8.ToArray(), BackupFrames.ReadRecord(input));
         Assert.IsNull(BackupFrames.ReadRecord(input));
     }
 
@@ -180,13 +288,17 @@ public sealed class BackupFrameTests
         }
     }
 
-    private static byte[] MakeContainer(byte[] contents, MessageBackupKey key, bool pad)
+    private static MessageBackupKey UpstreamKey() => new(
+        Convert.FromHexString("20e6ab57b87e051f3e695e953cf8a261dd307e4f92ae2921673f1d397e07887b"),
+        Convert.FromHexString("602af6ecfc09d695a8d58da9f18225e967979c5e03543ca0224a03cca3d9735e"));
+
+    private static byte[] MakeContainer(byte[] contents, MessageBackupKey key, bool pad, int paddingLength = 32)
     {
         using var compressed = new MemoryStream();
         using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
             gzip.Write(contents);
         if (pad)
-            compressed.SetLength(compressed.Length + 32);
+            compressed.SetLength(compressed.Length + paddingLength);
         using var aes = Aes.Create();
         aes.SetKey(key.AesKeyBytes);
         return AssembleContainer(aes.EncryptCbc(compressed.ToArray(), new byte[16], PaddingMode.PKCS7), key);
