@@ -68,7 +68,11 @@ public sealed class ServiceMessagingPipelineTests
         alice.Store.IsMultiDevice = true;
         var linked = network.Add(alice.Identity, device: 2);
         var bob = network.Add();
-        var result = await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "transcript", IsViewOnce = true });
+        var stages = new List<ServiceSendStage>();
+        var result = await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "transcript", IsViewOnce = true },
+            new() { Progress = stages.Add });
+        CollectionAssert.AreEqual(new[] { ServiceSendStage.MessageEncrypted, ServiceSendStage.MessageSent,
+            ServiceSendStage.SyncMessageEncrypted, ServiceSendStage.SyncMessageSent }, stages);
         Assert.IsTrue(Assert.IsInstanceOfType<SendMessageResult.Success>(result).NeedsSync);
         var received = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox.Single());
         Assert.AreEqual("transcript", received.Content.SyncMessage.Sent.Message.Body);
@@ -224,12 +228,15 @@ public sealed class ServiceMessagingPipelineTests
         var network = new Network();
         var alice = network.Add();
         var bob = network.Add();
+        var established = new List<ServiceId>();
+        alice.Sender.SessionsEstablished += established.Add;
         await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "first" });
         var target = stale ? network.Add(bob.Identity, registration: 124) : network.Add(bob.Identity, device: 2);
         var result = Assert.IsInstanceOfType<SendMessageResult.Success>(await alice.Sender.SendDataAsync(bob.Id,
             new() { Timestamp = Timestamp + 1, Body = "second" }));
         Assert.AreEqual(stale ? 1 : 2, result.Devices.Count);
         Assert.AreEqual(1, network.DeviceErrors);
+        CollectionAssert.AreEqual(new[] { bob.Id, bob.Id }, established);
         var received = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(target.Inbox.Single());
         Assert.AreEqual("second", received.Content.DataMessage.Body);
         Assert.AreEqual(CiphertextMessageType.PreKey, received.Metadata.EnvelopeMetadata.CiphertextMessageType);
@@ -280,7 +287,10 @@ public sealed class ServiceMessagingPipelineTests
         await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp, body, authorization.ForGroup, authorization.ForIndividual);
         var linked = network.Add(bob.Identity, device: 2);
         body.DataMessage.Timestamp++;
-        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp + 1, body, authorization.ForGroup, authorization.ForIndividual);
+        var stages = new List<ServiceSendStage>();
+        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp + 1, body, authorization.ForGroup,
+            authorization.ForIndividual, new() { Progress = stages.Add });
+        CollectionAssert.AreEqual(new[] { ServiceSendStage.SenderKeyShared, ServiceSendStage.MessageEncrypted, ServiceSendStage.MessageSent }, stages);
         Assert.AreEqual(1, network.DeviceErrors);
         Assert.HasCount(2, linked.Inbox);
         Assert.IsTrue(Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox[0]).Content.HasSenderKeyDistributionMessage);

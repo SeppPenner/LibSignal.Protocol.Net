@@ -641,6 +641,8 @@ cases in each configuration, with zero warnings or skips.
 The number-change verification, including the group parity fixtures in progress,
 passes 2,621 unit cases and 84 interop cases in each configuration, with zero
 warnings or skips.
+The Groups v2 parity and messaging progress verification passes 2,629 unit
+cases and 84 interop cases in each configuration, with zero warnings or skips.
 
 The table uses filenames relative to the upstream service sources unless a moved
 source is named explicitly. Google.Protobuf represents unrecognized enum numbers
@@ -678,7 +680,7 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/storage/SignalStorageCipherTest.java` | ported | Checks cipher symmetry and wrong-key rejection. |
 | `api/storage/SignalContactRecordTest.java` | ported | Checks contact equality and hash behavior using distinct key buffers. |
 | `api/kbs/MasterKeyTest.java` | ported | Uses the existing `SvrKey` type. The span constructor rejects both missing and incorrectly sized input with `ArgumentException`. |
-| `api/SignalServiceMessageSender.java` | partially ported | Individual and sender-key fan-out, direct and group data, edits, stories, receipts, typing and calls, attachment uploads, retries, sent transcripts, and story recipient and identity-verification sync. An injected REST socket provides fallback. Android RxJava listeners and request-wide send events are absent. |
+| `api/SignalServiceMessageSender.java` | ported | Individual and sender-key fan-out, direct and group data, edits, stories, receipts, typing and calls, attachment uploads, retries, transcripts and linked-device sync. Supports request progress, session notifications and cancelling its REST fallback. Uses .NET tasks, callbacks and cancellation in place of RxJava. |
 | `api/SignalServiceMessageReceiver.java` | ported | Downloads attachments, archived media, profiles, group avatars, stickers, backups, and link and sync data. The C# receiver also processes delivered envelopes. |
 | `api/crypto/SignalServiceCipher.java` | ported | Stage 9a cipher extended with shared session locking and sender metadata for retry receipts. |
 | `api/crypto/SignalServiceCipherResult.kt` | ported | Returns decrypted content and authenticated metadata. |

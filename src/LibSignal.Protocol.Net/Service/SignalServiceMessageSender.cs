@@ -29,6 +29,21 @@ using Sent = LibSignal.Service.Proto.SyncMessage.Types.Sent;
 
 namespace LibSignal.Service;
 
+/// <summary>Reports progress through a service message send and its linked-device transcript.</summary>
+public enum ServiceSendStage
+{
+    /// <summary>The sender key is shared with the eligible group devices.</summary>
+    SenderKeyShared,
+    /// <summary>The first ciphertext for the message is ready.</summary>
+    MessageEncrypted,
+    /// <summary>The service has accepted the message send.</summary>
+    MessageSent,
+    /// <summary>The first ciphertext for the linked-device sync is ready.</summary>
+    SyncMessageEncrypted,
+    /// <summary>The service has accepted the linked-device sync.</summary>
+    SyncMessageSent
+}
+
 /// <summary>Controls delivery and sealed sender behavior for an individual service message.</summary>
 /// <param name="Access">The optional anonymous authorization and sender certificate.</param>
 /// <param name="Hint">The hint included in sealed content.</param>
@@ -43,7 +58,11 @@ namespace LibSignal.Service;
 public sealed record ServiceSendOptions(SealedSenderAccess? Access = null, ContentHint Hint = ContentHint.Default,
     ByteString? GroupId = null, bool Online = false, bool Urgent = true, bool Story = false,
     SealedSenderAccess? FallbackAccess = null, bool IncludePniSignature = false,
-    IReadOnlyList<SignalServiceStoryMessageRecipient>? StoryRecipients = null, bool RecipientUpdate = false);
+    IReadOnlyList<SignalServiceStoryMessageRecipient>? StoryRecipients = null, bool RecipientUpdate = false)
+{
+    /// <summary>Observes message and transcript progress on the caller's send operation.</summary>
+    public Action<ServiceSendStage>? Progress { get; init; }
+}
 
 /// <summary>Encrypts and sends individual and sender-key messages using the local account stores.</summary>
 public sealed class SignalServiceMessageSender
@@ -63,6 +82,9 @@ public sealed class SignalServiceMessageSender
     private readonly int maxEnvelopeSize;
     private readonly int maxIncrementalMacs;
     private readonly PushServiceSocket? restFallback;
+
+    /// <summary>Reports when the sender establishes or replaces sessions for an account.</summary>
+    public event Action<ServiceId>? SessionsEstablished;
 
     /// <summary>Creates a sender over the message API, key service and optional attachment uploader.</summary>
     public SignalServiceMessageSender(ISignalServiceDataStore stores, DeviceId device, IServiceMessageTransport transport,
@@ -84,6 +106,9 @@ public sealed class SignalServiceMessageSender
         this.maxIncrementalMacs = maxIncrementalMacs;
         cipher = new SignalServiceCipher(local, device, account, sessionLock: this.sessionLock);
     }
+
+    /// <summary>Cancels outstanding requests on the configured HTTPS fallback socket.</summary>
+    public void CancelInFlightRequests() => restFallback?.CancelInFlightRequests();
 
     /// <summary>Sends a data message and propagates the sent transcript to linked devices if required.</summary>
     public async Task<SendMessageResult> SendDataAsync(ServiceId recipient, SignalServiceDataMessage message,
@@ -241,7 +266,7 @@ public sealed class SignalServiceMessageSender
             content.PniSignatureMessage = await CreatePniSignatureAsync().ConfigureAwait(false);
         }
         return await SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Encrypted(content, options.Hint, options.GroupId),
-            options, cancellationToken).ConfigureAwait(false);
+            options, cancellationToken, sync: content.SyncMessage is not null).ConfigureAwait(false);
     }
 
     /// <summary>Encrypts a PNI initialization sync for one specific linked device during a number change.</summary>
@@ -295,6 +320,7 @@ public sealed class SignalServiceMessageSender
         var working = recipients.Where(recipient => recipient != local).Distinct().ToList();
         var results = new List<SendMessageResult>(working.Count);
         long start = clock.GetTimestamp();
+        bool reportedEncryption = false;
         for (int attempt = 0; working.Count > 0 && attempt < Attempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -326,8 +352,15 @@ public sealed class SignalServiceMessageSender
                         content, options.Hint, options.GroupId, excluded).ConfigureAwait(false);
                 }
 
+                if (!reportedEncryption)
+                {
+                    options.Progress?.Invoke(ServiceSendStage.SenderKeyShared);
+                    options.Progress?.Invoke(ServiceSendStage.MessageEncrypted);
+                    reportedEncryption = true;
+                }
                 var unregistered = await transport.SendGroupMessageAsync(encrypted, timestamp, access.Authorization,
                     options.Online, options.Urgent, cancellationToken).ConfigureAwait(false);
+                options.Progress?.Invoke(ServiceSendStage.MessageSent);
                 foreach (var recipient in working)
                 {
                     results.Add(unregistered.Contains(recipient)
@@ -412,11 +445,26 @@ public sealed class SignalServiceMessageSender
     {
         options ??= new();
         var results = new List<SendMessageResult>(recipients.Count);
+        bool reportedEncryption = false;
+        var progress = options.Progress;
+        var recipientOptions = progress is null ? options : options with
+        {
+            Progress = stage =>
+            {
+                if (stage == ServiceSendStage.MessageEncrypted && !reportedEncryption)
+                {
+                    progress(stage);
+                    reportedEncryption = true;
+                }
+            }
+        };
         foreach (var destination in recipients)
-            results.Add(await SendContentAsync(destination, timestamp, content, options with
+            results.Add(await SendContentAsync(destination, timestamp, content, recipientOptions with
             {
                 Access = access is null ? options.Access : access(destination)
             }, cancellationToken).ConfigureAwait(false));
+        if (results.OfType<SendMessageResult.Success>().Any(result => result.Devices.Count != 0))
+            progress?.Invoke(ServiceSendStage.MessageSent);
         if (results.OfType<SendMessageResult.Success>().Any(result => result.NeedsSync) &&
             (content.DataMessage?.GroupV2 is not null || content.EditMessage?.DataMessage?.GroupV2 is not null ||
              content.StoryMessage?.Group is not null || options.StoryRecipients is { Count: > 0 }))
@@ -501,21 +549,31 @@ public sealed class SignalServiceMessageSender
     }
 
     private async Task<SendMessageResult> SendEnvelopeAsync(ServiceId recipient, ulong timestamp, EnvelopeContent content,
-        ServiceSendOptions options, CancellationToken token, Guid? sharedDistribution = null)
+        ServiceSendOptions options, CancellationToken token, Guid? sharedDistribution = null, bool sync = false)
     {
         CheckSize(content.Size);
         var access = options.Access;
         var fallbackAccess = options.FallbackAccess;
         long start = clock.GetTimestamp();
         bool retriedSession = false;
+        bool reportedEncryption = false;
         for (int attempt = 0; attempt < Attempts; attempt++)
         {
             try
             {
-                var (messages, sessions) = await EncryptFanOutAsync(recipient, content, access, options.Story, token).ConfigureAwait(false);
+                var (messages, sessions, established) = await EncryptFanOutAsync(recipient, content, access, options.Story, token)
+                    .ConfigureAwait(false);
+                if (established)
+                    SessionsEstablished?.Invoke(recipient);
                 if (messages.Count == 0)
                     return new SendMessageResult.Success(recipient, [], false, false, clock.GetElapsedTime(start), content.GetContent());
+                if (!reportedEncryption)
+                {
+                    options.Progress?.Invoke(sync ? ServiceSendStage.SyncMessageEncrypted : ServiceSendStage.MessageEncrypted);
+                    reportedEncryption = true;
+                }
                 var response = await TransmitAsync(recipient, timestamp, messages, options, access, token).ConfigureAwait(false);
+                options.Progress?.Invoke(sync ? ServiceSendStage.SyncMessageSent : ServiceSendStage.MessageSent);
                 if (sharedDistribution is { } distribution)
                     await MarkSharedSessionsAsync(recipient, distribution, sessions, messages, token).ConfigureAwait(false);
                 return new SendMessageResult.Success(recipient, messages.Select(message => message.DeviceId).ToArray(),
@@ -587,13 +645,15 @@ public sealed class SignalServiceMessageSender
         }
     }
 
-    private async Task<(IReadOnlyList<ChatDeviceMessage> Messages, IReadOnlyDictionary<ProtocolAddress, SessionRecord> Sessions)>
+    private async Task<(IReadOnlyList<ChatDeviceMessage> Messages, IReadOnlyDictionary<ProtocolAddress, SessionRecord> Sessions,
+        bool Established)>
         EncryptFanOutAsync(ServiceId recipient, EnvelopeContent content,
         SealedSenderAccess? access, bool story, CancellationToken token)
     {
         using var lease = await sessionLock.AcquireAsync(token).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         var sessions = await account.LoadActiveSessionsAsync([recipient], now).ConfigureAwait(false);
+        bool established = false;
         if (recipient != local && !sessions.ContainsKey(recipient.ToProtocolAddress(Primary)) ||
             recipient == local && sessions.Keys.All(address => address.DeviceId == device))
         {
@@ -603,7 +663,10 @@ public sealed class SignalServiceMessageSender
             {
                 var address = recipient.ToProtocolAddress(bundle.DeviceId);
                 if (!sessions.ContainsKey(address) && (recipient != local || bundle.DeviceId != device))
+                {
                     await InstallBundleAsync(address, bundle, now).ConfigureAwait(false);
+                    established = true;
+                }
             }
             sessions = await account.LoadActiveSessionsAsync([recipient], now).ConfigureAwait(false);
         }
@@ -617,7 +680,7 @@ public sealed class SignalServiceMessageSender
             if (recipient != local || address.DeviceId != device)
                 encrypted.Add(await cipher.EncryptLockedAsync(address, content, now, access?.SenderCertificate).ConfigureAwait(false));
         }
-        return (encrypted, sessions);
+        return (encrypted, sessions, established);
     }
 
     private async Task MarkSharedSessionsAsync(ServiceId recipient, Guid distributionId,
@@ -635,18 +698,22 @@ public sealed class SignalServiceMessageSender
     private async Task RepairDevicesAsync(ServiceId recipient, IReadOnlyCollection<DeviceId> extra, IReadOnlyCollection<DeviceId> missing,
         IReadOnlyCollection<DeviceId> stale, CancellationToken token)
     {
-        using var lease = await sessionLock.AcquireAsync(token).ConfigureAwait(false);
         var invalidated = extra.Concat(stale).Distinct().Select(recipient.ToProtocolAddress).ToArray();
-        foreach (var address in invalidated)
-            await account.ArchiveSessionAsync(address).ConfigureAwait(false);
         var refresh = missing.Concat(stale).Except(extra).Where(target => recipient != local || target != device).Distinct().ToArray();
-        await account.ClearSenderKeySharedWithAsync(invalidated.Concat(refresh.Select(recipient.ToProtocolAddress)).Distinct().ToArray())
-            .ConfigureAwait(false);
-        foreach (var target in refresh)
+        using (await sessionLock.AcquireAsync(token).ConfigureAwait(false))
         {
-            var bundle = await keys.GetPreKeyAsync(recipient, target, token).ConfigureAwait(false);
-            await InstallBundleAsync(recipient.ToProtocolAddress(target), bundle, clock.GetUtcNow()).ConfigureAwait(false);
+            foreach (var address in invalidated)
+                await account.ArchiveSessionAsync(address).ConfigureAwait(false);
+            await account.ClearSenderKeySharedWithAsync(invalidated.Concat(refresh.Select(recipient.ToProtocolAddress)).Distinct().ToArray())
+                .ConfigureAwait(false);
+            foreach (var target in refresh)
+            {
+                var bundle = await keys.GetPreKeyAsync(recipient, target, token).ConfigureAwait(false);
+                await InstallBundleAsync(recipient.ToProtocolAddress(target), bundle, clock.GetUtcNow()).ConfigureAwait(false);
+            }
         }
+        if (refresh.Length > 0)
+            SessionsEstablished?.Invoke(recipient);
     }
 
     private Task InstallBundleAsync(ProtocolAddress address, PreKeyBundle bundle, DateTimeOffset now)
@@ -681,7 +748,7 @@ public sealed class SignalServiceMessageSender
         foreach (var recipient in needingKey)
         {
             var result = await SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Encrypted(body, ContentHint.Implicit, options.GroupId),
-                options with { Access = authorize?.Invoke(recipient), Story = options.Story && options.GroupId is null },
+                options with { Access = authorize?.Invoke(recipient), Story = options.Story && options.GroupId is null, Progress = null },
                 token, distributionId).ConfigureAwait(false);
             results.Add(result);
         }
@@ -729,14 +796,15 @@ public sealed class SignalServiceMessageSender
         }
         if (options.StoryRecipients is { } recipients)
             sent.StoryMessageRecipients.Add(recipients.Select(recipient => recipient.ToProto()));
-        return await SendSyncAsync(new SyncMessage { Sent = sent }, timestamp, options.Urgent, token).ConfigureAwait(false);
+        return await SendSyncAsync(new SyncMessage { Sent = sent }, timestamp, options.Urgent, token, options.Progress).ConfigureAwait(false);
     }
 
-    private Task<SendMessageResult> SendSyncAsync(SyncMessage sync, ulong timestamp, bool urgent, CancellationToken token)
+    private Task<SendMessageResult> SendSyncAsync(SyncMessage sync, ulong timestamp, bool urgent, CancellationToken token,
+        Action<ServiceSendStage>? progress = null)
     {
         sync.Padding = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(RandomNumberGenerator.GetInt32(1, 513)));
         return SendContentAsync(local, timestamp, new Content { SyncMessage = sync },
-            new(Hint: ContentHint.Implicit, Urgent: urgent), token);
+            new(Hint: ContentHint.Implicit, Urgent: urgent) { Progress = progress }, token);
     }
 
     private async Task<DataMessage> BuildDataAsync(SignalServiceDataMessage message, CancellationToken token)

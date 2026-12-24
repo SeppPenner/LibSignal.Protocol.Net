@@ -34,6 +34,8 @@ public sealed class PushServiceSocket
     private readonly Dictionary<uint, HttpClient> cdns;
     private readonly Func<SignalCredentials?>? credentials;
     private readonly string? signalAgent;
+    private readonly object requestGate = new();
+    private CancellationTokenSource requestLifetime = new();
 
     /// <summary>Configures HTTPS clients with separate authorities and optional account credentials.</summary>
     public PushServiceSocket(HttpClient service, HttpClient storage, IReadOnlyDictionary<uint, HttpClient> cdns,
@@ -79,6 +81,31 @@ public sealed class PushServiceSocket
         if (authorization is not null)
             request.Headers.Add("Authorization", authorization);
         return await ReadResponseAsync(storage, request, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Cancels active requests issued through this REST socket.</summary>
+    public void CancelInFlightRequests()
+    {
+        CancellationTokenSource previous;
+        lock (requestGate)
+        {
+            previous = requestLifetime;
+            requestLifetime = new();
+        }
+        using (previous)
+            previous.Cancel();
+    }
+
+    internal async Task PingStorageAsync(CancellationToken token)
+    {
+        var response = await RequestStorageAsync(HttpMethod.Get, "/ping", null, null, null, token).ConfigureAwait(false);
+        ServiceResponseMapper.EnsureStatus(response, 200, 204);
+    }
+
+    private CancellationTokenSource TrackRequest(CancellationToken token)
+    {
+        lock (requestGate)
+            return CancellationTokenSource.CreateLinkedTokenSource(token, requestLifetime.Token);
     }
 
     internal static HttpContent JsonContent(object value)
@@ -190,6 +217,8 @@ public sealed class PushServiceSocket
         if (!IsCallingAddress(address))
             throw new ArgumentException("Expected an absolute HTTP or HTTPS calling address.", nameof(address));
 
+        using var lifetime = TrackRequest(cancellationToken);
+        cancellationToken = lifetime.Token;
         try
         {
             for (int attempt = 0; attempt < 20; attempt++)
@@ -252,6 +281,8 @@ public sealed class PushServiceSocket
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximumSize, offset);
+        using var lifetime = TrackRequest(cancellationToken);
+        cancellationToken = lifetime.Token;
         using var request = CreateRequest(HttpMethod.Get, '/' + path.TrimStart('/'), null, headers);
         if (offset > 0)
             request.Headers.Range = new RangeHeaderValue(offset, null);
@@ -299,6 +330,8 @@ public sealed class PushServiceSocket
     public async Task<DateTimeOffset> GetLastModifiedAsync(uint cdn, string path,
         IReadOnlyDictionary<string, string>? headers = null, CancellationToken cancellationToken = default)
     {
+        using var lifetime = TrackRequest(cancellationToken);
+        cancellationToken = lifetime.Token;
         using var request = CreateRequest(HttpMethod.Head, '/' + path.TrimStart('/'), null, headers);
         using HttpResponseMessage response = await SendAsync(GetCdn(cdn), request, HttpCompletionOption.ResponseHeadersRead,
             cancellationToken).ConfigureAwait(false);
@@ -354,11 +387,12 @@ public sealed class PushServiceSocket
         }
     }
 
-    private static async Task<ChatResponse> ReadResponseAsync(HttpClient client, HttpRequestMessage request, CancellationToken token)
+    private async Task<ChatResponse> ReadResponseAsync(HttpClient client, HttpRequestMessage request, CancellationToken token)
     {
-        using HttpResponseMessage response = await SendAsync(client, request, HttpCompletionOption.ResponseContentRead, token)
+        using var lifetime = TrackRequest(token);
+        using HttpResponseMessage response = await SendAsync(client, request, HttpCompletionOption.ResponseContentRead, lifetime.Token)
             .ConfigureAwait(false);
-        return await SnapshotAsync(response, token).ConfigureAwait(false);
+        return await SnapshotAsync(response, lifetime.Token).ConfigureAwait(false);
     }
 
     internal static Task<HttpResponseMessage> SendAsync(HttpClient client, HttpRequestMessage request,

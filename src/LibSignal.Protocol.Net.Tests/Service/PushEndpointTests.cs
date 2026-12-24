@@ -8,10 +8,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Core;
 using LibSignal.Net;
@@ -30,7 +32,43 @@ public sealed class PushEndpointTests
     /// <summary>Enumerates the managed PushServiceSocket endpoint methods.</summary>
     public static IEnumerable<object[]> Endpoints => typeof(PushServiceSocket)
         .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+        .Where(method => typeof(Task).IsAssignableFrom(method.ReturnType))
         .Select(method => new object[] { method.Name });
+
+    /// <summary>Cancels an active socket request and uses the storage route for a subsequent connectivity check.</summary>
+    [TestMethod]
+    public async Task CancelsRequestsAndChecksStorage()
+    {
+        var handler = new BlockingRequestHandler();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://signal.invalid/") };
+        var socket = new PushServiceSocket(client, client, new Dictionary<uint, HttpClient>(),
+            () => new SignalCredentials("device", "secret"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var request = socket.RequestAsync(HttpMethod.Get, "/wait", cancellationToken: timeout.Token);
+        await handler.Entered.Task.WaitAsync(timeout.Token);
+        socket.CancelInFlightRequests();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => request);
+        Assert.IsFalse(timeout.IsCancellationRequested);
+        await socket.PingStorageAsync(timeout.Token);
+    }
+
+    private sealed class BlockingRequestHandler : HttpMessageHandler
+    {
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/wait")
+            {
+                Entered.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+            Assert.AreEqual("/ping", request.RequestUri.AbsolutePath);
+            Assert.AreEqual(HttpMethod.Get, request.Method);
+            Assert.IsNull(request.Headers.Authorization);
+            return new(HttpStatusCode.NoContent);
+        }
+    }
 
     /// <summary>Verifies method, path, authentication, body and status for each operation on a local server.</summary>
     [TestMethod]
