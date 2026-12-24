@@ -25,6 +25,15 @@ public sealed class SignalServiceEndpoint
         StaticAddresses = Array.AsReadOnly((staticAddresses ?? []).Select(IPAddress.Parse).ToArray());
     }
 
+    internal SignalServiceEndpoint(SignalServiceEndpoint direct, IReadOnlyList<SignalCensorshipRoutes.Route> routes)
+    {
+        Address = direct.Address;
+        StaticAddresses = direct.StaticAddresses;
+        Routes = routes;
+    }
+
+    internal IReadOnlyList<SignalCensorshipRoutes.Route>? Routes { get; }
+
     /// <summary>The HTTPS authority used for the Host header and TLS verification.</summary>
     public Uri Address { get; }
 

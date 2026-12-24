@@ -44,11 +44,13 @@ public sealed class SignalTlsPolicy
 
     private readonly byte[][] roots;
     private readonly SslProtocols protocols;
+    private readonly TlsCipherSuite[]? cipherSuites;
 
-    private SignalTlsPolicy(byte[][] roots, SslProtocols protocols)
+    internal SignalTlsPolicy(byte[][] roots, SslProtocols protocols, TlsCipherSuite[]? cipherSuites = null)
     {
         this.roots = roots;
         this.protocols = protocols;
+        this.cipherSuites = cipherSuites;
     }
 
     /// <summary>Uses the upstream Signal certificate roots and requires TLS 1.3.</summary>
@@ -86,8 +88,11 @@ public sealed class SignalTlsPolicy
 
     /// <summary>Uses the upstream Google reflector trust anchors and allows TLS 1.2 and TLS 1.3.</summary>
     public static SignalTlsPolicy GoogleReflectorRoots { get; } = new(
-        new[] { "GIAG2", "GSR2", "GSR4", "GTSR1", "GTSR2", "GTSR3", "GTSR4" }.Select(ReadRoot).ToArray(),
+        ReadGoogleRoots(),
         SslProtocols.Tls12 | SslProtocols.Tls13);
+
+    internal static byte[][] ReadGoogleRoots() =>
+        new[] { "GIAG2", "GSR2", "GSR4", "GTSR1", "GTSR2", "GTSR3", "GTSR4" }.Select(ReadRoot).ToArray();
 
     private static byte[] ReadRoot(string name)
     {
@@ -102,8 +107,8 @@ public sealed class SignalTlsPolicy
     {
         var options = new SslClientAuthenticationOptions { EnabledSslProtocols = protocols, AllowRenegotiation = false };
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-            options.CipherSuitesPolicy = new CipherSuitesPolicy(protocols.HasFlag(SslProtocols.Tls12)
-                ? [.. Tls13Suites, .. Tls12Suites] : Tls13Suites);
+            options.CipherSuitesPolicy = new CipherSuitesPolicy(cipherSuites ?? (protocols.HasFlag(SslProtocols.Tls12)
+                ? [.. Tls13Suites, .. Tls12Suites] : Tls13Suites));
         if (roots.Length == 0)
         {
             options.RemoteCertificateValidationCallback = SignalNativeTrust.Validate;

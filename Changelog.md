@@ -51,6 +51,8 @@ Change history
 
   Add localized donation configuration, subscriber management, Stripe and PayPal payment requests, receipt credential polling and archive receipt redemption. Preserve payment processor and failed charge details in typed HTTP 440 and 402 exceptions.
 
+  Add Signal-Android's country-specific and combined HTTPS front catalogs for service, storage and CDN traffic, using the Android trust anchors and separate TLS and HTTP authorities.
+
   Verify SGX collateral masks, certificate paths and signing keys. Expand chat message response coverage and reject malformed device mismatches and invalid sync-send responses.
 
   Port backup unit cases covering chat styles, quotes, link previews, reactions, stickers, shared contacts, gift badges, folders, notification profiles, timestamps and encrypted framing. Record upstream test module coverage in the porting ledger.

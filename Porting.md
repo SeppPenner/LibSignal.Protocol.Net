@@ -530,13 +530,14 @@ sanitizer before writing ciphertext.
 
 ## Stage 9b verification
 
-Debug and Release build with zero warnings. Each configuration passes 2,209 unit
-cases and 84 interop cases, with zero skips. Stage 9b adds 39 managed unit cases.
+Debug and Release build with zero warnings. Each configuration passes 2,246 unit
+cases and 84 interop cases, with zero skips. Stage 9b adds 76 managed unit cases.
 
 The service WebSocket wraps the managed chat connection. The adapter exposes connection
 state, health callbacks, keepalive leases, delivery batches and acknowledgement callbacks.
 `PushServiceSocket` accepts separate HTTPS clients for service, storage and CDN authorities.
-`ServiceEndpoints` provides the Android production and staging direct authorities.
+`ServiceEndpoints` provides the Android production and staging direct authorities and
+the production circumvention catalogs for the service, storage and CDNs 0, 2 and 3.
 It preserves the endpoint status, headers, and body for application-level error handling.
 The attachment uploader uses a temporary ciphertext snapshot so a resumed upload can seek
 without changing the attachment digest. A resumed download validates the returned range
@@ -578,6 +579,7 @@ enclave tests in `EnclaveClientTests`.
 | `DigestingRequestBodyTest`, `DigestingUploadStreamTest` | `ServiceApiTests` compares the original and resumed ciphertext, SHA-256 digest and optional incremental MAC. The managed uploader prepares a seekable ciphertext snapshot. Android single-pass chunk router tests for ordering, progress and cancellation do not yet have equivalent managed cases. |
 | `BlacklistingTrustManagerTest` | `ServiceTrustTests` uses the 16 Android certificates to verify the configured denylist and checks that platform trust failures propagate. JVM trust-manager cache assertions are specific to its delegate. |
 | `SecondaryProvisioningCipherTest` | `ServiceProvisioningTests` exercises the typed link and registration ciphers. `ServiceApiTests` exercises the legacy provisional socket, and `SignalProvisioningSessionTests` covers the hybrid gRPC flow. |
+| `SignalServiceNetworkAccess.kt` | `ServiceFrontTests` checks all nine country profiles and the combined catalog, routes both front providers through local HTTPS for each of the five authorities, and checks the bundled trust stores. TLS cipher suite selection follows platform support for `CipherSuitesPolicy`. |
 
 ### Coverage still open
 
@@ -585,8 +587,6 @@ enclave tests in `EnclaveClientTests`.
   still need parity work. The managed transport preserves raw status responses for those
   cases. Local loopback tests exercise representative methods of the API classes. Full
   request and response coverage for the other API classes remains open.
-- The direct Android REST authorities ship with the service API. The Android-specific
-  CDN and storage front catalogs still need parity work.
 - `GroupsV2Api` exposes encrypted protobufs for group state, history, join info and changes.
   Higher-level decrypted group state and change application belong to Stage 9c.
 - The pinned Android source disables legacy SVR3 backup, restore and delete. The managed

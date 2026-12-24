@@ -63,7 +63,7 @@ public sealed class SignalNetwork
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         return new HttpClient(new SignalSockets(options, endpoint.StaticAddresses, endpoint.Address.IdnHost)
-            .CreateHttpServiceHandler(endpoint.Address))
+            .CreateHttpServiceHandler(endpoint.Address, configuredRoutes: options.Proxy is null ? endpoint.Routes : null))
         {
             BaseAddress = endpoint.Address,
             Timeout = options.RequestTimeout,
