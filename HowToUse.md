@@ -196,6 +196,24 @@ The attachment uploader prepares one authenticated ciphertext and computes its d
 
 Use `RegistrationApi` for the Android HTTPS verification and registration paths. `LinkDeviceApi` exposes device management and archive transfer coordination. `ProvisioningSocket` supports the Android provisional WebSocket, and its post-quantum entry point uses the gRPC provisioning stream. Use `ArchiveApi` to obtain and verify backup credentials and operate on their archives.
 
+## Create or refresh a donation subscriber
+
+Construct `DonationsApi` with an authenticated service WebSocket for permit issuance and redemption and an anonymous WebSocket for payment requests. Supply a `DonationPermitProvider` that obtains a fresh permit and returns a `NetworkResult<string>`.
+
+```csharp
+using LibSignal.Service.Payments;
+
+var payments = new DonationsApi(authenticatedSocket, anonymousSocket);
+var donations = new DonationsService(payments, permitProvider);
+SubscriberId subscriber = SubscriberId.Generate();
+await donations.CreateSubscriberAsync(subscriber, cancellationToken);
+
+ActiveSubscription subscription = await payments.GetSubscriptionAsync(subscriber, cancellationToken);
+await payments.PutSubscriptionAsync(subscriber, cancellationToken);
+```
+
+Persist the subscriber identifier after creation. For a subscription level change, call `IdempotencyKey.Generate()` once per user action and reuse the serialized key on retries.
+
 ## Sanitize an MP4 attachment
 
 ```csharp

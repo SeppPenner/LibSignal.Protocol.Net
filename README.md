@@ -14,6 +14,8 @@ The same package includes the Signal-Android v8.40.2 service schemas under `LibS
 
 `LibSignal.Service.Storage` encrypts manifests and records, supports legacy and current record key derivation, and preserves opaque manifest IDs and fields introduced by newer clients.
 
+`LibSignal.Service.Payments` provides payment, donation and subscription requests. `DonationsService` obtains single-use permits for subscriber creation and Stripe setup and caches localized payment configuration.
+
 `SignalServiceMessageSender` and `SignalServiceMessageReceiver` connect the service transport to replaceable account stores. They support individual and sender-key fan-out, sealed sender, linked-device sent transcripts, and retry receipts.
 
 `LibSignal.Service.GroupsV2` builds encrypted group requests, verifies signed changes and endorsements, decrypts group snapshots and history, and applies or reconciles group changes locally.

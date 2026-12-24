@@ -10,6 +10,8 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using LibSignal.Net;
 
 namespace LibSignal.Service.Payments;
@@ -81,7 +83,37 @@ public sealed record PayPalCreatePaymentMethodResponse(string ApprovalUrl, strin
 /// <summary>The subscription and most recent charge failure, if any.</summary>
 /// <param name="Subscription">The current subscription.</param>
 /// <param name="ChargeFailure">The most recent failed charge.</param>
-public sealed record ActiveSubscription(Subscription? Subscription = null, PaymentChargeFailure? ChargeFailure = null);
+public sealed record ActiveSubscription(Subscription? Subscription = null, PaymentChargeFailure? ChargeFailure = null)
+{
+    /// <summary>Whether the current subscription is active.</summary>
+    [JsonIgnore]
+    public bool IsActive => Subscription?.Active == true;
+
+    /// <summary>Whether the latest SEPA debit payment is pending.</summary>
+    [JsonIgnore]
+    public bool IsPendingBankTransfer => Subscription is { PaymentMethod: "SEPA_DEBIT", PaymentPending: true };
+
+    /// <summary>Whether a subscription is awaiting activation or payment.</summary>
+    [JsonIgnore]
+    public bool IsInProgress => Subscription is not null && !IsActive && (!IsFailedPayment || IsPastDue) && !IsCanceled;
+
+    /// <summary>Whether the latest invoice was unpaid or failed and is past due.</summary>
+    [JsonIgnore]
+    public bool IsPastDue => Subscription?.Status == "past_due";
+
+    /// <summary>Whether the service reported a failed charge or the inactive subscription has a failure status.</summary>
+    [JsonIgnore]
+    public bool IsFailedPayment => ChargeFailure is not null ||
+        (!IsActive && Subscription?.Status is "incomplete_expired" or "past_due" or "unpaid");
+
+    /// <summary>Whether the subscription was canceled.</summary>
+    [JsonIgnore]
+    public bool IsCanceled => Subscription?.Status == "canceled";
+
+    /// <summary>Whether automatic renewal is disabled or there is no subscription.</summary>
+    [JsonIgnore]
+    public bool WillCancelAtPeriodEnd => Subscription?.CancelAtPeriodEnd ?? true;
+}
 
 /// <summary>The service's current state for a subscription.</summary>
 /// <param name="Level">The assigned subscription level.</param>
@@ -95,7 +127,38 @@ public sealed record ActiveSubscription(Subscription? Subscription = null, Payme
 /// <param name="Processor">The payment processor code.</param>
 /// <param name="PaymentMethod">The payment method code.</param>
 /// <param name="PaymentPending">Whether the latest invoice remains pending.</param>
-public sealed record Subscription(int Level = 0, string Currency = "", decimal Amount = 0, long EndOfCurrentPeriod = 0, bool Active = false, long BillingCycleAnchor = 0, bool CancelAtPeriodEnd = false, string Status = "", string? Processor = null, string? PaymentMethod = null, bool PaymentPending = false);
+public sealed record Subscription(int Level = 0, string Currency = "", decimal Amount = 0,
+    [property: JsonConverter(typeof(BillingTimestampConverter))] long EndOfCurrentPeriod = 0, bool Active = false,
+    [property: JsonConverter(typeof(BillingTimestampConverter))] long BillingCycleAnchor = 0, bool CancelAtPeriodEnd = false,
+    string Status = "", string? Processor = null, string? PaymentMethod = null, bool PaymentPending = false)
+{
+    /// <summary>The known payment processor, with Stripe as the service fallback.</summary>
+    [JsonIgnore]
+    public string EffectiveProcessor => Processor is "BRAINTREE" or "GOOGLE_PLAY_BILLING" ? Processor : "STRIPE";
+
+    /// <summary>The known payment method, with UNKNOWN as the service fallback.</summary>
+    [JsonIgnore]
+    public string EffectivePaymentMethod =>
+        PaymentMethod is "CARD" or "PAYPAL" or "SEPA_DEBIT" or "IDEAL" or "GOOGLE_PLAY_BILLING" or "APPLE_APP_STORE"
+            ? PaymentMethod
+            : "UNKNOWN";
+}
+
+internal sealed class BillingTimestampConverter : JsonConverter<long>
+{
+    /// <inheritdoc/>
+    public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetDecimal(out decimal value) &&
+            value == decimal.Truncate(value) && value is >= long.MinValue and <= long.MaxValue)
+            return (long)value;
+        throw new JsonException("Expected an integral Unix timestamp in seconds.");
+    }
+
+    /// <inheritdoc/>
+    public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(value);
+}
 
 /// <summary>Details supplied for a failed payment charge.</summary>
 /// <param name="Code">The processor error code.</param>

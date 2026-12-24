@@ -69,6 +69,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Reuse `LibSignal.Net` for chat framing, gRPC, TLS, and attested enclave connections. Preserve the originating connection on delivery acknowledgements. Exercise service request shapes and replies with in-process loopback services.
 - Publish WebSocket state transitions in order, share the active connection attempt among queued callers, and defer idle shutdown while identified deliveries are outstanding.
 - Send subscriber and payment requests over the unauthenticated WebSocket. Preserve donation permits on their intended requests and retain status details when decoding payment failures. Derive donation endpoint cases from the public API surface.
+- Acquire the single-use donation permit before opening a payment request that requires it. Scope localized mandate caching by locale and bank transfer type, and preserve subscription timestamps expressed as integral JSON numbers with fractional zeros.
 - Preserve binary service identifier precedence and UTF-16 body ranges in Android message conversions. For contact sync, advance past the entire raw avatar before reading the next delimited contact.
 - Files ported from curve25519-dalek also retain its BSD-3-Clause notice. Package `ThirdPartyNotices.txt` with the library.
 - Preserve the fixed-width little-endian bincode layouts, version bytes and rejection of trailing bytes for zkgroup wire values. Preserve each SHO domain label, input ordering, and squeeze size. Credential times are Unix epoch seconds.
