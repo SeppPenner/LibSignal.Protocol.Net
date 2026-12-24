@@ -40,6 +40,28 @@ public sealed class GroupsV2OperationsTests
     private static readonly ServerSecretParams Server = ServerSecretParams.Generate(new byte[32]);
     private static readonly GroupsV2Operations Operations = new(new ClientZkOperations(Server.GetPublicParams()), 4);
 
+    /// <summary>Checks the pinned schemas for fields that need decryption, application or conflict handling.</summary>
+    [TestMethod]
+    [DataRow("group")]
+    [DataRow("join")]
+    [DataRow("actions")]
+    [DataRow("decrypted group")]
+    [DataRow("decrypted change")]
+    public void SchemaInventory(string schema)
+    {
+        int[] fields = Enum.GetValues<GroupChangeField>().Select(field => (int)field).ToArray();
+        (MessageDescriptor descriptor, IEnumerable<int> expected) = schema switch
+        {
+            "group" => (Group.Descriptor, Enumerable.Range(1, 14)),
+            "join" => (GroupJoinInfo.Descriptor, Enumerable.Range(1, 8)),
+            "actions" => (Actions.Descriptor, Enumerable.Range(1, 28)),
+            "decrypted group" => (DecryptedGroup.Descriptor, Enumerable.Range(2, 13).Concat(new[] { 64, 65, 66 })),
+            "decrypted change" => (DecryptedGroupChange.Descriptor, new[] { 1, 2 }.Concat(fields).Concat(new[] { 64, 65 })),
+            _ => throw new AssertFailedException("Unrecognized group test schema.")
+        };
+        CollectionAssert.AreEqual(expected.ToArray(), descriptor.Fields.InFieldNumberOrder().Select(field => field.FieldNumber).ToArray());
+    }
+
     /// <summary>Decodes a group with direct members, pending invites, requests, bans and encrypted attributes.</summary>
     [TestMethod]
     public void DecryptsGroup()
@@ -60,12 +82,14 @@ public sealed class GroupsV2OperationsTests
         newGroup.State.InviteLinkPassword = KeyBytes(1, 2, 3);
         newGroup.State.AnnouncementsOnly = true;
         newGroup.State.Terminated = true;
+        var access = new AccessControl { Attributes = Access.Member, Members = Access.Administrator, AddFromInviteLink = Access.Unsatisfiable };
+        newGroup.State.AccessControl = access;
         var result = operations.DecryptGroup(newGroup.State);
         Assert.AreEqual("group title", result.Title);
         Assert.AreEqual(400U, result.DisappearingMessagesTimer.Duration);
         Assert.AreEqual(Role.Administrator, result.FindMember(Alice)!.Role);
         CollectionAssert.AreEqual(Profile.Serialize(), result.FindMember(Bob)!.ProfileKey.ToByteArray());
-        Assert.AreEqual(Access.Member, result.AccessControl.Attributes);
+        Assert.AreEqual(access, result.AccessControl);
         Assert.AreEqual(Bytes(Alice), result.FindPending(Carol.ToServiceId())!.AddedByAci);
         Assert.IsNotNull(result.FindRequesting(Carol));
         Assert.AreEqual(42UL, result.BannedMembers.Single().Timestamp);
@@ -75,6 +99,53 @@ public sealed class GroupsV2OperationsTests
         Assert.AreEqual(KeyBytes(1, 2, 3), result.InviteLinkPassword);
         Assert.AreEqual(EnabledState.Enabled, result.IsAnnouncementGroup);
         Assert.IsTrue(result.Terminated);
+    }
+
+    /// <summary>Decodes ordered membership collections with distinct credentials, roles, inviters and times.</summary>
+    [TestMethod]
+    public void DecryptsGroupMemberCollections()
+    {
+        var group = GroupSecretParams.Generate();
+        var operations = Operations.ForGroup(group);
+        var secondKey = new ProfileKey(Enumerable.Repeat((byte)252, 32).ToArray());
+        var alice = operations.EncryptServiceId(Alice.ToServiceId());
+        var bob = operations.EncryptServiceId(Bob.ToServiceId());
+        var carol = operations.EncryptServiceId(Carol.ToServiceId());
+        var aliceKey = ByteString.CopyFrom(group.EncryptProfileKey(Profile, Alice).Serialize());
+        var bobKey = ByteString.CopyFrom(group.EncryptProfileKey(secondKey, Bob).Serialize());
+        var state = new Group();
+        state.Members.Add([
+            new Member { UserId = alice, JoinedAtVersion = 4, ProfileKey = aliceKey, Role = Role.Administrator },
+            new Member { UserId = bob, JoinedAtVersion = 7, ProfileKey = bobKey, Role = Role.Default }
+        ]);
+        state.MembersPendingProfileKey.Add([
+            new MemberPendingProfileKey { Member = new Member { UserId = alice, Role = Role.Administrator }, AddedByUserId = carol, Timestamp = 100 },
+            new MemberPendingProfileKey { Member = new Member { UserId = bob, Role = Role.Default }, AddedByUserId = carol, Timestamp = 200 },
+            new MemberPendingProfileKey { Member = new Member { UserId = carol }, AddedByUserId = alice, Timestamp = 1500 }
+        ]);
+        state.MembersPendingAdminApproval.Add([
+            new MemberPendingAdminApproval { UserId = alice, ProfileKey = aliceKey, Timestamp = 5000 },
+            new MemberPendingAdminApproval { UserId = bob, ProfileKey = bobKey, Timestamp = 15000 }
+        ]);
+        var result = operations.DecryptGroup(state);
+        var keyA = ByteString.CopyFrom(Profile.Serialize());
+        var keyB = ByteString.CopyFrom(secondKey.Serialize());
+        CollectionAssert.AreEqual(new DecryptedMember[]
+        {
+            new() { AciBytes = Bytes(Alice), JoinedAtRevision = 4, ProfileKey = keyA, Role = Role.Administrator },
+            new() { AciBytes = Bytes(Bob), JoinedAtRevision = 7, ProfileKey = keyB, Role = Role.Default }
+        }, result.Members.ToArray());
+        CollectionAssert.AreEqual(new DecryptedPendingMember[]
+        {
+            new() { ServiceIdBytes = Bytes(Alice), ServiceIdCipherText = alice, AddedByAci = Bytes(Carol), Role = Role.Administrator, Timestamp = 100 },
+            new() { ServiceIdBytes = Bytes(Bob), ServiceIdCipherText = bob, AddedByAci = Bytes(Carol), Role = Role.Default, Timestamp = 200 },
+            new() { ServiceIdBytes = Bytes(Carol), ServiceIdCipherText = carol, AddedByAci = Bytes(Alice), Role = Role.Default, Timestamp = 1500 }
+        }, result.PendingMembers.ToArray());
+        CollectionAssert.AreEqual(new DecryptedRequestingMember[]
+        {
+            new() { AciBytes = Bytes(Alice), ProfileKey = keyA, Timestamp = 5000 },
+            new() { AciBytes = Bytes(Bob), ProfileKey = keyB, Timestamp = 15000 }
+        }, result.RequestingMembers.ToArray());
     }
 
     /// <summary>Decodes direct membership, profile changes, removals and joins across the supported wire actions.</summary>
@@ -215,6 +286,32 @@ public sealed class GroupsV2OperationsTests
         Assert.ThrowsExactly<FormatException>(() => operations.DecryptChange(actions, Alice.ToServiceId()));
     }
 
+    /// <summary>Decrypts presentation-based membership changes for direct adds, invitation joins and administrative roles.</summary>
+    [TestMethod]
+    [DataRow(false, false, false)]
+    [DataRow(true, false, false)]
+    [DataRow(true, false, true)]
+    [DataRow(false, true, false)]
+    public void DecryptsCredentialBasedMemberAdditions(bool join, bool administrator, bool publishedJoin)
+    {
+        var operations = Operations.ForGroup(GroupSecretParams.Generate());
+        var credential = Issue(Bob);
+        var actions = join ? operations.JoinDirect(credential) :
+            operations.AddMembers([new GroupCandidate(Bob.ToServiceId(), credential)], new HashSet<ServiceId>(), Alice);
+        actions.Version = 10;
+        if (administrator)
+            actions.AddMembers[0].Added.Role = Role.Administrator;
+        if (publishedJoin)
+            actions.AddMembers[0].JoinFromInviteLink = true;
+        var change = operations.DecryptChange(actions, join ? BobPni.ToServiceId() : Alice.ToServiceId());
+        Assert.AreEqual(publishedJoin ? Bytes(Bob) : join ? ByteString.Empty : Bytes(Alice), change.EditorServiceIdBytes);
+        Assert.AreEqual(new DecryptedMember
+        {
+            AciBytes = Bytes(Bob), ProfileKey = ByteString.CopyFrom(Profile.Serialize()), JoinedAtRevision = actions.Version,
+            Role = administrator ? Role.Administrator : Role.Default
+        }, change.NewMembers.Single());
+    }
+
     /// <summary>Decodes link information and treats invalid encrypted display attributes as empty.</summary>
     [TestMethod]
     [DataRow(Access.Any, true)]
@@ -266,6 +363,31 @@ public sealed class GroupsV2OperationsTests
         Assert.ThrowsExactly<CryptographicException>(() => operations.DecryptChange(change));
         change.ChangeEpoch = GroupsV2Operations.HighestKnownEpoch + 1U;
         Assert.IsNull(operations.DecryptChange(change));
+    }
+
+    /// <summary>Passes through link policies and termination and clears only the damaged member label field.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void DecryptsLinkAndTerminationWithMalformedLabel(bool corruptText)
+    {
+        var operations = Operations.ForGroup(GroupSecretParams.Generate());
+        var actions = operations.ModifyMemberLabel(Bob, "label", "⭐");
+        actions.MergeFrom(GroupsV2Operations.GroupOperations.ModifyAccess(Access.Member, Access.Administrator,
+            Access.Unsatisfiable, Access.Member));
+        actions.MergeFrom(GroupsV2Operations.GroupOperations.Terminate(false));
+        if (corruptText)
+            actions.ModifyMemberLabels[0].LabelString = KeyBytes(1);
+        else
+            actions.ModifyMemberLabels[0].LabelEmoji = KeyBytes(1);
+        var change = operations.DecryptChange(actions, Alice.ToServiceId());
+        Assert.AreEqual(Access.Member, change.NewAttributeAccess);
+        Assert.AreEqual(Access.Administrator, change.NewMemberAccess);
+        Assert.AreEqual(Access.Unsatisfiable, change.NewInviteLinkAccess);
+        Assert.AreEqual(Access.Member, change.NewMemberLabelAccess);
+        Assert.IsTrue(change.TerminateGroup);
+        Assert.AreEqual(corruptText ? "" : "label", change.ModifyMemberLabels.Single().LabelString);
+        Assert.AreEqual(corruptText ? "⭐" : "", change.ModifyMemberLabels.Single().LabelEmoji);
     }
 
     /// <summary>Applies an encrypted group attribute change while retaining the previous revision.</summary>

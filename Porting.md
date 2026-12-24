@@ -727,16 +727,16 @@ directly and preserves unknown payload fields through normal parsing and seriali
 | `api/groupsv2/ReceivedGroupSendEndorsements.kt` | ported | Binds verified endorsements to member ACIs in service order. |
 | `api/groupsv2/TemporalCredential.kt` | ported | Reuses the Stage 9b credential and Unix redemption-time DTO. |
 | `api/groupsv2/GroupsV2Operations_ban_Test.kt` | ported | Covers all four capacity and oldest-ban cases. |
-| `api/groupsv2/GroupsV2Operations_decrypt_group_Test.java` | partially ported | Exercises the full snapshot, covering identifiers, credentials, attributes and all membership collections. Schema inventory assertions remain open. |
-| `api/groupsv2/GroupsV2Operations_decrypt_change_Test.java` | partially ported | Checks signature, group binding, epoch rejection, attributes, and membership actions with credential and ciphertext inputs. Remaining action permutations are tracked in the parity review. |
+| `api/groupsv2/GroupsV2Operations_decrypt_group_Test.java` | ported | Checks the schema inventory, decoded attributes and ordered collections with distinct credentials, roles, inviter IDs and times. |
+| `api/groupsv2/GroupsV2Operations_decrypt_change_Test.java` | ported | Checks the action inventory, signature, group binding, epoch limits, attributes, credential and ciphertext variants, corrupted member labels and invite-link editor handling. |
 | `api/groupsv2/GroupsV2Operations_decrypt_groupJoinInfo_Test.java` | ported | Both access policies and approval states, decrypted text, remaining fields and invalid blob handling. |
 | `api/groupsv2/DecryptedGroupUtilTest.kt` | ported | Checks editor extraction, valid and malformed pending entries and removal list filtering. |
-| `api/groupsv2/DecryptedGroupUtil_apply_Test.java` | partially ported | Covers attribute and membership actions, redundant actions, bad roles, revision rejection and input isolation. Remaining individual scenarios are tracked in the parity review. |
-| `api/groupsv2/DecryptedGroupUtil_empty_Test.java` | partially ported | Tests every action field dynamically and checks silent changes. Schema inventory assertions remain open. |
+| `api/groupsv2/DecryptedGroupUtil_apply_Test.java` | ported | Tests revision handling, attribute and membership actions, compound access and role changes, redundant actions, invalid roles and input isolation. |
+| `api/groupsv2/DecryptedGroupUtil_empty_Test.java` | ported | Checks the schema inventory, exercises each action field and checks combinations of silent and visible changes. |
 | `api/groupsv2/GroupChangeUtil_changeIsEmpty_Test.java` | ported | Enumerates all wire action fields and checks metadata-only changes. |
-| `api/groupsv2/GroupChangeUtil_resolveConflict_Test.java` | partially ported | Exercises both addition rewrites and field-by-field retention and removal on the encrypted path. Remaining permutations are tracked in the parity review. |
-| `api/groupsv2/GroupChangeUtil_resolveConflict_decryptedOnly_Test.java` | partially ported | Checks decrypted reconciliation alongside the encrypted path and covers stale delete-data instructions. Remaining permutations are tracked in the parity review. |
-| `api/groupsv2/GroupChangeReconstructTest.java` | partially ported | Reconstructs individual attribute and membership changes and a combined change. Remaining scenarios are tracked in the parity review. |
+| `api/groupsv2/GroupChangeUtil_resolveConflict_Test.java` | ported | Checks both addition rewrites, field-by-field retention and removal, and the alignment of encrypted actions in mixed batches. |
+| `api/groupsv2/GroupChangeUtil_resolveConflict_decryptedOnly_Test.java` | ported | Checks the matching decrypted reconciliation, including missing members, stale delete-data instructions and termination flags. |
+| `api/groupsv2/GroupChangeReconstructTest.java` | ported | Checks empty and revision-only changes and reconstructs attribute, role, key, label and membership changes, individually and in combination. |
 | `api/groupsv2/TestZkGroupServer.java` | ported | Uses local server parameters to issue and verify profile credentials, signatures and endorsements. |
 | `api/groupsv2/ProtoTestUtils.java` | not applicable | Google.Protobuf descriptors provide the field metadata directly. |
 | `api/groupsv2/ProtobufTestUtils.java` | not applicable | Managed tests use schema descriptors and native protobuf equality. |

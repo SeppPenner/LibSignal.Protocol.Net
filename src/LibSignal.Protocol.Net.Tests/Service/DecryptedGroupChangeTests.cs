@@ -124,6 +124,7 @@ public sealed class DecryptedGroupChangeTests
     [DataRow(7)]
     [DataRow(8)]
     [DataRow(9)]
+    [DataRow(16)]
     [DataRow(17)]
     [DataRow(18)]
     [DataRow(22)]
@@ -169,6 +170,10 @@ public sealed class DecryptedGroupChangeTests
                 change.PromotePendingMembers.Add(Member(B));
                 expected.Members.Add(Member(B));
                 break;
+            case 16:
+                change.NewRequestingMembers.Add(Request(B));
+                expected.RequestingMembers.Add(Request(B));
+                break;
             case 17:
                 old.RequestingMembers.Add(Request(B));
                 change.DeleteRequestingMembers.Add(B);
@@ -212,8 +217,10 @@ public sealed class DecryptedGroupChangeTests
         SetWireAction(wire, field, value: null);
         Assert.AreEqual(wire, GroupChangeUtil.ResolveConflict(old, change, wire));
         Assert.AreEqual(change, GroupChangeUtil.ResolveConflict(old, change));
-        Assert.IsTrue(GroupChangeUtil.IsEmpty(GroupChangeUtil.ResolveConflict(expected, change, wire)));
-        Assert.IsTrue(GroupChangeUtil.IsEmpty(GroupChangeUtil.ResolveConflict(expected, change)));
+        // The server can assign a different timestamp to a repeated join request.
+        Assert.AreEqual(field == 16 ? wire : new Actions { Version = 9 }, GroupChangeUtil.ResolveConflict(expected, change, wire));
+        Assert.AreEqual(field == 16 ? change : new DecryptedGroupChange { Revision = 9 },
+            GroupChangeUtil.ResolveConflict(expected, change));
     }
 
     /// <summary>Rejects invalid member changes while leaving the source snapshot intact.</summary>
@@ -370,6 +377,146 @@ public sealed class DecryptedGroupChangeTests
             [GroupChangeField.ProfileKeys, GroupChangeField.MemberLabels, GroupChangeField.BannedMembers]));
         change.DeleteBannedMembers.Add(new DecryptedBannedMember { ServiceIdBytes = B });
         Assert.IsFalse(GroupChangeUtil.IsSilent(change));
+    }
+
+    /// <summary>Applies compound membership and access updates while keeping untouched state in order.</summary>
+    [TestMethod]
+    public void AppliesCompoundChanges()
+    {
+        var old = new DecryptedGroup
+        {
+            Revision = 13, InviteLinkPassword = Key, AccessControl = new AccessControl { AddFromInviteLink = Access.Any }
+        };
+        var admin = Member(A);
+        admin.Role = Role.Administrator;
+        admin.LabelString = "original";
+        admin.LabelEmoji = "⭐";
+        old.Members.Add([admin, Member(B)]);
+        old.RequestingMembers.Add(Request(C));
+        var change = new DecryptedGroupChange { Revision = 14, NewAttributeAccess = Access.Administrator, NewMemberAccess = Access.Member };
+        change.ModifiedProfileKeys.Add(new DecryptedMember { AciBytes = A, ProfileKey = NewKey });
+        change.ModifyMemberLabels.Add(new DecryptedModifyMemberLabel { AciBytes = A });
+        change.DeleteMembers.Add(C);
+        change.DeleteRequestingMembers.Add(C);
+        var expected = old.Clone();
+        expected.Revision = 14;
+        expected.AccessControl.Attributes = Access.Administrator;
+        expected.AccessControl.Members = Access.Member;
+        expected.Members[0].ProfileKey = NewKey;
+        expected.Members[0].LabelString = "";
+        expected.Members[0].LabelEmoji = "";
+        expected.RequestingMembers.Clear();
+        Assert.AreEqual(expected, DecryptedGroupUtil.Apply(old, change));
+        var reconstructed = GroupChangeReconstruct.Reconstruct(old, expected);
+        CollectionAssert.AreEqual(new[] { C }, reconstructed.DeleteRequestingMembers.ToArray());
+        Assert.IsEmpty(reconstructed.DeleteMembers);
+        Assert.AreEqual(expected, DecryptedGroupUtil.Apply(old, reconstructed));
+    }
+
+    /// <summary>Reconstructs revisions, independent membership changes and label clearing.</summary>
+    [TestMethod]
+    public void ReconstructsRevisionAndMembershipByIdentifier()
+    {
+        var old = new DecryptedGroup();
+        Assert.AreEqual(new DecryptedGroupChange(), GroupChangeReconstruct.Reconstruct(old, new()));
+        Assert.AreEqual(new DecryptedGroupChange { Revision = 5 },
+            GroupChangeReconstruct.Reconstruct(old, new() { Revision = 5 }));
+        var member = Member(A);
+        member.Role = Role.Administrator;
+        member.LabelString = "label";
+        member.LabelEmoji = "⭐";
+        old.Members.Add(member);
+        old.RequestingMembers.Add(Request(B));
+        var next = old.Clone();
+        next.Revision = 6;
+        next.Members[0] = Member(A);
+        next.RequestingMembers[0].ProfileKey = NewKey;
+        next.RequestingMembers.Add(Request(C));
+        var actual = GroupChangeReconstruct.Reconstruct(old, next);
+        var expected = new DecryptedGroupChange { Revision = 6 };
+        expected.ModifyMemberRoles.Add(new DecryptedModifyMemberRole { AciBytes = A, Role = Role.Default });
+        expected.ModifyMemberLabels.Add(new DecryptedModifyMemberLabel { AciBytes = A });
+        expected.NewRequestingMembers.Add(Request(C));
+        Assert.AreEqual(expected, actual);
+        next.RequestingMembers.Clear();
+        next.Members.Add(Member(B));
+        next.PendingMembers.Add(Pending(C));
+        actual = GroupChangeReconstruct.Reconstruct(old, next);
+        Assert.IsEmpty(actual.NewMembers);
+        Assert.IsEmpty(actual.DeleteRequestingMembers);
+        Assert.AreEqual(B, actual.PromoteRequestingMembers.Single().AciBytes);
+        Assert.AreEqual(C, actual.NewPendingMembers.Single().ServiceIdBytes);
+    }
+
+    /// <summary>Preserves requesting member order when adding, deleting and approving requests with distinct roles.</summary>
+    [TestMethod]
+    public void AppliesOrderedJoinRequests()
+    {
+        var old = new DecryptedGroup { Revision = 10 };
+        old.RequestingMembers.Add(Request(A));
+        var added = new DecryptedGroupChange { Revision = 11 };
+        added.NewRequestingMembers.Add([Request(B), Request(C)]);
+        var all = DecryptedGroupUtil.Apply(old, added);
+        CollectionAssert.AreEqual(new[] { A, B, C }, all.RequestingMembers.Select(member => member.AciBytes).ToArray());
+        var approved = new DecryptedGroupChange { Revision = 12 };
+        approved.PromoteRequestingMembers.Add([new DecryptedApproveMember { AciBytes = A, Role = Role.Default },
+            new DecryptedApproveMember { AciBytes = B, Role = Role.Administrator }]);
+        var some = DecryptedGroupUtil.Apply(all, approved);
+        Assert.AreEqual(C, some.RequestingMembers.Single().AciBytes);
+        CollectionAssert.AreEqual(new[] { Role.Default, Role.Administrator }, some.Members.Select(member => member.Role).ToArray());
+        var refused = new DecryptedGroupChange { Revision = 13 };
+        refused.DeleteRequestingMembers.Add(C);
+        Assert.IsEmpty(DecryptedGroupUtil.Apply(some, refused).RequestingMembers);
+    }
+
+    /// <summary>Keeps the applicable actions in mixed encrypted and decrypted batches in matching order.</summary>
+    [TestMethod]
+    public void FiltersMixedBatches()
+    {
+        var state = new DecryptedGroup();
+        var admin = Member(A);
+        admin.Role = Role.Administrator;
+        state.Members.Add([admin, Member(B)]);
+        var change = new DecryptedGroupChange();
+        change.ModifyMemberRoles.Add([new DecryptedModifyMemberRole { AciBytes = A, Role = Role.Default },
+            new DecryptedModifyMemberRole { AciBytes = B, Role = Role.Default },
+            new DecryptedModifyMemberRole { AciBytes = B, Role = Role.Administrator }]);
+        change.PromotePendingPniAciMembers.Add([Member(B), Member(C)]);
+        var wire = new Actions();
+        wire.ModifyMemberRoles.Add(change.ModifyMemberRoles.Select(role =>
+            new GroupChange.Types.Actions.Types.ModifyMemberRoleAction { UserId = role.AciBytes, Role = role.Role }));
+        wire.PromoteMembersPendingPniAciProfileKey.Add(change.PromotePendingPniAciMembers.Select(member =>
+            new GroupChange.Types.Actions.Types.PromoteMemberPendingPniAciProfileKeyAction { Presentation = member.AciBytes }));
+        var resolved = GroupChangeUtil.ResolveConflict(state, change);
+        CollectionAssert.AreEqual(new[] { change.ModifyMemberRoles[0], change.ModifyMemberRoles[2] }, resolved.ModifyMemberRoles.ToArray());
+        Assert.AreEqual(C, resolved.PromotePendingPniAciMembers.Single().AciBytes);
+        var encrypted = GroupChangeUtil.ResolveConflict(state, change, wire);
+        CollectionAssert.AreEqual(new[] { wire.ModifyMemberRoles[0], wire.ModifyMemberRoles[2] }, encrypted.ModifyMemberRoles.ToArray());
+        Assert.AreEqual(C, encrypted.PromoteMembersPendingPniAciProfileKey.Single().Presentation);
+    }
+
+    /// <summary>Removes redundant requests, labels and termination without losing live delete-data intent.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void ResolvesMissingMembersAndTermination(bool terminated)
+    {
+        var old = new DecryptedGroup { Terminated = terminated };
+        old.Members.Add(Member(A));
+        var change = new DecryptedGroupChange { Revision = 1, TerminateGroup = true, TerminateGroupDeleteData = true };
+        change.NewRequestingMembers.Add(Request(A));
+        change.ModifyMemberLabels.Add(new DecryptedModifyMemberLabel { AciBytes = B, LabelString = "missing" });
+        var wire = new Actions { Version = 1 };
+        SetWireAction(wire, 16, null);
+        SetWireAction(wire, 26, null);
+        SetWireAction(wire, 28, null);
+        var resolved = GroupChangeUtil.ResolveConflict(old, change);
+        Assert.IsEmpty(resolved.NewRequestingMembers);
+        Assert.IsEmpty(resolved.ModifyMemberLabels);
+        Assert.AreEqual(!terminated, resolved.TerminateGroup);
+        Assert.AreEqual(!terminated, resolved.TerminateGroupDeleteData);
+        Assert.AreEqual(terminated, GroupChangeUtil.IsEmpty(GroupChangeUtil.ResolveConflict(old, change, wire)));
+        Assert.IsTrue(GroupChangeUtil.IsEmpty(GroupChangeUtil.ResolveConflict(old, new DecryptedGroupChange(), new Actions())));
     }
 
     private static void SetWireAction(Actions wire, int field, IMessage? value)
