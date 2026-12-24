@@ -55,6 +55,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Validate the sender certificate before decrypting sealed inner content or mutating session state. Keep service model conversion and envelope validation independent of network I/O.
 - Keep account, storage, groups and CDN authorization scoped to their intended requests. Route signed upload locations through the configured CDN authority, and validate both acknowledged upload offsets and resumed download ranges.
 - Preserve the status, headers and body when converting endpoint-specific service errors. Keep storage manifest conflicts in their original binary form and keep backup credential tokens out of diagnostics.
+- Preserve unknown storage identifier numbers and legacy Group v1 entries when rewriting manifests. Derive record keys from the manifest's record IKM when present and use the legacy storage root key derivation otherwise.
 - Apply the requested long-poll timeout to the framed chat request. Preserve HTTP 204 as a poll that expired before a result was available.
 - Keep the Android WebSocket call-quality survey in its service schema with microsecond timestamps. Keep login purchase and username lookup requests anonymous.
 - Preserve null field presence, explicit Basic credentials and proof selection in the current Android registration requests. Anonymous session requests must omit the device's ambient credentials.

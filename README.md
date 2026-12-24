@@ -12,6 +12,8 @@ The same package includes the Signal-Android v8.40.2 service schemas under `LibS
 
 `LibSignal.Service` also provides service requests for accounts, keys, messages, profiles, registration, linked devices, storage, Groups v2, and backups. It uses `LibSignal.Net` for WebSocket, gRPC, TLS, and enclave connections. The CDN APIs support CDN 0 avatar forms, CDN 2 resumable uploads, CDN 3 TUS uploads, and ranged downloads.
 
+`LibSignal.Service.Storage` encrypts manifests and records, supports legacy and current record key derivation, and preserves opaque manifest IDs and fields introduced by newer clients.
+
 `LibSignal.Media` validates MP4 layout and can move presentation metadata ahead of media data for streaming. It also checks WebP chunk layout and lossless prefix codes. `AttachmentPreparation` runs these sanitizers before encrypting supported media for upload.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)

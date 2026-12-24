@@ -38,7 +38,7 @@ interop tests against the official library green, then commit and push to master
 | 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | ported with coverage gaps listed below |
 | 9a | Service protobufs, cryptography, message models, and attachment sanitization | Signal-Android lib/libsignal-service, rust/media, mp4san 0.5.4 and webpsan 0.5.4 | Managed ports of Android and Rust test scenarios | done |
 | 9b | Service APIs on `LibSignal.Net` for account, prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration, linking, CDSI, SVR and archives | Signal-Android lib/libsignal-service and lib/network | Endpoint fixtures generated from public API methods, local TLS and gRPC services, and ported lifecycle and chunking scenarios | done |
-| 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | Ported pipeline tests and a local fake server | open |
+| 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | Ported pipeline tests and a local fake server | partially complete |
 | 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Case-by-case upstream parity audit and the full local suite | open |
 | 10 | Local mock Signal server, end-to-end scenarios (register, link a second device, 1:1 and group messages, attachments, profiles, sync, storage service, contact discovery) and an example console client | - | end-to-end tests against the mock server, no real Signal servers | open |
 | 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
@@ -621,3 +621,45 @@ workflow uses the `LibSignal.Net` clients.
   tests check the resulting connection and request errors.
 - JVM trust-manager caching belongs to the Java delegate. The managed tests check the
   Android root catalogs and certificate rejection through the operating system trust engine.
+
+## Stage 9c coverage
+
+The storage change builds with zero warnings in Debug and Release. Each
+configuration passes 2,429 unit cases and 84 interop cases, with zero skips.
+
+The table uses filenames relative to the upstream service sources unless a moved
+source is named explicitly. Google.Protobuf represents unrecognized enum numbers
+directly and preserves unknown payload fields through normal parsing and serialization.
+
+| Android file | Status | Managed coverage |
+|---|---|---|
+| `api/storage/AccountRecordExtensions.kt` | ported | Validates payment entropy and subscriber fields. The pinned contact's phone number stays on its protobuf. |
+| `api/storage/ContactRecordExtensions.kt` | ported | Prefers typed binary ACI and PNI data and supports the legacy text forms. |
+| `api/storage/IAPSubscriptionId.kt` | ported | Decodes the Google Play and Apple subscription variants. |
+| `api/storage/ManifestRecordIdentifierExtensions.kt` | ported | Round-trips unknown enum values with Google.Protobuf. |
+| `api/storage/RecordIkm.kt` | ported | Generates record IKM and derives item keys with HKDF. |
+| `api/storage/SignalAccountRecord.kt` | ported | Typed account record and protobuf recovery. |
+| `api/storage/SignalCallLinkRecord.kt` | ported | Typed call link record and protobuf recovery. |
+| `api/storage/SignalChatFolderRecord.kt` | ported | Typed chat folder record and protobuf recovery. |
+| `api/storage/SignalContactRecord.kt` | ported | Typed contact record, protobuf recovery and value equality. |
+| `api/storage/SignalFavoriteStickerRecord.kt` | ported | Typed favorite sticker record and protobuf recovery. |
+| `api/storage/SignalGroupV1Record.kt` | ported | Typed legacy record. Manifest reads carry its ID forward as opaque, matching Android. |
+| `api/storage/SignalGroupV2Record.kt` | ported | Typed Groups v2 record and protobuf recovery. |
+| `api/storage/SignalHiddenStickerPackRecord.kt` | ported | Typed hidden sticker pack record and protobuf recovery. |
+| `api/storage/SignalInstalledStickerPackRecord.kt` | ported | Typed installed sticker pack record and protobuf recovery. |
+| `api/storage/SignalNotificationProfileRecord.kt` | ported | Typed notification profile record and protobuf recovery. |
+| `api/storage/SignalRecord.kt` | ported | Typed record contract, saved unknown fields and field-level differences. |
+| `api/storage/SignalStorageCipher.kt` | ported | AES-GCM wire encoding and authenticated decryption. |
+| `api/storage/SignalStorageManifest.kt` | ported | Local manifest serialization and encrypted service manifests. |
+| `api/storage/SignalStorageRecord.kt` | ported | Typed record selection, opaque placeholders and item encryption. |
+| `api/storage/SignalStoryDistributionListRecord.kt` | ported | Typed story distribution list record and protobuf recovery. |
+| `api/storage/StorageAuthResponse.kt` | ported | Stage 9b maps the credential response to scoped Basic authorization. |
+| `api/storage/StorageId.java` | ported | Value equality, replacement IDs, known and opaque types. |
+| `api/storage/StorageRecordConverters.kt` | ported | Converts all eleven record types to and from their wire variants. |
+| `api/storage/StorageRecordProtoUtil.kt` | not applicable | Generated descriptor constants and protobuf defaults supply its values. |
+| `api/storage/StorageServiceApi.kt` | ported | Stage 9b handles endpoint requests and responses. |
+| `api/storage/StoryDistributionListRecordExtensions.kt` | ported | Resolves binary or legacy textual recipients. |
+| `lib/network/.../StorageServiceService.kt` | partially ported | Reads and writes authenticated manifests and record batches. The standalone manifest-version query and Android result types are absent. |
+| `api/storage/SignalStorageCipherTest.java` | ported | Checks cipher symmetry and wrong-key rejection. |
+| `api/storage/SignalContactRecordTest.java` | ported | Checks contact equality and hash behavior using distinct key buffers. |
+| `api/kbs/MasterKeyTest.java` | ported | Uses the existing `SvrKey` type. The span constructor rejects both missing and incorrectly sized input with `ArgumentException`. |

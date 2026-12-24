@@ -109,6 +109,29 @@ Use the status and the endpoint together. A message send's HTTP 409 carries `Mis
 
 ## Access storage, groups, and CDNs
 
+Use the storage client with a storage root key derived from the account's `SvrKey`.
+It fetches authorization through the existing storage API and uses the manifest's
+record key material to decrypt its records.
+
+```csharp
+using LibSignal.Service.Storage;
+
+var storage = new StorageService(storageApi, StorageKey.FromSvrKey(accountMasterKey));
+var manifest = await storage.GetManifestAsync(cancellationToken);
+if (manifest is not null)
+{
+    var records = await storage.ReadRecordsAsync(manifest.StorageIds, manifest.RecordIkm, cancellationToken);
+    foreach (var record in records)
+    {
+        if (record.GetTypedRecord() is SignalContactRecord contact)
+            Console.WriteLine(contact.Proto.GetAci());
+    }
+}
+```
+
+Keep opaque identifiers when writing a new manifest. Use `SignalContactRecord.NewBuilder`
+with bytes from `SerializeUnknownFields` when rebuilding a contact from app data.
+
 Build separate reusable HTTPS clients for the Signal REST authority, storage service, and each CDN. `SignalNetwork.CreateHttpClient` applies your environment's TLS trust and routing policies. The caller owns the clients passed to `PushServiceSocket`.
 
 ```csharp
