@@ -157,7 +157,7 @@ public sealed partial class ChatConnection
         var ws = await SendAsync(HttpMethod.Get, string.Create(CultureInfo.InvariantCulture,
             $"{directory}/upload/form?uploadLength={size}"), headers: headers, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        if (ws.StatusCode is 403 or 413)
+        if (ws.StatusCode is 401 or 403 or 413)
             throw new ChatResponseException(ws, ChatFailureKind.ServiceSpecific);
         return ParseUploadForm(ws);
     }

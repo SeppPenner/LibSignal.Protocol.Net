@@ -415,14 +415,16 @@ connect-state table above tracks individual cases.
 | `chat/src/api/registration.rs`, `chat/src/api/registration/session_id.rs`, `chat/src/registration.rs`, `chat/src/registration/service.rs`, `chat/src/ws/registration/request.rs`, `chat/src/ws/registration/error.rs` | `RegistrationServiceTests`, `ChatFailureTests` |
 | `chat/src/grpc.rs`, `chat/src/stream_util.rs` | `SignalGrpcTests`, `ChatFailureTests`, `SignalProvisioningSessionTests`, `SignalGrpcServiceTests` |
 | `chat/src/grpc/accounts.rs`, `chat/src/grpc/backups.rs`, `chat/src/grpc/profiles.rs`, `chat/src/grpc/profiles/profile_utils.rs` | `SignalGrpcServiceTests` with account, backup and profile-specific reply fakes and upstream profile vectors |
-| `chat/src/grpc/call_quality.rs` | `SignalGrpcServiceTests.UnaryMethodUsesDescriptor` checks the RPC path and type. The upstream populated survey request still needs a dedicated fixture. |
+| `chat/src/grpc/call_quality.rs` | `SignalGrpcServiceTests.SubmitCallQualitySurvey` sends both upstream survey cases anonymously over loopback HTTP/2. It checks all populated fields and absence of optional values in the empty case. |
 | `chat/src/grpc/credentials.rs`, `chat/src/grpc/devices.rs`, `chat/src/grpc/donations.rs` | `SignalGrpcServiceTests` |
 | `chat/src/grpc/keys.rs` | `SignalGrpcTests`, `SignalGrpcServiceTests` |
 | `chat/src/grpc/login_purchase.rs`, `chat/src/grpc/one_time_donations.rs`, `chat/src/grpc/payments.rs`, `chat/src/grpc/subscriptions.rs` | `SignalGrpcServiceTests` |
 | `chat/src/grpc/messages.rs`, `chat/src/ws/messages.rs` | `SignalGrpcServiceTests`, `LiveSignalTests` |
 | `chat/src/grpc/provisioning.rs` | `SignalProvisioningSessionTests`, `SignalGrpcServiceTests` |
 | `chat/src/grpc/remote_configuration.rs`, `chat/src/grpc/stickers.rs`, `chat/src/grpc/usernames.rs` | `SignalGrpcServiceTests` |
-| `chat/src/ws/backups.rs`, `chat/src/ws/profiles.rs`, `chat/src/ws/usernames.rs` | `LiveSignalTests` provides the transport harness. Dedicated legacy WebSocket service reply fixtures remain incomplete. |
+| `chat/src/ws/backups.rs` | `LiveSignalTests.LegacyBackupUploadForm` covers both paths, padded header encoding, decoded form fields and 401, 403, 413 and 500. The form fixture uses HTTPS to satisfy managed upload location validation. |
+| `chat/src/ws/profiles.rs` | `LiveSignalTests.LegacyAccountExistence` covers the four ACI and PNI found and missing combinations using anonymous HEAD requests. |
+| `chat/src/ws/usernames.rs` | `LiveSignalTests.LegacyUsernameHash` covers success, malformed ACI, missing and server errors with a 32-byte URL-safe hash. `LegacyUsernameLink` covers success, malformed base64, missing, server errors, a mismatched entropy value and an authenticated invalid username. The end-to-end gRPC override remains open. |
 | `chat/src/logging.rs` | Rust redaction and tracing output cases stay with the upstream tracing implementation. |
 | `tests/cdsi_connect.rs`, `tests/svr2_connect.rs`, `tests/chat_connect_timing.rs`, `tests/dns_lookup.rs` | `LiveSignalTests`, `EnclaveClientTests`, `SignalRouteTests`, `SignalDnsTests` use loopback or recorded inputs. Live DNS and service timing need access to the corresponding endpoints. |
 
@@ -442,9 +444,8 @@ connect-state table above tracks individual cases.
 
 ### Coverage still open
 
-- The populated call-quality survey fixture and remaining legacy WebSocket backup,
-  profile and username reply fixtures still need dedicated C# tests. The generic gRPC
-  descriptor and local WebSocket transport tests cover the underlying paths.
+- The dedicated call-quality and legacy WebSocket reply fixtures are present. The
+  username hash gRPC override still needs an end-to-end fixture.
 - The inventory records counterpart classes for the backup, networking and attestation
   modules. A case-by-case reconciliation beyond the connect-state matrix remains open,
   including the Rust reader's poll-state cases and SGX session private-key and clock-skew

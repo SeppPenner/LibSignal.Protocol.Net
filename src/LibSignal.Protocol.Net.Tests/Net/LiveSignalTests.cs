@@ -27,7 +27,7 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 
 /// <summary>Exercises the real TLS and WebSocket entry points against local fakes.</summary>
 [TestClass]
-public sealed class LiveSignalTests
+public sealed partial class LiveSignalTests
 {
     /// <summary>Checks authenticated upgrade, concurrent responses, delivery, acknowledgement, alerts and queue empty.</summary>
     [TestMethod]
