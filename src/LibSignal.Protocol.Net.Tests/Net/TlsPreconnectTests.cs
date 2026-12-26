@@ -18,6 +18,31 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 [TestClass]
 public sealed class TlsPreconnectTests
 {
+    /// <summary>Forwards the connector result or exception when no socket has been saved.</summary>
+    [TestMethod]
+    public async Task ForwardWhenCacheEmpty()
+    {
+        var cache = new TlsPreconnectCache<int, MemoryStream>(new FakeTimeProvider());
+        using var connected = new MemoryStream();
+        var failure = new IOException("negative");
+        int calls = 0;
+
+        using var result = await cache.ConnectAsync(1, true, _ =>
+        {
+            calls++;
+            return ValueTask.FromResult(connected);
+        }, default);
+        Assert.AreSame(connected, result);
+
+        var actual = await Assert.ThrowsExactlyAsync<IOException>(async () => await cache.ConnectAsync(-1, true, _ =>
+        {
+            calls++;
+            return ValueTask.FromException<MemoryStream>(failure);
+        }, default));
+        Assert.AreSame(failure, actual);
+        Assert.AreEqual(2, calls);
+    }
+
     /// <summary>Reuses a matching connection once and opens a new connection after expiry.</summary>
     [TestMethod]
     public async Task ReusesOnlyOneUnexpiredConnection()
@@ -59,25 +84,47 @@ public sealed class TlsPreconnectTests
         var cache = new TlsPreconnectCache<int, MemoryStream>(clock);
         using var saved = new MemoryStream();
         using var overwritten = new MemoryStream();
+        cache.Save(1, saved, clock.GetTimestamp());
         if (scenario == 3)
             cache.Save(2, overwritten, clock.GetTimestamp());
-        cache.Save(1, saved, clock.GetTimestamp());
+        int calls = 0;
         if (scenario == 1)
         {
-            await Assert.ThrowsExactlyAsync<IOException>(async () => await cache.ConnectAsync(2, true,
-                _ => ValueTask.FromException<MemoryStream>(new IOException()), default));
+            var failure = new IOException("negative");
+            var actual = await Assert.ThrowsExactlyAsync<IOException>(async () => await cache.ConnectAsync(-2, true,
+                _ =>
+                {
+                    calls++;
+                    return ValueTask.FromException<MemoryStream>(failure);
+                }, default));
+            Assert.AreSame(failure, actual);
         }
         else
         {
-            using var fresh = await cache.ConnectAsync(scenario == 0 ? 1 : 2, scenario != 0,
-                _ => ValueTask.FromResult(new MemoryStream()), default);
-            Assert.AreNotSame(saved, fresh);
+            using var connected = new MemoryStream();
+            using var fresh = await cache.ConnectAsync(scenario == 2 ? 2 : 1, scenario != 0, _ =>
+            {
+                calls++;
+                return ValueTask.FromResult(connected);
+            }, default);
+            Assert.AreSame(connected, fresh);
         }
+        Assert.AreEqual(1, calls);
         if (scenario == 3)
+        {
+            Assert.IsFalse(saved.CanRead);
             Assert.IsFalse(overwritten.CanRead);
+            return;
+        }
         Assert.AreEqual(scenario < 2, saved.CanRead);
-        using var next = await cache.ConnectAsync(1, true, _ => ValueTask.FromResult(new MemoryStream()), default);
-        Assert.AreEqual(scenario < 2, ReferenceEquals(saved, next));
+        using var fallback = new MemoryStream();
+        using var next = await cache.ConnectAsync(1, true, _ =>
+        {
+            calls++;
+            return ValueTask.FromResult(fallback);
+        }, default);
+        Assert.AreSame(scenario < 2 ? saved : fallback, next);
+        Assert.AreEqual(scenario < 2 ? 1 : 2, calls);
     }
 
     /// <summary>Disposes an older connection that finishes saving after a newer one.</summary>

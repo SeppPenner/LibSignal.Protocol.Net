@@ -629,13 +629,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `passthrough` | open | Body comparison pending. |
-| `successes_are_used_unless_timed_out` | open | Body comparison pending. |
-| `respects_should_field` | open | Body comparison pending. |
-| `connect_without_wrapper_ignores_saved` | open | Body comparison pending. |
-| `only_one_success_is_saved` | open | Body comparison pending. |
-| `success_clears_saved_connection` | open | Body comparison pending. |
-| `failure_preserves_saved_connection` | open | Body comparison pending. |
+| `passthrough` | ported | `TlsPreconnectTests.ForwardWhenCacheEmpty` checks that a successful socket and a failing exception pass through unchanged and counts both calls. |
+| `successes_are_used_unless_timed_out` | covered | `TlsPreconnectTests.ReusesOnlyOneUnexpiredConnection` checks an immediate hit, single-use ownership, expiration at 1.5 seconds and two fresh connections. |
+| `respects_should_field` | ported | `TlsPreconnectTests.DispositionDependsOnConnectionOutcome` bypasses a matching saved route, then confirms reuse without another connector call. |
+| `connect_without_wrapper_ignores_saved` | covered | `TlsPreconnectTests.DispositionDependsOnConnectionOutcome` checks the managed bypass flag, which provides the behavior of Rust's unwrapped route. |
+| `only_one_success_is_saved` | ported | `TlsPreconnectTests.DispositionDependsOnConnectionOutcome` saves route 1 then 2 and confirms requesting route 1 calls the connector once. |
+| `success_clears_saved_connection` | ported | `TlsPreconnectTests.DispositionDependsOnConnectionOutcome` connects to route 2, then requires a fresh route 1 connection and checks both calls. |
+| `failure_preserves_saved_connection` | ported | `TlsPreconnectTests.DispositionDependsOnConnectionOutcome` verifies a failing route -2 leaves the saved route 1 socket available and confirms only one connector call. |
 
 ### `rust/net/infra/src/route/connect/static_tcp_timeout.rs`
 
