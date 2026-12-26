@@ -62,9 +62,20 @@ public sealed class ProfileCipherTests
     public void AvatarStream(int bufferSize)
     {
         using var encrypted = new MemoryStream(EncryptAvatar());
-        using var input = new ProfileCipherInputStream(encrypted, Key);
+        Assert.AreEqual(0L, encrypted.Position);
+        using var input = new ProfileCipherInputStream(encrypted, Key, leaveOpen: true);
+        long length = encrypted.Length;
+        Assert.AreEqual(length, encrypted.Position);
         using var actual = new MemoryStream();
-        input.CopyTo(actual, bufferSize);
+        byte[] buffer = new byte[bufferSize];
+        int read;
+        while ((read = input.Read(buffer)) != 0)
+        {
+            Assert.AreEqual(length, encrypted.Position);
+            Assert.AreEqual(actual.Length + read, input.Position);
+            actual.Write(buffer, 0, read);
+        }
+        Assert.AreEqual(length, encrypted.Position);
         CollectionAssert.AreEqual("This is an avatar"u8.ToArray(), actual.ToArray());
     }
 
@@ -84,9 +95,8 @@ public sealed class ProfileCipherTests
         var output = new ProfileCipherOutputStream(encrypted, Key, leaveOpen: true);
         using (output)
         {
-            output.Write("This is "u8);
+            output.Write("This is an avatar"u8);
             output.Flush();
-            output.Write("an avatar"u8);
         }
         byte[] bytes = encrypted.ToArray();
         Assert.AreEqual(ProfileCipherOutputStream.GetCiphertextLength(17), bytes.LongLength);
