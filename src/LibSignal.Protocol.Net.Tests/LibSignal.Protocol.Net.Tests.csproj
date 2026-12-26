@@ -43,4 +43,8 @@
     <None Update="Service\Resources\emudhra-impacted-intermediates.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\LibSignal.Service.MockServer\LibSignal.Service.MockServer.csproj" />
+  </ItemGroup>
+
 </Project>

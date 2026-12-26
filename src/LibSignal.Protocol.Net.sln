@@ -9,6 +9,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LibSignal.Protocol.Net.Test
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LibSignal.Protocol.Net.InteropTests", "LibSignal.Protocol.Net.InteropTests\LibSignal.Protocol.Net.InteropTests.csproj", "{B7B51720-AF9F-45B1-90AD-CFC122DC5157}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LibSignal.Service.MockServer", "LibSignal.Service.MockServer\LibSignal.Service.MockServer.csproj", "{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,10 @@ Global
 		{B7B51720-AF9F-45B1-90AD-CFC122DC5157}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B7B51720-AF9F-45B1-90AD-CFC122DC5157}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B7B51720-AF9F-45B1-90AD-CFC122DC5157}.Release|Any CPU.Build.0 = Release|Any CPU
+		{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

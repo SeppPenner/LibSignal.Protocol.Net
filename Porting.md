@@ -42,6 +42,22 @@ interop tests against the official library green, then commit and push to master
 | 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Production body review, function-level test reconciliation and the full local suite | done |
 | 10 | Local mock Signal server, end-to-end scenarios (register, link a second device, 1:1 and group messages, attachments, profiles, sync, storage service, contact discovery) and an example console client | - | end-to-end tests against the mock server, no real Signal servers | open |
 | 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
+| 10 | Verify complete client workflows against a local Signal service | Signal-Android service contracts and libsignal wire formats | Loopback HTTPS and WebSocket scenarios using the public C# API | open |
+
+## Stage 10 verification
+
+The shared loopback server and public client test cover phone verification, account
+creation, ACI and PNI prekey uploads and counts, device bundles, delivery certificates,
+queued message delivery, and acknowledgements over pinned HTTPS and WebSocket.
+The direct-message scenario checks decrypted identified and sealed messages, a read
+receipt, typing, reaction, edit, remote delete, and disappearing timer update. The
+server also parses multi-recipient sealed sender requests for fan-out.
+
+Open work includes provisioning and device management, linked-device transcripts,
+read and contact sync, Groups v2 credentials and state plus sender-key fan-out
+verification, attachments, versioned profiles, storage, CDSI, SVR, usernames, key
+transparency, message backup, safety number changes and retry receipt recovery.
+The console client and its usage guide are also pending.
 
 ## Stage 3c verification
 
