@@ -1591,9 +1591,9 @@ The script retains the existing review entries by source path and function.
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
 | `can_serialize` | open | Body comparison pending. |
-| `shuffled_chats_and_recipient_ids` | open | Body comparison pending. |
-| `shuffled_chat_item_frames_not_equal` | open | Body comparison pending. |
-| `favorite_stickers_are_serialized_in_canonical_order` | open | Body comparison pending. |
+| `shuffled_chats_and_recipient_ids` | ported | `BackupUtilityTests.ComparableBackupOrder` checks byte-for-byte equality for the original two contacts, group, three chats and three messages after renumbering and reordering the non-message frames. |
+| `shuffled_chat_item_frames_not_equal` | ported | `BackupUtilityTests.ComparableBackupOrder` reverses the two original chat item frames and checks that canonical JSON distinguishes their global order. |
+| `favorite_stickers_are_serialized_in_canonical_order` | ported | `BackupUtilityTests.ComparableFavoriteStickerOrder` checks both orders of the original timestamp, sticker-ID and pack-ID ties and preserves the absent versus populated list distinction. |
 
 ### `rust/message-backup/src/backup/sticker.rs`
 

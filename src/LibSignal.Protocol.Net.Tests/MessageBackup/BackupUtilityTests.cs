@@ -374,38 +374,95 @@ public sealed partial class BackupUpdatePayloadTests
         Assert.HasCount(1, other);
     }
 
-    /// <summary>Canonicalizes shuffled chat and recipient frames and preserves message order within chats.</summary>
+    /// <summary>Canonicalizes the original renumbered chats while preserving global item order.</summary>
     [TestMethod]
     public void ComparableBackupOrder()
     {
-        var header = new BackupInfo { Version = 1, BackupTimeMs = Recorded, MediaRootBackupKey = ByteString.CopyFrom(new byte[32]) };
-        using var accountSource = BackupFixtures.ReadJsonProto(Path.Combine(BackupFixtures.TestCases, "valid", "account-data.jsonproto"));
-        _ = BackupFrames.ReadHeader(accountSource);
-        Frame account = BackupFrames.ReadFrames(accountSource).Single(frame => frame.Account is not null);
-        string first = Comparable(1, 2, 3, 10, 20, false, false);
-        string renumbered = Comparable(5, 6, 7, 30, 40, true, false);
-        string reorderedMessages = Comparable(1, 2, 3, 10, 20, false, true);
-        Assert.AreEqual(first, renumbered);
-        Assert.AreNotEqual(first, reorderedMessages);
+        Frame account = new() { Account = BackupAccountPermutationTests.MakeAccount() };
+        Frame[] first = Renumber(false);
+        Frame[] second = Renumber(true);
+        Assert.AreEqual(Canonical([account, .. first]), Canonical([account, .. second]));
 
-        string Comparable(ulong self, ulong contactA, ulong contactB, ulong chatA, ulong chatB, bool reverse, bool reverseMessages)
+        Frame[] common = [account, Self(10), Contact(100, "first", 1), Chat(1, 100), Contact(101, "second", 2), Chat(2, 101)];
+        Frame[] messages = [Message(1, 100, "first message"), Message(2, 101, "second message")];
+        Assert.AreNotEqual(Canonical([.. common, .. messages]), Canonical([.. common, .. messages.Reverse()]));
+
+        static Frame[] Renumber(bool reverse)
         {
-            Frame selfFrame = new() { Recipient = new Recipient { Id = self, Self = new Self() } };
-            Frame a = new() { Recipient = new Recipient { Id = contactA, Contact = new Contact { E164 = 18005550101, Registered = new() } } };
-            Frame b = new() { Recipient = new Recipient { Id = contactB, Contact = new Contact { E164 = 18005550102, Registered = new() } } };
-            Frame[] chats = [new() { Chat = new Chat { Id = chatA, RecipientId = contactA } }, new() { Chat = new Chat { Id = chatB, RecipientId = contactB } }];
-            Frame[] items = [Message(chatA, contactA, "one"), Message(chatA, contactA, "two"), Message(chatB, contactB, "other chat")];
-            using var source = new MemoryStream();
-            BackupFrames.Write(source, header, [account, selfFrame, .. reverse ? new[] { b, a } : new[] { a, b },
-                .. reverse ? chats.Reverse() : chats, .. reverseMessages ? items.Reverse() : items]);
-            source.Position = 0;
-            return ComparableBackup.Read(source, BackupPurpose.RemoteBackup).Json;
+            ulong Number(ulong id) => reverse ? 1000 - id : id;
+            ulong firstId = Number(100);
+            ulong secondId = Number(101);
+            ulong groupId = Number(102);
+            Frame first = Contact(firstId, "first", 1);
+            Frame second = Contact(secondId, "second", 2);
+            Frame group = new() { Recipient = new Recipient { Id = groupId, Group = new Group
+            { MasterKey = ByteString.CopyFrom(Enumerable.Repeat((byte)0x47, 32).ToArray()), Snapshot = new() } } };
+            Frame firstChat = Chat(Number(1), firstId);
+            Frame secondChat = Chat(Number(2), secondId);
+            Frame groupChat = Chat(Number(3), groupId);
+            Frame self = Self(Number(10));
+            Frame firstMessage = Message(Number(1), firstId, "first message");
+            Frame secondMessage = Message(Number(2), secondId, "second message");
+            Frame groupMessage = Message(Number(3), firstId, "third message");
+            return reverse
+                ? [second, first, group, groupChat, secondChat, firstChat, self, firstMessage, secondMessage, groupMessage]
+                : [self, first, firstChat, firstMessage, second, secondChat, secondMessage, group, groupChat, groupMessage];
         }
+
+        static Frame Contact(ulong id, string name, byte marker) => new() { Recipient = new Recipient { Id = id, Contact = new Contact
+        { Aci = ByteString.CopyFrom(Enumerable.Repeat(marker, 16).ToArray()), ProfileGivenName = name, Registered = new() } } };
+
+        static Frame Chat(ulong id, ulong recipient) => new() { Chat = new Chat { Id = id, RecipientId = recipient } };
 
         static Frame Message(ulong chatId, ulong author, string body) => new() { ChatItem = new ChatItem
         {
-            ChatId = chatId, AuthorId = author, DateSent = Recorded, Incoming = new() { DateReceived = Recorded },
+            ChatId = chatId, AuthorId = author, Incoming = new(),
             StandardMessage = new StandardMessage { Text = new Text { Body = body } },
         } };
+    }
+
+    /// <summary>Canonicalizes favorites by time, pack and sticker and treats an empty list as absent.</summary>
+    [TestMethod]
+    public void ComparableFavoriteStickerOrder()
+    {
+        const ulong time = 1_700_000_000_000;
+        Frame[] baseline = [new() { Account = BackupAccountPermutationTests.MakeAccount() }, Self(10)];
+        string CanonicalList(params FavoriteStickerList.Types.FavoriteSticker[] entries) => Canonical(
+            [.. baseline, new Frame { FavoriteStickerList = new FavoriteStickerList { FavoriteSticker = { entries } } }]);
+
+        string during = CanonicalList(Sticker(0x22, 1, time + 1000), Sticker(0x22, 2, time));
+        Assert.AreEqual(during, CanonicalList(Sticker(0x22, 2, time), Sticker(0x22, 1, time + 1000)));
+        AssertOrder(during, [2, 1]);
+        string tied = CanonicalList(Sticker(0x22, 1, time), Sticker(0x22, 2, time));
+        Assert.AreEqual(tied, CanonicalList(Sticker(0x22, 2, time), Sticker(0x22, 1, time)));
+        AssertOrder(tied, [1, 2]);
+        string separatePacks = CanonicalList(Sticker(0x22, 1, time), Sticker(0x33, 1, time));
+        Assert.AreEqual(separatePacks, CanonicalList(Sticker(0x33, 1, time), Sticker(0x22, 1, time)));
+        Assert.AreNotEqual(tied, Canonical(baseline));
+        Assert.AreEqual(Canonical(baseline), CanonicalList());
+
+        static FavoriteStickerList.Types.FavoriteSticker Sticker(byte pack, uint id, ulong at) => new()
+        {
+            PackId = ByteString.CopyFrom(Enumerable.Repeat(pack, 16).ToArray()),
+            PackKey = ByteString.CopyFrom(Enumerable.Repeat((byte)0x11, 32).ToArray()), StickerId = id, FavoritedAtTimestamp = at,
+        };
+
+        static void AssertOrder(string canonical, uint[] expected)
+        {
+            using var data = JsonDocument.Parse(canonical);
+            CollectionAssert.AreEqual(expected, data.RootElement.GetProperty("favorite_stickers").EnumerateArray()
+                .Select(sticker => sticker.GetProperty("sticker_id").GetUInt32()).ToArray());
+        }
+    }
+
+    private static Frame Self(ulong id) => new() { Recipient = new Recipient { Id = id, Self = new Self() } };
+
+    private static string Canonical(Frame[] frames)
+    {
+        var header = new BackupInfo { MediaRootBackupKey = ByteString.CopyFrom(new byte[32]) };
+        using var source = new MemoryStream();
+        BackupFrames.Write(source, header, frames);
+        source.Position = 0;
+        return ComparableBackup.Read(source, BackupPurpose.RemoteBackup).Json;
     }
 }
