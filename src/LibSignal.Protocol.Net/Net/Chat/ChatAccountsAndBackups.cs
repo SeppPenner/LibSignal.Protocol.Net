@@ -89,6 +89,8 @@ public sealed partial class ChatConnection
                 cancellationToken).ConfigureAwait(false);
             if (result.NotFound is not null)
                 return null;
+            if (result.ResponseCase != Acct.LookupUsernameLinkResponse.ResponseOneofCase.UsernameCiphertext)
+                throw new InvalidDataException("Missing username link response.");
             ciphertext = result.UsernameCiphertext.ToByteArray();
         }
         else

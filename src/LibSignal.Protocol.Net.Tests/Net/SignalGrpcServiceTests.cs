@@ -717,12 +717,13 @@ public sealed partial class SignalGrpcServiceTests
     [DataRow(2)]
     [DataRow(3)]
     [DataRow(4)]
+    [DataRow(5)]
     public async Task ConfirmUsernameVariants(int result)
     {
-        Username username = Username.Parse("test.123");
+        Username username = Username.Parse("moxie.01");
         ByteString hash = ByteString.CopyFrom(username.Hash());
-        ByteString ciphertext = ByteString.CopyFromUtf8("encrypted");
-        Guid handle = Guid.Parse("aabbccdd-eeff-1234-5678-abcdef123456");
+        ByteString ciphertext = ByteString.CopyFromUtf8("fun encrypted username");
+        Guid handle = Guid.Parse("61c101a5-04d8-4217-a6b9-a3f5c6e25b29");
         var response = new Account.ConfirmUsernameHashResponse();
         switch (result)
         {
@@ -730,7 +731,7 @@ public sealed partial class SignalGrpcServiceTests
             case 4:
                 response.ConfirmedUsernameHash = new()
                 {
-                    UsernameLinkHandle = result == 1 ? ByteString.CopyFrom(handle.ToByteArray(bigEndian: true)) : ByteString.Empty,
+                    UsernameLinkHandle = result == 1 ? ByteString.CopyFrom(handle.ToByteArray(bigEndian: true)) : ByteString.CopyFrom([1, 2, 3]),
                 };
                 break;
             case 2: response.ReservationNotFound = new Errors.FailedPrecondition(); break;
@@ -743,13 +744,15 @@ public sealed partial class SignalGrpcServiceTests
                 Assert.AreEqual(hash, request.UsernameHash);
                 Assert.AreEqual(ciphertext, request.UsernameCiphertext);
                 Assert.IsTrue(Username.VerifyProof(request.ZkProof.Span, request.UsernameHash.Span));
-            });
+            }, grpcStatus: result == 5 ? 13 : 0);
         using var client = fake.CreateClient();
         Task<Guid> Confirm() => client.ConfirmUsernameAsync(username, ciphertext.Memory);
         if (result == 1)
             Assert.AreEqual(handle, await Confirm());
         else if (result is 0 or 4)
             await Assert.ThrowsExactlyAsync<InvalidDataException>(Confirm);
+        else if (result == 5)
+            Assert.AreEqual(13, (await Assert.ThrowsExactlyAsync<SignalGrpcException>(Confirm)).StatusCode);
         else
             Assert.AreEqual(result == 2 ? UsernameMutationError.ReservationNotFound : UsernameMutationError.UsernameNotAvailable,
                 (await Assert.ThrowsExactlyAsync<SignalServiceException<UsernameMutationError>>(Confirm)).Error);
@@ -763,12 +766,12 @@ public sealed partial class SignalGrpcServiceTests
     [DataRow(3)]
     public async Task ReserveUsernameVariants(int result)
     {
-        ByteString first = ByteString.CopyFrom(new byte[32]);
-        ByteString second = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 32).ToArray());
+        ByteString first = ByteString.CopyFromUtf8(new string('.', 32));
+        ByteString second = ByteString.CopyFromUtf8(new string('+', 32));
         var request = new Account.ReserveUsernameHashRequest { UsernameHashes = { first, second } };
         var response = new Account.ReserveUsernameHashResponse();
         if (result == 1)
-            response.UsernameHash = second;
+            response.UsernameHash = first;
         if (result == 2)
             response.UsernameNotAvailable = new Account.UsernameNotAvailable();
         if (result == 3)
@@ -777,7 +780,7 @@ public sealed partial class SignalGrpcServiceTests
         using var client = fake.CreateClient();
         Task<ByteString> Reserve() => client.ReserveUsernameHashAsync([first.Memory, second.Memory]);
         if (result == 1)
-            Assert.AreEqual(second, await Reserve());
+            Assert.AreEqual(first, await Reserve());
         else if (result == 2)
             Assert.AreEqual(UsernameMutationError.UsernameNotAvailable,
                 (await Assert.ThrowsExactlyAsync<SignalServiceException<UsernameMutationError>>(Reserve)).Error);

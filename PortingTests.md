@@ -354,15 +354,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_hash_lookup` | open | Body comparison pending. |
-| `test_link_lookup` | open | Body comparison pending. |
-| `test_reserve_username_hash` | open | Body comparison pending. |
-| `expected_test_proof_matches_fixed_seed_rng` | open | Body comparison pending. |
-| `test_confirm_username` | open | Body comparison pending. |
-| `test_confirm_username_invalid_responses` | open | Body comparison pending. |
-| `test_set_username_link` | open | Body comparison pending. |
-| `test_delete_username_hash` | open | Body comparison pending. |
-| `test_delete_username_link` | open | Body comparison pending. |
+| `test_hash_lookup` | open | `SignalGrpcServiceTests.OriginalUsernameHashReplies` checks all seven responses over the selected gRPC route. The native fixture sends a four-byte hash. The managed chat API rejects it before dispatch and the response matrix uses its required 32-byte input. |
+| `test_link_lookup` | ported | `SignalGrpcServiceTests.OriginalUsernameLinkReplies` uses the exact handle, entropy and recorded ciphertext and distinguishes successful decode, absent username, truncated data and missing response. |
+| `test_reserve_username_hash` | ported | `SignalGrpcServiceTests.ReserveUsernameVariants` checks both original 32-byte candidates in order, the first candidate as the winner, and the unavailable response. |
+| `expected_test_proof_matches_fixed_seed_rng` | ported | `SignalGrpcServiceTests.OriginalSeededUsernameProof` replays the recorded ChaCha20 random bytes for seed 0 and checks the exact upstream proof for moxie.01. |
+| `test_confirm_username` | ported | `SignalGrpcServiceTests.ConfirmUsernameVariants` checks the exact username hash, ciphertext, returned link handle and both explicit failures. Each request's fresh proof is verified, and `OriginalSeededUsernameProof` independently checks the exact seeded fixture. |
+| `test_confirm_username_invalid_responses` | ported | `SignalGrpcServiceTests.ConfirmUsernameVariants` checks the missing oneof, the original three-byte link handle, and gRPC status 13. |
+| `test_set_username_link` | ported | `SignalGrpcServiceTests.OriginalUsernameSetLink` checks the original ciphertext, both retention flags, the exact returned handle and the absent-username error. |
+| `test_delete_username_hash` | ported | `SignalGrpcServiceTests.OriginalUsernameDelete` checks the authenticated empty reservation delete request, exact gRPC method and successful response. |
+| `test_delete_username_link` | ported | `SignalGrpcServiceTests.OriginalUsernameDelete` checks the authenticated empty username-link delete request, exact gRPC method and successful response. |
 
 ### `rust/net/chat/src/grpc.rs`
 

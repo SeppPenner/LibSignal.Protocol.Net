@@ -17,6 +17,8 @@ Change history
 
   Reject further reflector tunnel I/O after a nonbinary message. Classify upgrade failures returned by the reflector as transport failures.
 
+  Distinguish a missing gRPC username link response from a truncated encrypted username.
+
   Require a Self recipient when completing message backup validation. Verify frame identity, completion and global chat item ordering in both backup processing modes.
 
   Complete forced prekey rotation and persist pending PNI maintenance across partial uploads. Support the separate gRPC key uploads through the existing keys API.
