@@ -178,15 +178,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_set_device_name` | open | Body comparison pending. |
-| `test_set_push_token_apns` | open | Body comparison pending. |
-| `test_set_push_token_fcm` | open | Body comparison pending. |
-| `test_change_device_password` | open | Body comparison pending. |
-| `test_remove_device` | open | Body comparison pending. |
-| `every_grpc_capability_is_accounted_for` | open | Body comparison pending. |
-| `test_set_capabilities` | open | Body comparison pending. |
-| `test_get_devices` | open | Body comparison pending. |
-| `test_clear_push_token` | open | Body comparison pending. |
+| `test_set_device_name` | ported | `SignalGrpcServiceTests.SetDeviceNameVariants` checks device 3 and the original encrypted name for both successful update and missing device. |
+| `test_set_push_token_apns` | ported | `SignalGrpcServiceTests.PlatformPushTokens` checks the exact APNs delivery token and platform-specific request field. |
+| `test_set_push_token_fcm` | ported | `SignalGrpcServiceTests.PlatformPushTokens` checks the exact FCM delivery token and platform-specific request field. |
+| `test_change_device_password` | ported | `SignalGrpcServiceTests.ChangesDevicePassword` checks the original 32-character password in the authenticated request. |
+| `test_remove_device` | ported | `SignalGrpcServiceTests.RemovesDevice` sends the original device IDs 3 and 100 to the unlink endpoint and checks successful handling. |
+| `every_grpc_capability_is_accounted_for` | ported | `SignalGrpcServiceTests.DeviceCapabilityInventory` compares every descriptor value with its capability name and wire ordering. |
+| `test_set_capabilities` | ported | `SignalGrpcServiceTests.SetDeviceCapabilities` checks the all-capabilities and empty requests, including sorting and deduplication. |
+| `test_get_devices` | ported | `SignalGrpcServiceTests.LinkedDeviceList` checks empty, one-device and two-device results, including the original names, IDs, timestamps and registration IDs. |
+| `test_clear_push_token` | ported | `SignalGrpcServiceTests.ClearsPushToken` checks the authenticated clear endpoint and its empty request. |
 
 ### `rust/net/chat/src/grpc/donations.rs`
 

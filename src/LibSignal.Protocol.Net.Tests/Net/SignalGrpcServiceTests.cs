@@ -554,6 +554,38 @@ public sealed partial class SignalGrpcServiceTests
         }
     }
 
+    /// <summary>Preserves the original device list count, order and encrypted metadata.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task LinkedDeviceList(int count)
+    {
+        var response = new Device.GetDevicesResponse();
+        if (count >= 1)
+            response.Devices.Add(new Device.GetDevicesResponse.Types.LinkedDevice
+            {
+                Id = 17, Name = ByteString.CopyFromUtf8("device 1"), LastSeen = 1_782_484_792_019, RegistrationId = 8,
+                CreatedAtCiphertext = ByteString.CopyFromUtf8("shhhhhh"),
+            });
+        if (count >= 2)
+            response.Devices.Add(new Device.GetDevicesResponse.Types.LinkedDevice
+            {
+                Id = 18, Name = ByteString.CopyFromUtf8("device 2"), LastSeen = 21_782_484_792_019, RegistrationId = 9,
+                CreatedAtCiphertext = ByteString.CopyFromUtf8("shhhhhhhhh"),
+            });
+        using var fake = new Reply("/org.signal.chat.device.Devices/GetDevices", new Device.GetDevicesRequest(), response);
+        using var client = fake.CreateClient();
+        var result = await client.GetDevicesAsync();
+        Assert.HasCount(count, result);
+        for (int i = 0; i < count; i++)
+        {
+            var wire = response.Devices[i];
+            Assert.AreEqual(new LinkedDevice(new DeviceId((int)wire.Id), wire.Name, new Timestamp(wire.LastSeen),
+                (ushort)wire.RegistrationId, wire.CreatedAtCiphertext), result[i]);
+        }
+    }
+
     /// <summary>Distinguishes a missing target device from success and an absent response.</summary>
     [TestMethod]
     [DataRow(0)]
@@ -561,8 +593,8 @@ public sealed partial class SignalGrpcServiceTests
     [DataRow(2)]
     public async Task SetDeviceNameVariants(int result)
     {
-        var name = ByteString.CopyFromUtf8("encrypted");
-        var request = new Device.SetDeviceNameRequest { Id = 2, Name = name };
+        var name = ByteString.CopyFromUtf8(result == 1 ? "TestEncryptedDeviceName" : "my name");
+        var request = new Device.SetDeviceNameRequest { Id = 3, Name = name };
         var response = new Device.SetDeviceNameResponse();
         if (result == 1)
             response.Success = new Empty();
@@ -570,24 +602,60 @@ public sealed partial class SignalGrpcServiceTests
             response.TargetDeviceNotFound = new Errors.NotFound();
         using var fake = new Reply("/org.signal.chat.device.Devices/SetDeviceName", request, response);
         using var client = fake.CreateClient();
-        Task Rename() => client.SetDeviceNameAsync(new DeviceId(2), name.Memory);
+        Task Rename() => client.SetDeviceNameAsync(new DeviceId(3), name.Memory);
         if (result == 0)
             await Assert.ThrowsExactlyAsync<InvalidDataException>(Rename);
         else if (result == 2)
-            Assert.AreEqual(new DeviceId(2), (await Assert.ThrowsExactlyAsync<DeviceNotFoundException>(Rename)).Id);
+            Assert.AreEqual(new DeviceId(3), (await Assert.ThrowsExactlyAsync<DeviceNotFoundException>(Rename)).Id);
         else
             await Rename();
     }
 
     /// <summary>Sends device capabilities as an ordered set.</summary>
     [TestMethod]
-    public async Task SetDeviceCapabilities()
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task SetDeviceCapabilities(int scenario)
     {
+        Common.DeviceCapability[] capabilities = scenario switch
+        {
+            0 => [Common.DeviceCapability.OptionalPhoneNumber, Common.DeviceCapability.UsernameChangeSyncMessage,
+                Common.DeviceCapability.Storage, Common.DeviceCapability.SparsePostQuantumRatchet, Common.DeviceCapability.Transfer,
+                Common.DeviceCapability.AttachmentBackfill, Common.DeviceCapability.AdminRemoveAndDelete, Common.DeviceCapability.ReplyPrivately,
+                Common.DeviceCapability.ContactDelete],
+            1 => [Common.DeviceCapability.SparsePostQuantumRatchet, Common.DeviceCapability.SparsePostQuantumRatchet],
+            _ => [],
+        };
+        int[] encoded = scenario switch { 0 => [1, 2, 6, 7, 9, 10, 11, 12, 13], 1 => [7], _ => [] };
         using var fake = new Reply("/org.signal.chat.device.Devices/SetCapabilities",
-            new Device.SetCapabilitiesRequest { Capabilities = { Common.DeviceCapability.Storage, Common.DeviceCapability.Transfer } },
+            new Device.SetCapabilitiesRequest { Capabilities = { encoded.Select(value => (Common.DeviceCapability)value) } },
             new Device.SetCapabilitiesResponse());
         using var client = fake.CreateClient();
-        await client.SetCapabilitiesAsync([Common.DeviceCapability.Transfer, Common.DeviceCapability.Storage, Common.DeviceCapability.Transfer]);
+        await client.SetCapabilitiesAsync(capabilities);
+        Assert.AreEqual(1, fake.Calls);
+    }
+
+    /// <summary>Checks the full managed capability inventory against the original gRPC values.</summary>
+    [TestMethod]
+    public void DeviceCapabilityInventory()
+    {
+        var expected = new Dictionary<Common.DeviceCapability, int>
+        {
+            [Common.DeviceCapability.Unspecified] = 0,
+            [Common.DeviceCapability.Storage] = 1,
+            [Common.DeviceCapability.Transfer] = 2,
+            [Common.DeviceCapability.AttachmentBackfill] = 6,
+            [Common.DeviceCapability.SparsePostQuantumRatchet] = 7,
+            [Common.DeviceCapability.UsernameChangeSyncMessage] = 9,
+            [Common.DeviceCapability.OptionalPhoneNumber] = 10,
+            [Common.DeviceCapability.ReplyPrivately] = 11,
+            [Common.DeviceCapability.ContactDelete] = 12,
+            [Common.DeviceCapability.AdminRemoveAndDelete] = 13,
+        };
+        CollectionAssert.AreEquivalent(expected.Keys.ToArray(), System.Enum.GetValues<Common.DeviceCapability>());
+        foreach (var (capability, number) in expected)
+            Assert.AreEqual(number, (int)capability);
     }
 
     /// <summary>Encodes the platform-specific push token oneof.</summary>
@@ -596,14 +664,50 @@ public sealed partial class SignalGrpcServiceTests
     [DataRow(true)]
     public async Task PlatformPushTokens(bool apns)
     {
+        string token = apns ? "test-apns-token" : "test-fcm-token";
         var request = new Device.SetPushTokenRequest();
         if (apns)
-            request.ApnsTokenRequest = new() { ApnsToken = "token" };
+            request.ApnsTokenRequest = new() { ApnsToken = token };
         else
-            request.FcmTokenRequest = new() { FcmToken = "token" };
+            request.FcmTokenRequest = new() { FcmToken = token };
         using var fake = new Reply("/org.signal.chat.device.Devices/SetPushToken", request, new Device.SetPushTokenResponse());
         using var client = fake.CreateClient();
-        await (apns ? client.SetApnsPushTokenAsync("token") : client.SetFcmPushTokenAsync("token"));
+        await (apns ? client.SetApnsPushTokenAsync(token) : client.SetFcmPushTokenAsync(token));
+    }
+
+    /// <summary>Sends the exact device password and accepts the empty success reply.</summary>
+    [TestMethod]
+    public async Task ChangesDevicePassword()
+    {
+        string password = new('p', 32);
+        using var fake = new Reply("/org.signal.chat.device.Devices/ChangeDevicePassword",
+            new Device.ChangeDevicePasswordRequest { NewPassword = password }, new Device.ChangeDevicePasswordResponse());
+        using var client = fake.CreateClient();
+        await client.ChangeDevicePasswordAsync(password);
+        Assert.AreEqual(1, fake.Calls);
+    }
+
+    /// <summary>Sends each original device ID and accepts an empty success reply.</summary>
+    [TestMethod]
+    [DataRow(3)]
+    [DataRow(100)]
+    public async Task RemovesDevice(int id)
+    {
+        using var fake = new Reply("/org.signal.chat.device.Devices/RemoveDevice", new Device.RemoveDeviceRequest { Id = (uint)id },
+            new Device.RemoveDeviceResponse());
+        using var client = fake.CreateClient();
+        await client.RemoveDeviceAsync(new DeviceId(id));
+        Assert.AreEqual(1, fake.Calls);
+    }
+
+    /// <summary>Sends the empty clear-token request and accepts an empty reply.</summary>
+    [TestMethod]
+    public async Task ClearsPushToken()
+    {
+        using var fake = new Reply("/org.signal.chat.device.Devices/ClearPushToken", new Device.ClearPushTokenRequest(), new Device.ClearPushTokenResponse());
+        using var client = fake.CreateClient();
+        await client.ClearPushTokenAsync();
+        Assert.AreEqual(1, fake.Calls);
     }
 
     /// <summary>Checks the confirmed link handle and method-specific username errors.</summary>
