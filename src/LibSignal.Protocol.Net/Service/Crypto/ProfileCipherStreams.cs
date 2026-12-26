@@ -10,6 +10,7 @@ using System.IO;
 using System.Security.Cryptography;
 using LibSignal.Crypto;
 using LibSignal.ZkGroup;
+using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Engines;
 using Org.BouncyCastle.Crypto.Modes;
 using Org.BouncyCastle.Crypto.Parameters;
@@ -72,20 +73,80 @@ public sealed class ProfileCipherInputStream : MemoryStream
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(key);
+        const int bufferSize = 8192;
+        using var plaintext = new MemoryStream();
+        byte[] ciphertext = ArrayPool<byte>.Shared.Rent(bufferSize);
+        byte[] decrypted = ArrayPool<byte>.Shared.Rent(bufferSize + 2 * Aes256Gcm.TagSize);
         try
         {
-            using var encrypted = new MemoryStream();
-            input.CopyTo(encrypted);
-            return ProfileCipher.DecryptPayload(encrypted.GetBuffer().AsSpan(0, (int)encrypted.Length), key);
+            var source = new ProfileAvatarCiphertextReader(input);
+            var cipher = new GcmBlockCipher(new AesEngine());
+            cipher.Init(false, new AeadParameters(new KeyParameter(key.Serialize()), Aes256Gcm.TagSize * 8, source.Nonce));
+            int read;
+            while ((read = source.Read(ciphertext.AsSpan(0, bufferSize))) != 0)
+            {
+                int clearLength = cipher.ProcessBytes(ciphertext.AsSpan(0, read), decrypted.AsSpan());
+                plaintext.Write(decrypted.AsSpan(0, clearLength));
+            }
+
+            int tail = cipher.ProcessBytes(source.Tag, decrypted.AsSpan());
+            tail += cipher.DoFinal(decrypted.AsSpan(tail));
+            plaintext.Write(decrypted.AsSpan(0, tail));
+            return plaintext.ToArray();
         }
-        catch (CryptographicException ex)
+        catch (Exception ex) when (ex is InvalidCipherTextException or CryptographicException or EndOfStreamException)
         {
             throw new IOException("Avatar authentication failed.", ex);
         }
         finally
         {
+            if (plaintext.TryGetBuffer(out ArraySegment<byte> buffer))
+                CryptographicOperations.ZeroMemory(buffer.AsSpan());
+            ArrayPool<byte>.Shared.Return(ciphertext);
+            ArrayPool<byte>.Shared.Return(decrypted, clearArray: true);
             if (!leaveOpen)
                 input.Dispose();
         }
+    }
+}
+
+internal sealed class ProfileAvatarCiphertextReader
+{
+    private readonly Stream input;
+    private byte[] tag = new byte[Aes256Gcm.TagSize];
+    private byte[] nextTag = new byte[Aes256Gcm.TagSize];
+
+    internal ProfileAvatarCiphertextReader(Stream input)
+    {
+        this.input = input;
+        Nonce = new byte[Aes256Gcm.NonceSize];
+        input.ReadExactly(Nonce);
+        input.ReadExactly(tag);
+    }
+
+    internal byte[] Nonce { get; }
+    internal ReadOnlySpan<byte> Tag => tag;
+
+    internal int Read(Span<byte> buffer)
+    {
+        int read = input.Read(buffer);
+        if (read == 0)
+            return 0;
+
+        Span<byte> data = buffer[..read];
+        if (read < Aes256Gcm.TagSize)
+        {
+            tag.AsSpan(read).CopyTo(nextTag);
+            data.CopyTo(nextTag.AsSpan(Aes256Gcm.TagSize - read));
+            tag.AsSpan(0, read).CopyTo(data);
+        }
+        else
+        {
+            data[^Aes256Gcm.TagSize..].CopyTo(nextTag);
+            data[..^Aes256Gcm.TagSize].CopyTo(data[Aes256Gcm.TagSize..]);
+            tag.CopyTo(data);
+        }
+        (tag, nextTag) = (nextTag, tag);
+        return read;
     }
 }

@@ -79,6 +79,34 @@ public sealed class ProfileCipherTests
         CollectionAssert.AreEqual("This is an avatar"u8.ToArray(), actual.ToArray());
     }
 
+    /// <summary>Checks the Android nonce and tag lookahead and each underlying read at the original buffer sizes.</summary>
+    [TestMethod]
+    [DataRow(2048)]
+    [DataRow(16)]
+    [DataRow(5)]
+    public void AvatarCiphertextCursor(int bufferSize)
+    {
+        byte[] wire = EncryptAvatar();
+        using var input = new MemoryStream(wire);
+        Assert.AreEqual(0L, input.Position);
+        var reader = new ProfileAvatarCiphertextReader(input);
+        Assert.AreEqual(28L, input.Position);
+        CollectionAssert.AreEqual(wire[..12], reader.Nonce);
+        using var ciphertext = new MemoryStream();
+        byte[] buffer = new byte[bufferSize];
+        long offset = input.Position;
+        int read;
+        while ((read = reader.Read(buffer)) != 0)
+        {
+            offset += read;
+            Assert.AreEqual(offset, input.Position);
+            ciphertext.Write(buffer, 0, read);
+        }
+        Assert.AreEqual(wire.LongLength, offset);
+        CollectionAssert.AreEqual(wire[12..^16], ciphertext.ToArray());
+        CollectionAssert.AreEqual(wire[^16..], reader.Tag.ToArray());
+    }
+
     /// <summary>Rejects an invalid authentication tag before exposing the avatar.</summary>
     [TestMethod]
     public void BadAvatarAuthentication()
@@ -87,6 +115,23 @@ public sealed class ProfileCipherTests
         bytes[^1] ^= 1;
         using var input = new MemoryStream(bytes);
         Assert.ThrowsExactly<IOException>(() => new ProfileCipherInputStream(input, Key));
+    }
+
+    /// <summary>Authenticates both an empty avatar and an avatar spanning several internal buffer reads.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(32785)]
+    public void AvatarAuthenticationAcrossBuffers(int size)
+    {
+        byte[] expected = new byte[size];
+        new Random(12).NextBytes(expected);
+        using var encrypted = new MemoryStream();
+        using (var output = new ProfileCipherOutputStream(encrypted, Key, leaveOpen: true))
+            output.Write(expected);
+        encrypted.Position = 0;
+        using var reader = new ProfileCipherInputStream(encrypted, Key, leaveOpen: true);
+        CollectionAssert.AreEqual(expected, reader.ToArray());
+        Assert.AreEqual(encrypted.Length, encrypted.Position);
     }
 
     private static byte[] EncryptAvatar()

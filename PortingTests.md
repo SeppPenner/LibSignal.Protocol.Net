@@ -1890,7 +1890,7 @@ The script retains the existing review entries by source path and function.
 |---|---|---|
 | `testEncryptDecrypt` | covered | `ProfileCipherTests.EncryptedName` encrypts and decrypts the original embedded NUL at the 53-byte target size. |
 | `testEmpty` | covered | `ProfileCipherTests.EncryptedName` round-trips the empty string with the original 26-byte target size. |
-| `testStreams` | open | `ProfileCipherTests.AvatarStream` reads the original plaintext in 2,048-, 16- and 5-byte buffers and checks both input positions. The JVM test requires the ciphertext cursor to move with each plaintext read after a 28-byte read in the constructor. The managed stream consumes and authenticates the full ciphertext before returning any plaintext. |
+| `testStreams` | covered | `ProfileCipherTests.AvatarCiphertextCursor` checks construction at byte 28, the source cursor after every read and exact end position for 2,048-, 16- and 5-byte buffers in the production rolling reader. `ProfileCipherTests.AvatarStream` checks the exact avatar in all three buffer sizes through the authenticated public stream. |
 | `testStreamBadAuthentication` | covered | `ProfileCipherTests.BadAvatarAuthentication` flips the same last byte and checks IOException before any plaintext is exposed. |
 | `testEncryptLengthBucket1` | covered | `ProfileCipherTests.EncodedBuckets` uses Peter-NUL-Parker at padding 53 and checks exactly 108 Base64 characters. |
 | `testEncryptLengthBucket2` | covered | `ProfileCipherTests.EncodedBuckets` uses Peter-NUL-Parker at padding 257 and checks exactly 380 Base64 characters. |

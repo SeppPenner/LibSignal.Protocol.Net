@@ -52,6 +52,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Every file that ports official libsignal code starts with an AGPL-3.0-only header naming the upstream Rust source, for example `// Port of rust/protocol/src/kem.rs (libsignal v0.110.0)`. `License.txt` contains the license text and the package requires license acceptance. Use `//` for license header lines.
 - Signal-Android ports use the same header convention and name the upstream source path and Signal-Android tag. Include moved sources under `lib/network` when they define the shipped behavior.
 - Keep the service layer's attachment digests bound to the exact transmitted bytes. The incremental MAC includes the IV, ciphertext and trailing full MAC. Keep the optional plaintext hash bound to the bytes before zero padding.
+- Keep decrypted profile avatar bytes private until the final GCM tag has been verified. Exercise the rolling tag buffer at the original Android read sizes.
 - Keep oversized content diagnostics limited to protobuf field names and byte counts. Use seeded input lengths for attachment boundary fixtures.
 - Keep single-pass attachment uploads bounded and forward-only. Digest bytes already acknowledged during a resume and require each one-shot HTTP body to be accepted before sending the next chunk.
 - Validate the sender certificate before decrypting sealed inner content or mutating session state. Keep service model conversion and envelope validation independent of network I/O.

@@ -550,8 +550,8 @@ connect-state table above tracks individual cases.
   WebSocket, gRPC and enclave entries in [PortingTests.md](PortingTests.md) list the
   outstanding functions. Live Signal routing, deployed CDN fronts and live
   collateral rotation require the corresponding services.
-- The Stage 9d production body audit and the Android profile-avatar stream cursor
-  case are still open. See the [Android function ledger](PortingTests.md#android-srctest).
+- The Stage 9d production body audit is still open. The
+  [Android function ledger](PortingTests.md#android-srctest) records the disposition of every test function.
 
 ## Stage 8 verification
 
@@ -985,7 +985,7 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 3,951 unit and 84 interop
+Debug and Release each build with zero warnings and pass 3,956 unit and 84 interop
 cases with zero skips. The production inventory lists 231 ported files, 143 intentional replacements
 and eight inapplicable files. The test inventory lists 52 ported
 files, two intentional replacements and six inapplicable files. Ported rows identify
@@ -1029,7 +1029,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/crypto/MacValidatingInputStream.kt` | ported | Validates received stream authentication. |
 | `api/crypto/NoCipherOutputStream.java` | ported | Passes bytes through the digesting upload stream. |
 | `api/crypto/ProfileCipher.java` | ported | `ProfileCipher` applies the 53/257 UTF-8 name buckets, 128/254/512 about buckets and fixed emoji padding. It preserves AES-GCM nonce and tag layout, little-endian payment length, optional booleans and constant-time unidentified-access verification. |
-| `api/crypto/ProfileCipherInputStream.java` | intentionally replaced | The Android reader keeps a 16-byte rolling tag buffer and authenticates at EOF. `ProfileCipherInputStream` authenticates a complete ciphertext snapshot during construction and then serves reads from that snapshot. The ciphertext cursor timing differs and the matching Java test assertion remains open. |
+| `api/crypto/ProfileCipherInputStream.java` | intentionally replaced | `ProfileAvatarCiphertextReader` reads the 12-byte nonce and preserves the 16-byte rolling authentication tag. It reads one source byte per ciphertext byte delivered to the decryptor. The public `ProfileCipherInputStream` waits for authentication before serving its plaintext snapshot. |
 | `api/crypto/ProfileCipherOutputStream.java` | ported | `ProfileCipherOutputStream` writes the 12-byte nonce immediately, encrypts writes and appends the remaining ciphertext and 16-byte tag on disposal. The digest covers all transmitted bytes, and the length helper adds exactly 28 bytes. |
 | `api/crypto/SignalGroupCipher.java` | ported | Adapter encrypts and decrypts with a sender key store. |
 | `api/crypto/SignalGroupSessionBuilder.java` | ported | Adapter creates and applies sender key distributions. |
@@ -1394,7 +1394,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/crypto/AttachmentCipherTestHelper.kt` | intentionally replaced | `AttachmentCipherTests` assembles an independent .NET ciphertext reference and uses memory streams in place of temporary Java files. |
 | `api/crypto/DigestValidatingInputStreamTest.kt` | ported | `ValidatingStreamTests.Digest` checks single-byte, offset and array reads, empty input, an alternate digest, failure and repeated EOF. |
 | `api/crypto/MacValidatingInputStreamTest.kt` | ported | `ValidatingStreamTests` checks rolling trailer handling, the 1 through 100 sweep, empty and exact trailer-length payloads, repeated EOF, bad MAC and short trailers. |
-| `api/crypto/ProfileCipherTest.java` | ported | `ProfileCipherTests` checks encrypted name buckets and encoded lengths, the three avatar read sizes and authentication failure. The source cursor assertion remains open. The managed stream authenticates and snapshots the complete ciphertext during construction. |
+| `api/crypto/ProfileCipherTest.java` | ported | `ProfileCipherTests` checks encrypted name buckets and encoded lengths, the three avatar read sizes and authentication failure. `AvatarCiphertextCursor` checks the original 28-byte lookahead and every source cursor transition in the production ciphertext reader. |
 | `api/crypto/SkippingOutputStreamTest.java` | ported | `ValidatingStreamTests.SkippingWrites` covers all nine single-byte, array, range and repeated prefix cases. |
 | `api/donations/DonationsApiTest.kt` | ported | `DonationsApiTests.Endpoint` checks the three create-only permit headers and no permit on refresh over the anonymous WebSocket. |
 | `api/groupsv2/DecryptedGroupUtil_apply_Test.java` | ported | Tests revision handling, attribute and membership actions, compound access and role changes, redundant actions, invalid roles and input isolation. |
@@ -1462,5 +1462,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 154 | 63 | 22 | 0 |
-| `Android src/test` | 727 | 490 | 219 | 17 | 1 |
+| `Android src/test` | 727 | 490 | 220 | 17 | 0 |
 <!-- /upstream-test-totals -->

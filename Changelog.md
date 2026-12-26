@@ -51,6 +51,8 @@ Change history
 
   Resolve relative attachment upload locations through the configured CDN. Persist absolute locations for resumed transfers.
 
+  Read profile avatar ciphertext incrementally with the Android nonce and rolling tag buffer. Authenticate the full stream before exposing plaintext.
+
   Add donation permit orchestration, localized configuration and mandate caching, subscription state helpers and reusable subscription idempotency keys. Decode integral subscription timestamps with decimal notation.
 
   Add exact MobileCoin amounts, arithmetic, stored picomob encoding, backup decimal round trips and locale-aware MobileCoin and fiat formatting.
