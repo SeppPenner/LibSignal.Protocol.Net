@@ -700,7 +700,7 @@ enclave tests in `EnclaveClientTests`.
 |---|---|
 | `ContentRange_parse_Test`, `ContentRange_parse_withInvalidStrings_Test`, `GroupMismatchedDevicesTest`, `GroupStaleDevicesTest` | `ServiceTransportTests` checks both valid ranges, the six invalid inputs, and the UUIDs and device lists in both group error payloads. |
 | `CredentialsProviderTest` | The managed tests cover primary and linked usernames and the absence of an ACI. `Username` is nullable in C#. The REST helper falls back to the phone number for registration. |
-| `NetworkResultTest` | The managed tests cover the four result cases, propagation, success-only mapping and chaining, and cancellation. The Android error observer tests exercise its Kotlin callback API. |
+| `NetworkResultTest` | NetworkResultTests checks all 21 Kotlin cases, including deferred status and application observers and exactly-once callback delivery through successful transformations. |
 | `SignalWebSocketTest`, `LibSignalChatConnectionTest` | `ServiceTransportTests` and `ServiceWebSocketLifecycleTests` cover state listener order, precondition and timeout for reads, cancellation and late connection results, shared connection success and failure with queued sends, reverse-order replies, upgrade errors, health callbacks, leases, idle deferral during delivery, and acknowledgements after interruption and replacement. RxJava subscription and JVM logger stack-trace assertions exercise Android runtime behavior. |
 | `DigestingRequestBodyTest`, `DigestingUploadStreamTest` | `ServiceApiTests` compares the original and resumed snapshot. `DigestingUploadStreamTests` compares ordered streams to the snapshot for CDN 2 and across the CDN 3 chunk boundary, including the complete SHA-256 and incremental MAC. Cases exercise progress, cancellation during a request, block boundaries, empty reads, backward offsets and resumes including a fully uploaded object. The managed router uses a bounded stream and the HTTP body consumes each chunk once. |
 | `BlacklistingTrustManagerTest` | `ServiceTrustTests` uses the 16 Android certificates to verify the configured denylist and checks that platform trust failures propagate. JVM trust-manager cache assertions are specific to its delegate. |
@@ -985,8 +985,8 @@ app workflows outside those trees are tracked in the earlier stage tables.
 
 Debug and Release each build with zero warnings and pass 3,163 unit and 84 interop
 cases with zero skips. The production inventory lists 232 ported files, 142 intentional replacements
-and eight inapplicable files. The test inventory lists 51 ported
-files, three intentional replacements and six inapplicable files. Ported rows identify
+and eight inapplicable files. The test inventory lists 52 ported
+files, two intentional replacements and six inapplicable files. Ported rows identify
 the current managed counterpart, including the mappings carried forward from Stages
 9a through 9c. The notes describe known differences. The Rust
 case audit remains open as described under Stage 7d. Earlier Android mappings
@@ -1413,7 +1413,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/kbs/MasterKeyTest.java` | ported | `SignalStorageTests.MasterKeyValueSemantics` checks the exact lengths, null, equality and inequality through `SvrKey`. |
 | `api/messages/EnvelopeContentValidatorTest.kt` | ported | Stage 9a `EnvelopeContentValidatorTests` combines the Android cases into table-driven fixtures. |
 | `api/messages/multidevice/DeviceContactsReaderTest.kt` | ported | `DeviceContactsTests` combines the upstream round-trip, framing, timer, avatar and malformed-record cases. |
-| `api/NetworkResultTest.kt` | intentionally replaced | `ServiceTransportTests` checks the four result cases, propagation, mapping, chaining and cancellation. The Android callbacks apply to its Kotlin observer API. |
+| `api/NetworkResultTest.kt` | ported | `NetworkResultTests` checks the four classifications, error propagation, success callbacks and exactly-once status or application observation through result chains. |
 | `api/payments/FiatFormatterTest.java` | ported | `MobileCoinTests.FormatsFiat` covers the four USD formatting fixtures. |
 | `api/payments/MobileCoinFormatterTest.java` | ported | `MobileCoinTests.FormatsMobileCoin` checks the upstream grouping, sign, unit, spacing and fractional rounding. The two Java formatting entry points share one managed entry point. |
 | `api/payments/MoneyTest_MobileCoin_add.java` | ported | `MobileCoinTests.AddsAndSubtracts` checks each of the six addition operands and results. |
@@ -1460,5 +1460,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 36 | 46 | 21 | 136 |
-| `Android src/test` | 727 | 184 | 138 | 12 | 393 |
+| `Android src/test` | 727 | 205 | 138 | 12 | 372 |
 <!-- /upstream-test-totals -->

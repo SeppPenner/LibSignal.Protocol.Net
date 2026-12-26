@@ -2427,27 +2427,27 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `generic success` | open | Body comparison pending. |
-| `generic non-successful status code` | open | Body comparison pending. |
-| `generic network error` | open | Body comparison pending. |
-| `generic application error` | open | Body comparison pending. |
-| `then - generic` | open | Body comparison pending. |
-| `then - doesn't run on error` | open | Body comparison pending. |
-| `map - generic` | open | Body comparison pending. |
-| `map - doesn't run on error` | open | Body comparison pending. |
-| `runIfSuccessful - doesn't run on error` | open | Body comparison pending. |
-| `runIfSuccessful - runs on success` | open | Body comparison pending. |
-| `runIfSuccessful - runs before error` | open | Body comparison pending. |
-| `runOnStatusCodeError - simple call` | open | Body comparison pending. |
-| `runOnStatusCodeError - ensure only called once` | open | Body comparison pending. |
-| `runOnStatusCodeError - called when placed before a failing then` | open | Body comparison pending. |
-| `runOnStatusCodeError - called when placed two spots before a failing then` | open | Body comparison pending. |
-| `runOnStatusCodeError - should not be called for successful results` | open | Body comparison pending. |
-| `runOnApplicationError - simple call` | open | Body comparison pending. |
-| `runOnApplicationError - ensure only called once` | open | Body comparison pending. |
-| `runOnApplicationError - called when placed before a failing then` | open | Body comparison pending. |
-| `runOnApplicationError - called when placed two spots before a failing then` | open | Body comparison pending. |
-| `runOnApplicationError - should not be called for successful results` | open | Body comparison pending. |
+| `generic success` | ported | `NetworkResultTests.FetchClassification` captures a successful value. |
+| `generic non-successful status code` | ported | `NetworkResultTests.FetchClassification` checks the same status exception, code 404 and body text. |
+| `generic network error` | ported | `NetworkResultTests.FetchClassification` checks the same transport exception and the NetworkError result type. |
+| `generic application error` | ported | `NetworkResultTests.FetchClassification` checks that the fetch adapter returns the same application exception as an ApplicationError. |
+| `then - generic` | ported | `NetworkResultTests.MapAndThenRespectSuccess` chains a successful 1 into a successful 2. |
+| `then - doesn't run on error` | ported | `NetworkResultTests.MapAndThenRespectSuccess` preserves the original application exception without invoking the next operation. |
+| `map - generic` | ported | `NetworkResultTests.MapAndThenRespectSuccess` maps a successful 1 to 2. |
+| `map - doesn't run on error` | ported | `NetworkResultTests.MapAndThenRespectSuccess` preserves the original application exception without invoking the mapper. |
+| `runIfSuccessful - doesn't run on error` | ported | `NetworkResultTests.SuccessObservation` checks that the callback does not run on the application error. |
+| `runIfSuccessful - runs on success` | ported | `NetworkResultTests.SuccessObservation` checks that the callback runs on success. |
+| `runIfSuccessful - runs before error` | ported | `NetworkResultTests.SuccessObservation` checks that the success callback runs before the later application error. |
+| `runOnStatusCodeError - simple call` | ported | `NetworkResultTests.ErrorObservation` observes the original status exception when the handler is attached to the completed failure. |
+| `runOnStatusCodeError - ensure only called once` | ported | `NetworkResultTests.ErrorObservation` checks the status observer runs once through map, then and another map. |
+| `runOnStatusCodeError - called when placed before a failing then` | ported | `NetworkResultTests.ErrorObservation` observes the status error after registration on a success and one failing operation. |
+| `runOnStatusCodeError - called when placed two spots before a failing then` | ported | `NetworkResultTests.ErrorObservation` observes the status error after registration on a success, an intermediate success and a failing operation. |
+| `runOnStatusCodeError - should not be called for successful results` | ported | `NetworkResultTests.OtherOutcomesDoNotInvokeObserver` leaves successful, network and the other error category free of status callbacks. |
+| `runOnApplicationError - simple call` | ported | `NetworkResultTests.ErrorObservation` observes the original application exception when the handler is attached to the completed failure. |
+| `runOnApplicationError - ensure only called once` | ported | `NetworkResultTests.ErrorObservation` checks the application observer runs once through map, then and another map. |
+| `runOnApplicationError - called when placed before a failing then` | ported | `NetworkResultTests.ErrorObservation` observes the application error after registration on a success and one failing operation. |
+| `runOnApplicationError - called when placed two spots before a failing then` | ported | `NetworkResultTests.ErrorObservation` observes the application error after registration on a success, an intermediate success and a failing operation. |
+| `runOnApplicationError - should not be called for successful results` | ported | `NetworkResultTests.OtherOutcomesDoNotInvokeObserver` leaves successful, network and the other error category free of application callbacks. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/payments/FiatFormatterTest.java`
 

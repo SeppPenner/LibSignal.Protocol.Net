@@ -6,8 +6,10 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
@@ -20,6 +22,8 @@ namespace LibSignal.Service;
 /// <typeparam name="T">The type of the successful result.</typeparam>
 public abstract record NetworkResult<T>
 {
+    private static readonly ConditionalWeakTable<NetworkResult<T>, NetworkResultErrorHandlers> ErrorHandlers = new();
+
     private NetworkResult() { }
 
     /// <summary>A successfully decoded response.</summary>
@@ -49,11 +53,28 @@ public abstract record NetworkResult<T>
     };
 
     /// <summary>Transforms a successful value and preserves any existing failure.</summary>
+    /// <remarks>An exception from the transformation becomes an application error. Cancellation propagates.</remarks>
     public NetworkResult<TResult> Map<TResult>(Func<T, TResult> transform)
     {
         ArgumentNullException.ThrowIfNull(transform);
-        return this is Success success ? new NetworkResult<TResult>.Success(transform(success.Value))
-            : Propagate<TResult>();
+        if (this is not Success success)
+            return Propagate<TResult>();
+        ErrorHandlers.TryGetValue(this, out var handlers);
+        TResult transformed;
+        try
+        {
+            transformed = transform(success.Value);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            handlers?.Application?.Invoke(error);
+            return new NetworkResult<TResult>.ApplicationError(error);
+        }
+
+        NetworkResult<TResult> mapped = new NetworkResult<TResult>.Success(transformed);
+        if (handlers is not null)
+            NetworkResult<TResult>.ErrorHandlers.Add(mapped, handlers);
+        return mapped;
     }
 
     /// <summary>Runs a second result-producing operation only when this one succeeded.</summary>
@@ -62,14 +83,57 @@ public abstract record NetworkResult<T>
     {
         ArgumentNullException.ThrowIfNull(next);
         cancellationToken.ThrowIfCancellationRequested();
-        return this is Success success ? next(success.Value, cancellationToken)
-            : Task.FromResult(Propagate<TResult>());
+        if (this is not Success success)
+            return Task.FromResult(Propagate<TResult>());
+        var operation = next(success.Value, cancellationToken);
+        return ErrorHandlers.TryGetValue(this, out var handlers) ? ObserveThenAsync(operation, handlers) : operation;
+    }
+
+    /// <summary>Runs a callback for the successful value and returns this result.</summary>
+    public NetworkResult<T> RunIfSuccessful(Action<T> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (this is Success success)
+            action(success.Value);
+        return this;
+    }
+
+    /// <summary>Observes the current status failure or a status failure from subsequent operations in the returned chain.</summary>
+    public NetworkResult<T> RunOnStatusCodeError(Action<ServiceStatusException> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (this is StatusCodeError failure)
+            action(failure.Error);
+        if (this is not Success)
+            return this;
+        ErrorHandlers.TryGetValue(this, out var previous);
+        return WithErrorHandlers(new(CombineHandlers(previous?.Status, action), previous?.Application));
+    }
+
+    /// <summary>Observes the current application failure or an application failure from subsequent operations in the returned chain.</summary>
+    public NetworkResult<T> RunOnApplicationError(Action<Exception> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (this is ApplicationError failure)
+            action(failure.Error);
+        if (this is not Success)
+            return this;
+        ErrorHandlers.TryGetValue(this, out var previous);
+        return WithErrorHandlers(new(previous?.Status, CombineHandlers(previous?.Application, action)));
     }
 
     /// <summary>Runs a Task-based service call and captures its service and transport failures.</summary>
     /// <remarks>Cancellation and programming errors propagate to the caller.</remarks>
-    public static async Task<NetworkResult<T>> CaptureAsync(Func<CancellationToken, Task<T>> call,
-        CancellationToken cancellationToken = default)
+    public static Task<NetworkResult<T>> CaptureAsync(Func<CancellationToken, Task<T>> call,
+        CancellationToken cancellationToken = default) => CaptureAsync(call, false, cancellationToken);
+
+    /// <summary>Runs a fetch and captures service, transport and other application exceptions as results.</summary>
+    /// <remarks>Cancellation requested through the supplied token propagates to the caller.</remarks>
+    public static Task<NetworkResult<T>> FromFetchAsync(Func<CancellationToken, Task<T>> call,
+        CancellationToken cancellationToken = default) => CaptureAsync(call, true, cancellationToken);
+
+    private static async Task<NetworkResult<T>> CaptureAsync(Func<CancellationToken, Task<T>> call,
+        bool captureApplicationErrors, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(call);
         try
@@ -94,7 +158,39 @@ public abstract record NetworkResult<T>
         {
             return new NetworkError(error);
         }
+        catch (Exception error) when (captureApplicationErrors && error is not OperationCanceledException)
+        {
+            return new ApplicationError(error);
+        }
     }
+
+    private NetworkResult<T> WithErrorHandlers(NetworkResultErrorHandlers handlers)
+    {
+        // Callbacks belong to a chain and do not participate in result equality.
+        NetworkResult<T> result = this with { };
+        ErrorHandlers.Add(result, handlers);
+        return result;
+    }
+
+    private static async Task<NetworkResult<TResult>> ObserveThenAsync<TResult>(Task<NetworkResult<TResult>> operation,
+        NetworkResultErrorHandlers handlers)
+    {
+        var result = await operation.ConfigureAwait(false);
+        if (result is NetworkResult<TResult>.StatusCodeError status)
+            handlers.Status?.Invoke(status.Error);
+        else if (result is NetworkResult<TResult>.ApplicationError application)
+            handlers.Application?.Invoke(application.Error);
+        else if (result is NetworkResult<TResult>.Success)
+        {
+            NetworkResult<TResult>.ErrorHandlers.TryGetValue(result, out var inner);
+            return result.WithErrorHandlers(new(CombineHandlers(inner?.Status, handlers.Status),
+                CombineHandlers(inner?.Application, handlers.Application)));
+        }
+        return result;
+    }
+
+    private static Action<TError>? CombineHandlers<TError>(Action<TError>? first, Action<TError>? second) =>
+        (Action<TError>?)Delegate.Combine((first?.GetInvocationList() ?? []).Concat(second?.GetInvocationList() ?? []).Distinct().ToArray());
 
     private static T Rethrow(Exception error)
     {
@@ -110,6 +206,8 @@ public abstract record NetworkResult<T>
         _ => throw new InvalidOperationException()
     };
 }
+
+internal sealed record NetworkResultErrorHandlers(Action<ServiceStatusException>? Status, Action<Exception>? Application);
 
 /// <summary>A service response with missing or malformed data.</summary>
 public sealed class MalformedServiceResponseException : IOException

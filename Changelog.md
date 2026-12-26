@@ -11,6 +11,8 @@ Change history
 
   Add account registration and linking workflows, device-name encryption, prekey refresh, number-change preparation, and helpers for username links, encrypted profiles, contact discovery and PIN recovery.
 
+  Add service result observers that follow transformations and a fetch wrapper that preserves application failures as result values.
+
   Complete forced prekey rotation and persist pending PNI maintenance across partial uploads. Support the separate gRPC key uploads through the existing keys API.
 
   Confirm primary number changes, retry mismatched linked devices, reconcile interrupted attempts, and apply authenticated number updates on linked devices.
