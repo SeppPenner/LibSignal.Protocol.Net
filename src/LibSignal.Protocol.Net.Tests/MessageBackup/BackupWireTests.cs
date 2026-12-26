@@ -216,6 +216,84 @@ public sealed class BackupWireTests
         Assert.AreEqual(expanded, TestMessageWithExtraFields.Parser.ParseFrom(message.ToByteArray()));
     }
 
+    /// <summary>Finds no unknowns in the default fixture or in populated fixtures with only shared fields.</summary>
+    [TestMethod]
+    public void NoUnknownFieldsInKnownFixtures()
+    {
+        TestMessage known = MakeKnownMessage();
+        byte[] bytes = known.ToByteArray();
+        IMessage[] messages = [new TestMessage(), known, TestMessage.Parser.ParseFrom(bytes),
+            TestMessageWithExtraFields.Parser.ParseFrom(bytes)];
+        foreach (IMessage message in messages)
+            Assert.HasCount(0, UnknownBackupField.Collect(message, 7));
+    }
+
+    /// <summary>Reports the unknown top-level tag for each upstream scalar and composite field fixture.</summary>
+    [TestMethod]
+    [DataRow(612)]
+    [DataRow(611)]
+    [DataRow(610)]
+    [DataRow(701)]
+    [DataRow(731)]
+    [DataRow(711)]
+    [DataRow(721)]
+    [DataRow(741)]
+    [DataRow(751)]
+    [DataRow(761)]
+    [DataRow(771)]
+    public void UnknownTopLevelTag(int tag)
+    {
+        var fixture = TestMessageWithExtraFields.Parser.ParseFrom(MakeKnownMessage().ToByteArray());
+        switch (tag)
+        {
+            case 612: fixture.OneofExtraInt64 = 32; break;
+            case 611: fixture.OneofExtraString = "asdf"; break;
+            case 610: fixture.OneofExtraMessage = new(); break;
+            case 701: fixture.ExtraString = "fghij"; break;
+            case 731: fixture.ExtraBytes = ByteString.CopyFromUtf8("abcde"); break;
+            case 711: fixture.ExtraInt64 = 49582945; break;
+            case 721: fixture.ExtraRepeatedMessage.Add(Enumerable.Range(0, 4).Select(_ => new TestMessageWithExtraFields())); break;
+            case 741: fixture.ExtraRepeatedUint64.Add(new ulong[] { 42, 85 }); break;
+            case 751: fixture.ExtraEnum = TestEnumWithExtraVariants.TwoExtraVariants; break;
+            case 761: fixture.ExtraNestedMessage = new(); break;
+            case 771: fixture.ExtraMap.Add("extra key", new()); break;
+        }
+        var read = TestMessage.Parser.ParseFrom(fixture.ToByteArray());
+        int occurrences = tag == 721 ? 4 : 1;
+        var expected = Enumerable.Repeat(new UnknownBackupField(7, "", tag, null), occurrences).ToArray();
+        CollectionAssert.AreEqual(expected, UnknownBackupField.Collect(read, 7).ToArray());
+    }
+
+    /// <summary>Reports an unknown field in a nested repeated entry and an unknown enum in a map oneof.</summary>
+    [TestMethod]
+    public void UnknownFieldsInNestedMessage()
+    {
+        var fixture = new TestMessageWithExtraFields
+        {
+            NestedMessage = new() { RepeatedMessage = { new TestMessageWithExtraFields(), new TestMessageWithExtraFields { ExtraInt64 = 49582945 } } },
+            Map = { { "map_key", new() { OneofMessage = new() { Enum = TestEnumWithExtraVariants.ExtraThree } } } },
+        };
+        var read = TestMessage.Parser.ParseFrom(fixture.ToByteArray());
+        UnknownBackupField[] expected =
+        [
+            new(7, "nested_message.repeated_message[1]", 711, null),
+            new(7, "map[\"map_key\"].oneof.oneof_message.enum", null, 3),
+        ];
+        CollectionAssert.AreEquivalent(expected, UnknownBackupField.Collect(read, 7).ToArray());
+    }
+
+    /// <summary>Checks seeded URL scrubbing for each scheme, slash pattern and UTF-8 input.</summary>
+    [TestMethod]
+    [DataRow("", "")]
+    [DataRow("https://cdn.signal.org/profiles/abc", "https://zujxzBql3QHxEN/yynvh2SI/CH9")]
+    [DataRow("http://cdn.signal.org/profiles/abc", "http://zujxzBql3QHxEN/yynvh2SI/CH9")]
+    [DataRow("profiles/abc", "zujxzBql/3QH")]
+    [DataRow("/profiles/", "/zujxzBql/")]
+    [DataRow("https://cdn.signal.org//abc", "https://zujxzBql3QHxEN//yyn")]
+    [DataRow("ftp://cdn.signal.org/abc", "zujx//zBql3QHxENyynv/h2S")]
+    [DataRow("https://cdn.signal.org/é", "https://zujxzBql3QHxEN/yy")]
+    public void ScramblesUrl(string input, string expected) => Assert.AreEqual(expected, new ScrambleRandom().Url(input));
+
     /// <summary>Matches the upstream deterministic scrambler fixture.</summary>
     [TestMethod]
     public void ScrambledCanonical()
@@ -252,6 +330,13 @@ public sealed class BackupWireTests
             .ReplaceLineEndings("\n");
         Assert.AreEqual(expected, actual.ToString());
     }
+
+    private static TestMessage MakeKnownMessage() => new()
+    {
+        Bytes = ByteString.CopyFromUtf8("abcde"), String = "fghij", Int64 = 49582945,
+        RepeatedMessage = { new TestMessage(), new TestMessage(), new TestMessage() }, RepeatedUint64 = { 42, 85 }, Enum = TestEnum.Two,
+        OneofBool = false, NestedMessage = new(), Map = { { "key", new() } },
+    };
 
     private static void CompareFrames(Stream expected, Stream actual)
     {

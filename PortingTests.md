@@ -1765,15 +1765,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `randomize_url` | open | Body comparison pending. |
+| `randomize_url` | ported | `BackupWireTests.ScramblesUrl` checks all eight exact seeded outputs, including schemes, empty path components and UTF-8. |
 
 ### `rust/message-backup/src/unknown.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `no_extra_fields` | open | Body comparison pending. |
-| `has_unknown_fields_top_level` | open | Body comparison pending. |
-| `unknown_fields_in_nested_message` | open | Body comparison pending. |
+| `no_extra_fields` | ported | `BackupWireTests.NoUnknownFieldsInKnownFixtures` checks the default and populated source, round trip and expanded-schema fixtures with the managed protobuf visitor. |
+| `has_unknown_fields_top_level` | ported | `BackupWireTests.UnknownTopLevelTag` checks all 11 original extra-field mutations, exact tag numbers and empty root paths with the managed protobuf visitor. |
+| `unknown_fields_in_nested_message` | ported | `BackupWireTests.UnknownFieldsInNestedMessage` checks tag 711 in repeated element 1 and unknown enum 3 inside the map value's oneof with both exact paths. |
 
 ### `rust/message-backup/tests/test_cases.rs`
 
