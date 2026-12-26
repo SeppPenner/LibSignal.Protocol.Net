@@ -1316,8 +1316,8 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `internal/push/http/AcceptLanguagesUtil.java` | intentionally replaced | `DonationsApi.LanguageHeaders` encodes the language and region in localized requests. |
 | `internal/push/http/AttachmentCipherOutputStreamFactory.kt` | intentionally replaced | The managed CDN uploader accepts stream content, while attachment and profile cipher streams retain ownership and finalization behavior at their direct entry points. |
 | `internal/push/http/CancelationSignal.java` | intentionally replaced | Stream and transport operations use `CancellationToken` and retain scoped cancellation. |
-| `internal/push/http/DigestingRequestBody.kt` | intentionally replaced | The managed CDN source computes the digest over the emitted bytes and uses one-shot HTTP content for bounded chunks. |
-| `internal/push/http/DigestingUploadStream.kt` | ported | `DigestingUploadStream` retains forward-only progress, resume and integrity state. |
+| `internal/push/http/DigestingRequestBody.kt` | intentionally replaced | The attachment preparation pipeline digests the complete encrypted stream, including a resumed prefix. CdnUploads sends each declared-length chunk through one-shot HTTP content. |
+| `internal/push/http/DigestingUploadStream.kt` | ported | `DigestingUploadStream` bounds the ciphertext buffer and advances the read offset. AttachmentUploader re-encrypts the original input on resume and finalizes the full SHA-256 and incremental MAC. CdnUploads refuses out-of-order bodies for that forward-only stream. |
 | `internal/push/http/NoCipherOutputStreamFactory.java` | intentionally replaced | The managed CDN uploader accepts stream content, while attachment and profile cipher streams retain ownership and finalization behavior at their direct entry points. |
 | `internal/push/http/OutputStreamFactory.java` | intentionally replaced | The managed CDN uploader accepts stream content, while attachment and profile cipher streams retain ownership and finalization behavior at their direct entry points. |
 | `internal/push/http/PartialSendBatchCompleteListener.java` | intentionally replaced | Managed upload and message callbacks report the completed batch and per-message progress. |
@@ -1460,5 +1460,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 86 | 53 | 21 | 79 |
-| `Android src/test` | 727 | 461 | 208 | 13 | 45 |
+| `Android src/test` | 727 | 478 | 209 | 13 | 27 |
 <!-- /upstream-test-totals -->

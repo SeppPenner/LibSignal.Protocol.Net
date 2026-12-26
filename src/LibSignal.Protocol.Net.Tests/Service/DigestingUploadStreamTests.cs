@@ -21,7 +21,7 @@ namespace LibSignal.Protocol.Net.Tests.Service;
 
 /// <summary>Checks single-pass attachment transfer against local chat and CDN servers.</summary>
 [TestClass]
-public sealed class DigestingUploadStreamTests
+public sealed partial class DigestingUploadStreamTests
 {
     private const int ChunkSize = 8 * 1024 * 1024;
     private static readonly byte[] Key = new byte[64];

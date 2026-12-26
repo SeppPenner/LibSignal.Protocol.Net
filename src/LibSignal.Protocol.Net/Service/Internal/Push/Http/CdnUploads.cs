@@ -153,7 +153,7 @@ public sealed class CdnUploads(PushServiceSocket socket)
         ArgumentOutOfRangeException.ThrowIfLessThan(length, offset);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, length - offset);
 
-        using var content = new UploadChunk(ciphertext, count, cdn == 2 ? OctetStream : OffsetStream);
+        using var content = new UploadChunk(ciphertext, count, cdn == 2 ? OctetStream : OffsetStream, offset);
         using var request = CreateRequest(cdn == 2 ? HttpMethod.Put : HttpMethod.Patch, location,
             cdn == 2 ? null : headers, content);
         if (cdn == 2)
@@ -255,16 +255,18 @@ public sealed class CdnUploads(PushServiceSocket socket)
 
     private static MalformedServiceResponseException InvalidOffset() => new("The CDN returned an invalid upload offset.");
 
-    private sealed class UploadChunk : HttpContent
+    internal sealed class UploadChunk : HttpContent
     {
         private readonly Stream input;
         private readonly long length;
+        private readonly long offset;
         private int started;
 
-        internal UploadChunk(Stream input, long length, string mediaType)
+        internal UploadChunk(Stream input, long length, string mediaType, long offset = 0)
         {
             this.input = input;
             this.length = length;
+            this.offset = offset;
             Headers.ContentType = new(mediaType);
         }
 
@@ -281,6 +283,8 @@ public sealed class CdnUploads(PushServiceSocket socket)
         {
             if (Interlocked.Exchange(ref started, 1) != 0)
                 throw new InvalidOperationException("The upload chunk has already been consumed.");
+            if (input is DigestingUploadStream router && router.Position != offset)
+                throw new InvalidOperationException("Attachment upload chunks must be sent in order.");
             byte[] buffer = new byte[32768];
             for (long remaining = length; remaining > 0;)
             {

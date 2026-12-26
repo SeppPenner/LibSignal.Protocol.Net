@@ -2707,30 +2707,30 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `givenSameKeyAndIV_whenIWriteToBuffer_thenIExpectSameDigests` | open | Body comparison pending. |
-| `givenSameKeyAndIV_whenIWriteToBuffer_thenIExpectSameContents` | open | Body comparison pending. |
+| `givenSameKeyAndIV_whenIWriteToBuffer_thenIExpectSameDigests` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` compares the full SHA-256 and absent incremental digest for identical key and IV at zero and the 35,000-byte resume offset for the 70,000-byte input. |
+| `givenSameKeyAndIV_whenIWriteToBuffer_thenIExpectSameContents` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` checks the exact 70,000-byte input ciphertext length and full and 35,000-byte-offset output bytes. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/push/http/DigestingUploadStreamTest.kt`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `chunked upload produces same ciphertext and digest as single request` | open | Body comparison pending. |
-| `chunked upload produces same incremental digest as single request` | open | Body comparison pending. |
-| `resumed chunked upload writes remaining ciphertext and full digest` | open | Body comparison pending. |
-| `chunks smaller than the read buffer produce same ciphertext and digest as single request` | open | Body comparison pending. |
-| `resuming at full length writes nothing and still produces full digest` | open | Body comparison pending. |
-| `writing chunks out of order fails` | open | Body comparison pending. |
-| `each chunk writes exactly its declared length` | open | Body comparison pending. |
-| `resumed incremental chunked upload produces the same incremental digest` | open | Body comparison pending. |
-| `chunks that exactly divide the content produce the full ciphertext` | open | Body comparison pending. |
-| `a zero length chunk before the end writes nothing and does not finish the stream` | open | Body comparison pending. |
-| `digestWithoutSending computes the digest of the remaining input` | open | Body comparison pending. |
-| `unencrypted data is sent unchanged across chunks` | open | Body comparison pending. |
-| `progress is reported against the full length and never goes backwards across chunks` | open | Body comparison pending. |
-| `canceling stops the chunk that is being written` | open | Body comparison pending. |
-| `requesting more than remains fails` | open | Body comparison pending. |
-| `writing a chunk twice fails` | open | Body comparison pending. |
-| `a start past the end is rejected` | open | Body comparison pending. |
+| `chunked upload produces same ciphertext and digest as single request` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` compares the whole one-million-byte ciphertext and SHA-256 with 100,000-byte HTTP bodies. |
+| `chunked upload produces same incremental digest as single request` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` compares ciphertext, SHA-256, full incremental MAC and MAC chunk size using the original 64,000-byte upload blocks. |
+| `resumed chunked upload writes remaining ciphertext and full digest` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` omits the original 123,457-byte prefix and compares the emitted suffix and full SHA-256. |
+| `chunks smaller than the read buffer produce same ciphertext and digest as single request` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` compares the entire stream and digest for 1,000-byte and 4,099-byte bodies. |
+| `resuming at full length writes nothing and still produces full digest` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` skips the complete encrypted stream and checks no bytes were written and the full digest is present. |
+| `writing chunks out of order fails` | ported | `DigestingUploadStreamTests.OriginalChunkOrder` tries to write the second 100,000-byte body first and checks that it fails before consuming any bytes. |
+| `each chunk writes exactly its declared length` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` checks each 300,000-byte body and the final remainder against Content-Length and verifies the digest producer is still pending between those chunks. |
+| `resumed incremental chunked upload produces the same incremental digest` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` checks the suffix after the original 200,003-byte offset plus the complete SHA-256 and incremental digest. |
+| `chunks that exactly divide the content produce the full ciphertext` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` sends the original ciphertext in two equal bodies and checks the exact bytes, final offset and digest. |
+| `a zero length chunk before the end writes nothing and does not finish the stream` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` serializes an empty managed body, checks zero output and an unchanged open router, then sends and checks the full ciphertext. |
+| `digestWithoutSending computes the digest of the remaining input` | ported | `DigestingUploadStreamTests.OriginalCiphertextChunks` drains the full original stream through the resume-skip path with zero bytes sent and compares the digest. |
+| `unencrypted data is sent unchanged across chunks` | ported | `DigestingUploadStreamTests.OriginalPlaintextChunks` sends the original 250,000-byte input in 64,000-byte chunks, checking every byte and an independent SHA-256. |
+| `progress is reported against the full length and never goes backwards across chunks` | covered | `DigestingUploadStreamTests.SinglePassCreate` checks both reported offsets against the acknowledged ciphertext lengths across the CDN 3 chunk boundary. Managed progress reports the accepted byte offset and supplies total length in the request. |
+| `canceling stops the chunk that is being written` | open | `DigestingUploadStreamTests.CancelDuringTransfer` cancels a real HTTP body after 128 bytes. The upstream case completes a 100,000-byte chunk before cancellation and separately checks that the digest stays absent. |
+| `requesting more than remains fails` | ported | `DigestingUploadStreamTests.OriginalChunkBounds` rejects lengths beyond the remaining bytes before dispatch, including a negative length and a byte past the accepted end. |
+| `writing a chunk twice fails` | ported | `DigestingUploadStreamTests.OriginalChunkOrder` verifies serializing a previously consumed HTTP body fails and leaves the offset unchanged. |
+| `a start past the end is rejected` | ported | `DigestingUploadStreamTests.OriginalChunkBounds` checks the CDN writer rejects a negative offset and an offset beyond the total. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/util/BlacklistingTrustManagerTest.kt`
 

@@ -111,7 +111,7 @@ Change history
 
   Publish ordered service WebSocket state transitions and share the connection result with queued requests. Verify idle shutdown during delivery, disconnect races, and the lifetime of acknowledgements on displaced connections.
 
-  Add a bounded single-pass attachment uploader for CDN 2 and CDN 3 that reports accepted offsets and computes the complete digest during initial and resumed transfers.
+  Add a bounded single-pass attachment uploader for CDN 2 and CDN 3 that reports accepted offsets and computes the complete digest during initial and resumed transfers. Reject one-shot bodies that would read a forward-only upload at the wrong offset.
 
   Add typed backup credential checks, CDN backup metadata and avatar retrieval, and calling requests with temporary redirects. Decode message, registration, storage and CDN upload errors at their endpoints and exercise their public methods against local services.
 
