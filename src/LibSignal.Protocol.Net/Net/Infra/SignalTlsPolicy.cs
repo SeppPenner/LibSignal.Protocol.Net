@@ -131,8 +131,19 @@ public sealed class SignalTlsPolicy
     }
 
     private bool ValidatePinned(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors) =>
-        errors == SslPolicyErrors.None && certificate is not null && chain is { ChainElements.Count: > 0 } &&
-        roots.Any(root => chain.ChainElements[^1].Certificate.RawData.AsSpan().SequenceEqual(root));
+        chain is { ChainElements.Count: > 0 } &&
+        roots.Any(root => chain.ChainElements[^1].Certificate.RawData.AsSpan().SequenceEqual(root)) &&
+        SignalNativeTrust.Validate(sender, certificate, chain, errors);
+
+    internal static IReadOnlyList<string> CertificateFingerprints(X509Certificate? certificate, X509Chain? chain)
+    {
+        if (chain is { ChainElements.Count: > 0 })
+            return Array.AsReadOnly(chain.ChainElements.Cast<X509ChainElement>()
+                .Select(element => Fingerprint(element.Certificate)).ToArray());
+        return certificate is null ? [] : Array.AsReadOnly(new[] { Fingerprint(certificate) });
+
+        static string Fingerprint(X509Certificate value) => Convert.ToHexStringLower(SHA256.HashData(value.GetRawCertData()));
+    }
 
     internal static void ValidateNegotiatedCipher(SslStream tls)
     {

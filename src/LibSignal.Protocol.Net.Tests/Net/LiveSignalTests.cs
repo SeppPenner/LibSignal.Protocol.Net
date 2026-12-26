@@ -10,6 +10,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -319,7 +320,11 @@ public sealed partial class LiveSignalTests
         if (wrongName)
             await Assert.ThrowsExactlyAsync<WebSocketException>(Connect);
         else
-            await Assert.ThrowsExactlyAsync<SignalUntrustedCertificateException>(Connect);
+        {
+            var error = await Assert.ThrowsExactlyAsync<SignalUntrustedCertificateException>(Connect);
+            CollectionAssert.AreEqual(new[] { Convert.ToHexStringLower(SHA256.HashData(fake.Certificate.RawData)) },
+                error.CertificateSha256Fingerprints.ToArray());
+        }
         try
         {
             await server;

@@ -28,11 +28,13 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
     internal Task? Http2Shutdown { get; private init; }
 
     internal bool IsDirect { get; private set; }
+    internal SignalConnectionInfo? ConnectionInfo { get; private set; }
 
     IReadOnlyDictionary<string, IEnumerable<string>> IChatTransport.Headers => Headers;
     (IPAddress Target, IPAddress Local)? IChatTransport.NetworkAddresses => NetworkAddresses;
     Task? IChatTransport.Http2Shutdown => Http2Shutdown;
     bool IChatTransport.IsDirect => IsDirect;
+    SignalConnectionInfo? IChatTransport.ConnectionInfo => ConnectionInfo;
     Task IChatTransport.CloseOutputAsync(CancellationToken cancellationToken) => CloseOutputAsync(cancellationToken);
 
     internal static async Task<SignalWebSocket> ConnectAsync(Uri uri, SignalSockets routes,
@@ -91,6 +93,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
                     requireConfirmation: requireConfirmation ?? useHttp2).ConfigureAwait(false);
                 connected.IsDirect = (network.Proxy is null || route.BypassExplicitProxy) &&
                     route.Reflector is null && route.DomainFront is null;
+                connected.ConnectionInfo = sockets.Describe(route, peer);
                 if (sockets.LocalAddress is { } local)
                     connected.NetworkAddresses = (peer.Address, local);
                 return connected;

@@ -6,6 +6,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -27,7 +28,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
 {
     private readonly SignalDns resolver = options.Resolver;
 
-    internal readonly record struct Peer(IPAddress Address, IPAddress? ProxyTarget = null);
+    internal readonly record struct Peer(IPAddress Address, IPAddress? ProxyTarget = null, SignalDnsSource DnsSource = SignalDnsSource.Literal);
 
     internal enum ProxyMode { Http, Https, Socks4, Socks5, SignalTls, SignalTcp }
 
@@ -63,13 +64,29 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             route.Reflector?.TlsName ?? (route.BypassExplicitProxy ? null : options.Proxy?.Scheme), peer.ProxyTarget,
             route.DomainFront is null ? route.Direct?.TlsName : null);
 
+    internal SignalConnectionInfo Describe(SignalCensorshipRoutes.Route route, Peer peer)
+    {
+        string name = GetProxyRoute(route)?.Mode switch
+        {
+            ProxyMode.SignalTls or ProxyMode.SignalTcp => "tlsproxy",
+            ProxyMode.Socks4 or ProxyMode.Socks5 => "socksproxy",
+            ProxyMode.Http or ProxyMode.Https => "httpproxy",
+            _ => route.Reflector is { } reflector ? reflector.Name ?? "reflector"
+                : route.DomainFront is { } front ? front.Name ?? "front" : "direct",
+        };
+        return new SignalConnectionInfo(name, peer.DnsSource, peer.Address.ToString());
+    }
+
     internal async Task<Peer[]> ResolvePeersAsync(Uri service, SignalCensorshipRoutes.Route route, CancellationToken token)
     {
         ProxyRoute? proxy = GetProxyRoute(route);
-        Task<IPAddress[]> peers = ResolveRouteAsync(service, route, proxy, token);
+        Task<SignalDns.LookupResult> peers = ResolveRouteAsync(service, route, proxy, token);
         if (proxy?.ResolveTargetLocally != true ||
             IPAddress.TryParse(route.Host(service), out _))
-            return (await peers.ConfigureAwait(false)).Select(ip => new Peer(ip)).ToArray();
+        {
+            var resolved = await peers.ConfigureAwait(false);
+            return resolved.Addresses.Select(ip => new Peer(ip, DnsSource: resolved.Source)).ToArray();
+        }
 
         string host = route.Host(service);
         Task<IPAddress[]> targets = resolver.ResolveAsync(host, route.DomainFront is null ? FallbackFor(host) : [], token);
@@ -78,8 +95,9 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         if (proxy.Mode == ProxyMode.Socks4)
             targetAddresses = targetAddresses.Where(address => address.AddressFamily == AddressFamily.InterNetwork).ToArray();
 
-        Peer[] pairs = (await peers.ConfigureAwait(false)).SelectMany(ip =>
-            targetAddresses.Select(target => new Peer(ip, target))).ToArray();
+        var proxyAddresses = await peers.ConfigureAwait(false);
+        Peer[] pairs = proxyAddresses.Addresses.SelectMany(ip =>
+            targetAddresses.Select(target => new Peer(ip, target, proxyAddresses.Source))).ToArray();
         var v6 = pairs.Where(pair => pair.Address.AddressFamily == AddressFamily.InterNetworkV6 &&
             pair.ProxyTarget!.AddressFamily == AddressFamily.InterNetworkV6).Select((pair, index) => (Pair: pair, Index: index));
         var v4 = pairs.Where(pair => pair.Address.AddressFamily == AddressFamily.InterNetwork &&
@@ -88,10 +106,11 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             .. pairs.Where(pair => pair.Address.AddressFamily != pair.ProxyTarget!.AddressFamily)];
     }
 
-    private Task<IPAddress[]> ResolveRouteAsync(Uri service, SignalCensorshipRoutes.Route route, ProxyRoute? proxy, CancellationToken token)
+    private Task<SignalDns.LookupResult> ResolveRouteAsync(Uri service, SignalCensorshipRoutes.Route route, ProxyRoute? proxy,
+        CancellationToken token)
     {
         string host = proxy?.Host ?? route.Reflector?.TlsName ?? route.Host(service);
-        return resolver.ResolveAsync(host, proxy is null && route.Reflector is null && route.DomainFront is null
+        return resolver.ResolveWithSourceAsync(host, proxy is null && route.Reflector is null && route.DomainFront is null
             ? FallbackFor(host) : [], token);
     }
 
@@ -295,8 +314,9 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     {
         TimeProvider clock = options.TimeProvider;
         TimeSpan timeout = RouteConnector.TlsTimeout(clock.GetElapsedTime(started));
-        return RouteConnector.ConnectWithDeadlineAsync(stop => AuthenticateTlsAsync(transport, trust, host, protocol, stop, requireAlpn),
+        var connecting = RouteConnector.ConnectWithDeadlineAsync(stop => AuthenticateTlsAsync(transport, trust, host, protocol, stop, requireAlpn),
             timeout, clock, token, "The TLS handshake timed out.");
+        return RouteConnector.ObserveConnectAsync(connecting, TimeSpan.FromSeconds(3), clock, "TLS");
     }
 
     internal static async ValueTask<SslStream> AuthenticateTlsAsync(Stream transport, SignalTlsPolicy trust, string host,
@@ -304,6 +324,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     {
         var tls = new SslStream(transport);
         bool untrustedSelfIssuedChain = false;
+        IReadOnlyList<string>? rejectedFingerprints = null;
         try
         {
             SslClientAuthenticationOptions auth = trust.CreateOptions();
@@ -312,6 +333,12 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             auth.RemoteCertificateValidationCallback = (sender, certificate, chain, errors) =>
             {
                 bool accepted = validate(sender, certificate, chain, errors);
+                if (!accepted)
+                {
+                    rejectedFingerprints = SignalTlsPolicy.CertificateFingerprints(certificate, chain);
+                    Trace.TraceInformation("TLS certificate validation failed. Chain SHA-256 fingerprints: {0}",
+                        string.Join(", ", rejectedFingerprints));
+                }
                 if (!accepted && chain is { ChainElements.Count: > 0 } &&
                     (errors & SslPolicyErrors.RemoteCertificateChainErrors) != 0)
                 {
@@ -334,7 +361,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         catch (AuthenticationException error) when (untrustedSelfIssuedChain)
         {
             await tls.DisposeAsync().ConfigureAwait(false);
-            throw new SignalUntrustedCertificateException(error);
+            throw new SignalUntrustedCertificateException(error, rejectedFingerprints);
         }
         catch
         {

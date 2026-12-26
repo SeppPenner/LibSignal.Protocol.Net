@@ -25,15 +25,7 @@ internal sealed class SignalReflectorStream(SignalWebSocket socket, IPAddress? l
     internal static async ValueTask<SignalReflectorStream> ConnectAsync(SignalCensorshipRoutes.Front front, string targetHost,
         int targetPort, string? userAgent, SignalNetworkOptions options, IPAddress? address, CancellationToken token)
     {
-        string authority = targetHost.Contains(':', StringComparison.Ordinal) ? $"[{targetHost}]" : targetHost;
-        if (targetPort != 443)
-            authority = string.Create(CultureInfo.InvariantCulture, $"{authority}:{targetPort}");
-        var headers = new Dictionary<string, string>
-        {
-            ["Host"] = front.HttpHost,
-            ["x-signal-host"] = authority,
-            ["User-Agent"] = userAgent ?? "LibSignal.Protocol.Net libsignal/0.110.0",
-        };
+        var headers = UpgradeHeaders(front, targetHost, targetPort, userAgent);
         Uri uri = front.Address("wss", "");
         var outer = new SignalSockets(options, [], fixedAddress: address);
         try
@@ -46,6 +38,20 @@ internal sealed class SignalReflectorStream(SignalWebSocket socket, IPAddress? l
         {
             throw new IOException("The reflector proxy rejected its WebSocket upgrade.", error);
         }
+    }
+
+    internal static IReadOnlyDictionary<string, string> UpgradeHeaders(SignalCensorshipRoutes.Front front,
+        string targetHost, int targetPort, string? userAgent)
+    {
+        string authority = targetHost.Contains(':', StringComparison.Ordinal) ? $"[{targetHost}]" : targetHost;
+        if (targetPort != 443)
+            authority = string.Create(CultureInfo.InvariantCulture, $"{authority}:{targetPort}");
+        return new Dictionary<string, string>
+        {
+            ["Host"] = front.HttpHost,
+            ["x-signal-host"] = authority,
+            ["User-Agent"] = userAgent ?? "LibSignal.Protocol.Net libsignal/0.110.0",
+        };
     }
 
     /// <inheritdoc/>

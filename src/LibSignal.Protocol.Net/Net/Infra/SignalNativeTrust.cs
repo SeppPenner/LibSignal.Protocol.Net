@@ -6,6 +6,7 @@
 using System;
 using System.Linq;
 using System.Net.Security;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Org.BouncyCastle.Crypto;
@@ -59,6 +60,10 @@ internal static class SignalNativeTrust
 
     internal static bool IsDistrusted(X509Certificate2 certificate, byte[][] hashes, Lazy<AsymmetricKeyParameter[]> keys)
     {
+        if (certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: true) == "Open Whisper Systems" &&
+            new BigInteger(certificate.GetSerialNumber(), isUnsigned: true) == 4098)
+            return true;
+
         byte[] digest = SHA256.HashData(certificate.PublicKey.ExportSubjectPublicKeyInfo());
         if (hashes.Any(hash => hash.AsSpan().SequenceEqual(digest)))
             return true;

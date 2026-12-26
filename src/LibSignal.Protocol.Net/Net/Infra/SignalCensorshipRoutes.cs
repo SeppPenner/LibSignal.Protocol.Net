@@ -27,14 +27,14 @@ internal static class SignalCensorshipRoutes
         ["www.google.com", "android.clients.google.com", "clients3.google.com", "clients4.google.com", "googlemail.com"];
 
     internal sealed record Front(string TlsName, string HttpHost, string PathPrefix, SignalTlsPolicy Trust, int Port = 443,
-        bool Http2 = false)
+        bool Http2 = false, string? Name = null)
     {
         internal Uri Address(string scheme, string path) =>
             new UriBuilder(scheme, TlsName, Port, PathPrefix + path).Uri;
     }
 
     internal sealed record FrontProvider(string HttpHost, string PathPrefix, SignalTlsPolicy Trust,
-        IReadOnlyList<string> TlsNames, bool UseAllDomains = false, bool Http2 = false);
+        IReadOnlyList<string> TlsNames, bool UseAllDomains = false, bool Http2 = false, string? Name = null);
 
     internal sealed record DirectRoute(string DnsName, string TlsName, int Port, SignalTlsPolicy Trust, bool Http2,
         string? HttpHost = null);
@@ -72,16 +72,16 @@ internal static class SignalCensorshipRoutes
         const string googleHost = "reflector-nrgwuv7kwq-uc.a.run.app";
         IReadOnlyList<Route> routes = WithDomainFronts(direct,
         [
-            new FrontProvider(fastlyHost, prefix + suffix, SignalTlsPolicy.SystemTrust, FastlyNames),
-            new FrontProvider(googleHost, prefix + suffix, SignalTlsPolicy.GoogleReflectorRoots, GoogleNames),
+            new FrontProvider(fastlyHost, prefix + suffix, SignalTlsPolicy.SystemTrust, FastlyNames, Name: "proxyf"),
+            new FrontProvider(googleHost, prefix + suffix, SignalTlsPolicy.GoogleReflectorRoots, GoogleNames, Name: "proxyg"),
         ], options.DomainFronting, randomIndex);
         if (!options.EnableCensorshipCircumvention || options.Proxy is not null)
             return WithExplicitProxy(routes, options);
 
         int reflectorIndex = randomIndex();
         string tunnel = "/tls-tunnel" + suffix;
-        var fastly = new Front(FastlyNames[reflectorIndex % FastlyNames.Length], fastlyHost, tunnel, SignalTlsPolicy.SystemTrust);
-        var google = new Front(GoogleNames[reflectorIndex % GoogleNames.Length], googleHost, tunnel, SignalTlsPolicy.GoogleReflectorRoots);
+        var fastly = new Front(FastlyNames[reflectorIndex % FastlyNames.Length], fastlyHost, tunnel, SignalTlsPolicy.SystemTrust, Name: "proxyf");
+        var google = new Front(GoogleNames[reflectorIndex % GoogleNames.Length], googleHost, tunnel, SignalTlsPolicy.GoogleReflectorRoots, Name: "proxyg");
         return WithReflectors(routes, [fastly, google]);
     }
 
@@ -96,7 +96,8 @@ internal static class SignalCensorshipRoutes
             bool useAll = provider.UseAllDomains || fronting == SignalDomainFronting.AllDomains;
             return Names(provider.TlsNames, index, useAll).Select(name => direct with
             {
-                DomainFront = new Front(name, provider.HttpHost, provider.PathPrefix, provider.Trust, Http2: provider.Http2),
+                DomainFront = new Front(name, provider.HttpHost, provider.PathPrefix, provider.Trust, Http2: provider.Http2,
+                    Name: provider.Name),
             });
         })];
     }

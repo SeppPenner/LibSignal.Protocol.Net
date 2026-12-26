@@ -125,6 +125,7 @@ internal interface IChatTransport : IEnclaveTransport
     (IPAddress Target, IPAddress Local)? NetworkAddresses { get; }
     Task? Http2Shutdown { get; }
     bool IsDirect { get; }
+    SignalConnectionInfo? ConnectionInfo => null;
     Task CloseOutputAsync(CancellationToken cancellationToken);
 }
 
@@ -226,6 +227,9 @@ public sealed partial class ChatConnection : IAsyncDisposable
 
     /// <summary>Whether this connection uses a direct route to the chat service.</summary>
     public bool IsConnectedDirectly => IsConnected && socket.IsDirect;
+
+    /// <summary>The established route and resolver for this chat connection.</summary>
+    public SignalConnectionInfo? ConnectionInfo => socket.ConnectionInfo;
 
     /// <summary>Completes on disconnect with the failure cause, or null when closed locally.</summary>
     public Task<Exception?> Completion => completion;

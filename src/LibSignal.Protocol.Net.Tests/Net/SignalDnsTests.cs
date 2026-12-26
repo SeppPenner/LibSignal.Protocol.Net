@@ -165,7 +165,7 @@ public sealed class SignalDnsTests
             return new SignalDns.DohAnswer(doh == "answer" ? [IPAddress.Parse("192.0.2.3")] : [], 1);
         });
 
-        Task<IPAddress[]> lookup = resolver.ResolveAsync(Host, fallback ? [Static] : [], default);
+        Task<SignalDns.LookupResult> lookup = resolver.ResolveWithSourceAsync(Host, fallback ? [Static] : [], default);
         if (system == "timeout")
         {
             clock.Advance(TimeSpan.FromMilliseconds(4999));
@@ -180,8 +180,10 @@ public sealed class SignalDnsTests
             Assert.IsFalse(lookup.IsCompleted);
             clock.Advance(TimeSpan.FromMilliseconds(1));
         }
-        CollectionAssert.AreEqual(expected.Length == 0 ? [] : new[] { IPAddress.Parse(expected) },
-            await lookup.WaitAsync(TimeSpan.FromSeconds(5)));
+        var result = await lookup.WaitAsync(TimeSpan.FromSeconds(5));
+        CollectionAssert.AreEqual(expected.Length == 0 ? [] : new[] { IPAddress.Parse(expected) }, result.Addresses);
+        Assert.AreEqual(system == "answer" ? SignalDnsSource.SystemLookup
+            : doh == "answer" ? SignalDnsSource.DnsOverHttpsLookup : SignalDnsSource.Static, result.Source);
         Assert.AreEqual(expectedDohCalls, dohCalls);
         clock.Advance(TimeSpan.FromSeconds(30));
     }
@@ -426,9 +428,13 @@ public sealed class SignalDnsTests
             requests++;
             return Task.FromResult(new SignalDns.DohAnswer(requests == 1 ? [V4] : [Static], (uint)responseTtl));
         });
-        CollectionAssert.AreEqual(new[] { V4 }, await resolver.ResolveAsync(Host, [], default));
+        var first = await resolver.ResolveWithSourceAsync(Host, [], default);
+        CollectionAssert.AreEqual(new[] { V4 }, first.Addresses);
+        Assert.AreEqual(SignalDnsSource.DnsOverHttpsLookup, first.Source);
         clock.Advance(TimeSpan.FromSeconds(cacheTtl));
-        CollectionAssert.AreEqual(new[] { V4 }, await resolver.ResolveAsync(Host, [], default));
+        var cached = await resolver.ResolveWithSourceAsync(Host, [], default);
+        CollectionAssert.AreEqual(new[] { V4 }, cached.Addresses);
+        Assert.AreEqual(SignalDnsSource.Cache, cached.Source);
         Assert.AreEqual(1, requests);
         clock.Advance(TimeSpan.FromMilliseconds(1));
         CollectionAssert.AreEqual(new[] { Static }, await resolver.ResolveAsync(Host, [], default));

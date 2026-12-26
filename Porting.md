@@ -398,14 +398,14 @@ connect-state table above tracks individual cases.
 | `src/chat.rs`, `src/chat/server_requests.rs`, `src/chat/ws.rs`, `src/ws.rs` | `LiveSignalTests`, `ChatFailureTests`, `TlsPreconnectTests` |
 | `infra/src/certs.rs`, `infra/src/tcp_ssl.rs` | `SignalInfrastructureTests`, `LiveSignalTests`. BoringSSL error-queue and provider-specific negotiation assertions cannot run on the .NET TLS provider. |
 | `infra/src/dns.rs`, `infra/src/dns/custom_resolver.rs`, `infra/src/dns/dns_message.rs`, `infra/src/dns/lookup_result.rs` | `SignalDnsTests`, `SignalInfrastructureTests` |
-| `infra/src/errors.rs` | `ChatFailureTests`, `SignalInfrastructureTests` cover managed transport errors. BoringSSL-specific error sources follow the active TLS provider. |
+| `infra/src/errors.rs` | `ServiceTrustTests.OriginalConsistentCertificateHashes` checks the original reproducible certificate fingerprints over local TLS. BoringSSL error stack entries are provider-specific. |
 | `infra/src/http_client.rs` | `SignalRouteTests.HttpsRoutePathAndAuthority`, `SignalGrpcTests` |
-| `infra/src/lib.rs` | No direct counterpart for `connection_info_description`. The .NET connection exposes addresses internally, without the Rust diagnostic string. |
+| `infra/src/lib.rs` | `SignalRouteProviderReferenceTests.OriginalConnectionInfoDescription` checks the same address, resolver and route descriptions exposed by `SignalConnectionInfo`. |
 | `infra/src/route.rs`, `infra/src/route/connect.rs`, `infra/src/route/http.rs`, `infra/src/route/schedule.rs`, `infra/src/route/resolve.rs` | `SignalRouteTests`, `SignalDnsTests` |
 | `infra/src/route/connect/interface_monitor.rs` | `SignalRouteTests.InterfaceChangeAbortsConnection` and `InterfaceMonitorPreservesCompletedResult` |
 | `infra/src/route/connect/preconnect.rs` | `TlsPreconnectTests`, `SignalRouteTests.PreconnectionRecordsOutcomes` |
 | `infra/src/route/connect/static_tcp_timeout.rs`, `infra/src/route/connect/variable_timeout.rs` | `SignalInfrastructureTests.AllowedCiphersAndTlsTimeout`, `SignalRouteTests` |
-| `infra/src/route/connect/logging.rs` | Rust tracing output cases stay with the upstream tracing implementation. |
+| `infra/src/route/connect/logging.rs` | `SignalRouteProviderReferenceTests.OriginalConnectionLoggingThreshold` checks the original fast and slow timing cases against the route warning callback. |
 | `infra/src/route/proxy.rs`, `infra/src/tcp_ssl/proxy.rs`, `infra/src/tcp_ssl/proxy/https.rs`, `infra/src/tcp_ssl/proxy/reflector.rs`, `infra/src/tcp_ssl/proxy/socks.rs` | `SignalInfrastructureTests`, `SignalRouteTests` |
 | `infra/src/stream.rs`, `infra/src/ws.rs`, `infra/src/ws/attested.rs`, `infra/src/ws/connection.rs` | `LiveSignalTests`, `SignalRouteTests`, `EnclaveClientTests` |
 | `infra/src/utils.rs`, `infra/src/utils/binary_heap.rs`, `infra/src/utils/oneshot_broadcast.rs` | `SignalRouteTests`, `SignalDnsTests` cover scheduling and joined lookup behavior through .NET collection and task primitives. |
@@ -1358,7 +1358,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `internal/push/WhoAmIResponse.kt` | intentionally replaced | Registration and account clients return typed ACI, PNI, number and account attributes. |
 | `internal/ServiceResponse.java` | intentionally replaced | Managed endpoint status and response mapping uses `ServiceResponseMapper`, typed errors and the opt-in `NetworkResult<T>` wrapper. |
 | `internal/ServiceResponseProcessor.java` | intentionally replaced | Managed endpoint status and response mapping uses `ServiceResponseMapper`, typed errors and the opt-in `NetworkResult<T>` wrapper. |
-| `internal/util/BlacklistingTrustManager.java` | intentionally replaced | The managed `SignalTlsPolicy` applies the configured certificate denylist and platform trust validation. |
+| `internal/util/BlacklistingTrustManager.java` | intentionally replaced | `SignalTlsPolicy` rejects a leaf issued by Open Whisper Systems with serial 4098 and rejects any leaf or intermediate with a denylisted SPKI SHA-256 digest. `ServiceTrustTests` checks both rules with local certificates and verifies that unrelated paths retain normal trust validation. |
 | `internal/util/CompletableFutureExtensions.kt` | not applicable | Java Future conversion and blocking adapters are specific to the JVM. Managed network entry points already expose tasks. |
 | `internal/util/StaticCredentialsProvider.java` | intentionally replaced | Managed `CredentialsProvider` is the directly constructed credential value. |
 | `internal/util/Util.java` | intentionally replaced | The managed operations use .NET arrays, spans, streams, collections and `RandomNumberGenerator` at the corresponding call sites. |
@@ -1458,7 +1458,7 @@ reconciled under their declaring function.
 <!-- upstream-test-totals -->
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
-| `rust/net` | 599 | 319 | 54 | 28 | 198 |
+| `rust/net` | 599 | 325 | 54 | 28 | 192 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 154 | 63 | 22 | 0 |

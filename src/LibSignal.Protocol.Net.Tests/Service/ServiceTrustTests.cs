@@ -63,6 +63,79 @@ public sealed class ServiceTrustTests
             CollectionAssert.AreEqual(SignalNativeTrust.DistrustedHashes[i], SHA256.HashData(SignalNativeTrust.DistrustedSpkis[i]));
     }
 
+    /// <summary>Applies the Android issuer and serial denylist to system and custom trusted chains.</summary>
+    [TestMethod]
+    [DataRow("Open Whisper Systems", 4098, false)]
+    [DataRow("Open Whisper Systems", 4099, true)]
+    [DataRow("Unrelated Issuer", 4098, true)]
+    public void AndroidBlockedIssuerSerial(string issuer, int serial, bool accepted)
+    {
+        using ECDsa authorityKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa subjectKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var ca = new CertificateRequest($"CN={issuer}", authorityKey, HashAlgorithmName.SHA256);
+        ca.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        ca.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using var root = ca.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+        var subject = new CertificateRequest("CN=localhost", subjectKey, HashAlgorithmName.SHA256);
+        using var leaf = subject.Create(root, now.AddMinutes(-1), now.AddMinutes(10), [(byte)(serial >> 8), (byte)serial]);
+        using var chain = NewChain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(root);
+        Assert.IsTrue(chain.Build(leaf));
+        Assert.HasCount(2, chain.ChainElements);
+
+        var system = SignalTlsPolicy.SystemTrust.CreateOptions().RemoteCertificateValidationCallback!;
+        Assert.AreEqual(accepted, system(this, leaf, chain, SslPolicyErrors.None));
+        var pinned = SignalTlsPolicy.FromRoots([root.RawData]).CreateOptions();
+        try
+        {
+            Assert.AreEqual(accepted, pinned.RemoteCertificateValidationCallback!(this, leaf, chain, SslPolicyErrors.None));
+        }
+        finally
+        {
+            foreach (var certificate in pinned.CertificateChainPolicy!.CustomTrustStore)
+                certificate.Dispose();
+        }
+    }
+
+    /// <summary>Checks exact and stable SHA-256 fingerprints over two separately established TLS connections.</summary>
+    [TestMethod]
+    public async Task OriginalConsistentCertificateHashes()
+    {
+        using var remote = new LocalSignalWebSocket();
+        string expected = Convert.ToHexStringLower(SHA256.HashData(remote.Certificate.RawData));
+        string[][] fingerprints = new string[2][];
+        for (int i = 0; i < fingerprints.Length; i++)
+        {
+            int attempt = i;
+            Task server = remote.RunTlsAsync((_, _) => Task.CompletedTask);
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, remote.Uri.Port, remote.Token);
+            await using var ssl = new SslStream(client.GetStream());
+            var options = remote.Trust.CreateOptions();
+            try
+            {
+                options.TargetHost = "localhost";
+                var validate = options.RemoteCertificateValidationCallback!;
+                options.RemoteCertificateValidationCallback = (sender, certificate, chain, errors) =>
+                {
+                    fingerprints[attempt] = SignalTlsPolicy.CertificateFingerprints(certificate, chain).ToArray();
+                    return validate(sender, certificate, chain, errors);
+                };
+                await ssl.AuthenticateAsClientAsync(options, remote.Token);
+                await server;
+                CollectionAssert.AreEqual(new[] { expected }, fingerprints[i]);
+            }
+            finally
+            {
+                foreach (var certificate in options.CertificateChainPolicy!.CustomTrustStore)
+                    certificate.Dispose();
+            }
+        }
+        CollectionAssert.AreEqual(fingerprints[0], fingerprints[1]);
+    }
+
     /// <summary>Recognizes a distrusted subject or signer by key and accepts an unrelated key with the same issuer name.</summary>
     [TestMethod]
     public void DistrustedSubjectAndSigner()

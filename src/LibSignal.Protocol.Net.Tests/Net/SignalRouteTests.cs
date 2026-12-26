@@ -99,8 +99,12 @@ public sealed class SignalRouteTests
 
         SignalSockets.Peer[] expected =
         [
-            new(proxy6, target6), new(proxy4, target4), new(proxy4, secondTarget4),
-            new(proxy6, target4), new(proxy6, secondTarget4), new(proxy4, target6),
+            new(proxy6, target6, SignalDnsSource.SystemLookup),
+            new(proxy4, target4, SignalDnsSource.SystemLookup),
+            new(proxy4, secondTarget4, SignalDnsSource.SystemLookup),
+            new(proxy6, target4, SignalDnsSource.SystemLookup),
+            new(proxy6, secondTarget4, SignalDnsSource.SystemLookup),
+            new(proxy4, target6, SignalDnsSource.SystemLookup),
         ];
         SignalSockets.Peer[] actual = await resolve.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
         CollectionAssert.AreEqual(expected, actual);

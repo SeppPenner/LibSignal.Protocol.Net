@@ -39,11 +39,12 @@ internal sealed class SignalDns
     private readonly Func<string, ushort, CancellationToken, Task<DohAnswer>>? lookupDoh;
     private readonly RouteHistory routes;
     private readonly object sync = new();
-    private readonly Dictionary<string, Task<IPAddress[]>> inFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Task<LookupResult>> inFlight = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CacheEntry> cache = new(StringComparer.OrdinalIgnoreCase);
     private long generation;
 
     internal readonly record struct DohAnswer(IPAddress[] Addresses, uint TtlSeconds);
+    internal readonly record struct LookupResult(IPAddress[] Addresses, SignalDnsSource Source);
 
     private readonly record struct CacheEntry(IPAddress[] Addresses, TimeSpan Expiration);
 
@@ -60,13 +61,16 @@ internal sealed class SignalDns
         routes = new RouteHistory(clock, dns: true);
     }
 
-    internal async Task<IPAddress[]> ResolveAsync(string host, IReadOnlyList<IPAddress> fallback,
+    internal async Task<IPAddress[]> ResolveAsync(string host, IReadOnlyList<IPAddress> fallback, CancellationToken cancellationToken) =>
+        (await ResolveWithSourceAsync(host, fallback, cancellationToken).ConfigureAwait(false)).Addresses;
+
+    internal async Task<LookupResult> ResolveWithSourceAsync(string host, IReadOnlyList<IPAddress> fallback,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        TaskCompletionSource<IPAddress[]>? owner = null;
-        Task<IPAddress[]> lookup;
+        TaskCompletionSource<LookupResult>? owner = null;
+        Task<LookupResult> lookup;
         bool ipv6Enabled;
         long lookupGeneration;
         lock (sync)
@@ -74,8 +78,8 @@ internal sealed class SignalDns
             ipv6Enabled = useIpv6;
             lookupGeneration = generation;
             if (IPAddress.TryParse(host, out IPAddress? literal))
-                return RouteConnector.Interleave([literal], ipv6Enabled).ToArray();
-            if (inFlight.TryGetValue(host, out Task<IPAddress[]>? existing))
+                return new(RouteConnector.Interleave([literal], ipv6Enabled).ToArray(), SignalDnsSource.Literal);
+            if (inFlight.TryGetValue(host, out Task<LookupResult>? existing))
             {
                 lookup = existing;
             }
@@ -88,12 +92,14 @@ internal sealed class SignalDns
         }
         if (owner is not null)
             _ = PublishLookupAsync(host, owner, ipv6Enabled, lookupGeneration);
-        IPAddress[] results = await lookup.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (results.Any(HasDns64Prefix))
+        LookupResult result = await lookup.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (result.Addresses.Any(HasDns64Prefix))
             Trace.TraceInformation("Detected DNS64 address synthesis.");
-        if (fallback.Count > 0 && results.Any(address => !fallback.Contains(address)))
+        if (fallback.Count > 0 && result.Addresses.Any(address => !fallback.Contains(address)))
             Trace.TraceWarning("DNS returned addresses outside the static fallback set.");
-        return RouteConnector.Interleave(results.Length == 0 ? fallback : results, ipv6Enabled).ToArray();
+        return result.Addresses.Length == 0
+            ? new(RouteConnector.Interleave(fallback, ipv6Enabled).ToArray(), SignalDnsSource.Static)
+            : result with { Addresses = RouteConnector.Interleave(result.Addresses, ipv6Enabled).ToArray() };
     }
 
     internal static bool HasDns64Prefix(IPAddress address)
@@ -127,16 +133,16 @@ internal sealed class SignalDns
         }
     }
 
-    private async Task PublishLookupAsync(string host, TaskCompletionSource<IPAddress[]> owner, bool ipv6Enabled,
+    private async Task PublishLookupAsync(string host, TaskCompletionSource<LookupResult> owner, bool ipv6Enabled,
         long lookupGeneration)
     {
         try
         {
-            IPAddress[] addresses = await ResolveCoreAsync(host, ipv6Enabled, lookupGeneration).ConfigureAwait(false);
+            LookupResult result = await ResolveCoreAsync(host, ipv6Enabled, lookupGeneration).ConfigureAwait(false);
             lock (sync)
             {
                 RemoveLookup(host, owner.Task);
-                owner.SetResult(addresses);
+                owner.SetResult(result);
             }
         }
         catch (Exception error)
@@ -149,13 +155,13 @@ internal sealed class SignalDns
         }
     }
 
-    private void RemoveLookup(string host, Task<IPAddress[]> lookup)
+    private void RemoveLookup(string host, Task<LookupResult> lookup)
     {
-        if (inFlight.TryGetValue(host, out Task<IPAddress[]>? current) && current == lookup)
+        if (inFlight.TryGetValue(host, out Task<LookupResult>? current) && current == lookup)
             inFlight.Remove(host);
     }
 
-    private async Task<IPAddress[]> ResolveCoreAsync(string host, bool ipv6Enabled, long lookupGeneration)
+    private async Task<LookupResult> ResolveCoreAsync(string host, bool ipv6Enabled, long lookupGeneration)
     {
         using (var system = new CancellationTokenSource(SystemTimeout, clock))
         {
@@ -163,7 +169,7 @@ internal sealed class SignalDns
             {
                 IPAddress[] addresses = await lookupSystem(host, system.Token).WaitAsync(system.Token).ConfigureAwait(false);
                 if (addresses.Length != 0)
-                    return addresses;
+                    return new(addresses, SignalDnsSource.SystemLookup);
             }
             catch (Exception error) when (error is SocketException or OperationCanceledException)
             {
@@ -176,7 +182,7 @@ internal sealed class SignalDns
             lock (sync)
             {
                 if (lookupGeneration == generation && cache.TryGetValue(host, out CacheEntry cached) && cached.Expiration >= Now)
-                    return cached.Addresses;
+                    return new(cached.Addresses, SignalDnsSource.Cache);
                 if (lookupGeneration == generation)
                     cache.Remove(host);
             }
@@ -187,14 +193,14 @@ internal sealed class SignalDns
             {
                 IPAddress[] addresses = await response.ConfigureAwait(false);
                 if (addresses.Length != 0)
-                    return addresses;
+                    return new(addresses, SignalDnsSource.DnsOverHttpsLookup);
             }
             catch (TimeoutException)
             {
                 // The background lookup can still populate the cache.
             }
         }
-        return [];
+        return new([], SignalDnsSource.Static);
     }
 
     private TimeSpan Now => clock.GetElapsedTime(timeOrigin);

@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -251,16 +252,32 @@ internal static class RouteConnector
         var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = noDelay };
         try
         {
-            return await ConnectWithDeadlineAsync<Stream>(async stop =>
+            ValueTask<Stream> connecting = ConnectWithDeadlineAsync<Stream>(async stop =>
             {
                 await socket.ConnectAsync(address, port, stop).ConfigureAwait(false);
                 return new NetworkStream(socket, ownsSocket: true);
-            }, TimeSpan.FromSeconds(15), clock, token, "The TCP connection timed out.").ConfigureAwait(false);
+            }, TimeSpan.FromSeconds(15), clock, token, "The TCP connection timed out.");
+            return await ObserveConnectAsync(connecting, TimeSpan.FromSeconds(3), clock, "TCP").ConfigureAwait(false);
         }
         catch
         {
             socket.Dispose();
             throw;
+        }
+    }
+
+    internal static async ValueTask<T> ObserveConnectAsync<T>(ValueTask<T> connection, TimeSpan threshold, TimeProvider clock, string label)
+    {
+        Task<T> pending = connection.AsTask();
+        try
+        {
+            return await pending.WaitAsync(threshold, clock).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            if (!pending.IsCompleted)
+                Trace.TraceWarning("{0} connection is taking longer than expected (>{1}).", label, threshold);
+            return await pending.ConfigureAwait(false);
         }
     }
 

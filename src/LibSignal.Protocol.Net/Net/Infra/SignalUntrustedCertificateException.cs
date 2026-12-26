@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Security.Authentication;
 
 namespace LibSignal.Net;
@@ -11,8 +12,12 @@ namespace LibSignal.Net;
 /// <summary>Certificate validation failed at an untrusted self-issued certificate in the peer's TLS chain.</summary>
 public sealed class SignalUntrustedCertificateException : AuthenticationException
 {
-    internal SignalUntrustedCertificateException(Exception inner)
-        : base("The TLS peer supplied an untrusted self-issued certificate chain.", inner) { }
+    internal SignalUntrustedCertificateException(Exception inner, IReadOnlyList<string>? fingerprints = null)
+        : base("The TLS peer supplied an untrusted self-issued certificate chain.", inner) =>
+        CertificateSha256Fingerprints = fingerprints ?? Array.Empty<string>();
+
+    /// <summary>The SHA-256 fingerprints of the certificate chain seen by the platform validator, in leaf-to-root order.</summary>
+    public IReadOnlyList<string> CertificateSha256Fingerprints { get; }
 
     internal static SignalUntrustedCertificateException? Find(Exception? error)
     {

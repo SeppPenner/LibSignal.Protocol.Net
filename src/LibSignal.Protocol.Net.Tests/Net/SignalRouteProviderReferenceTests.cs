@@ -13,6 +13,7 @@ using System.Security.Authentication;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Net;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Routes = LibSignal.Net.SignalCensorshipRoutes;
 
@@ -35,7 +36,7 @@ public sealed class SignalRouteProviderReferenceTests
         var routes = Routes.WithDomainFronts(direct,
         [
             new("front-host", "/front-host-path-prefix", frontTrust, ["front-sni1", "front-sni2"],
-                UseAllDomains: true, Http2: true),
+                UseAllDomains: true, Http2: true, Name: "front-host"),
         ], SignalDomainFronting.OneDomainPerProxy, () => 0);
 
         Assert.HasCount(3, routes);
@@ -47,6 +48,8 @@ public sealed class SignalRouteProviderReferenceTests
         Assert.AreEqual(SslProtocols.None, routes[1].Trust(SignalTlsPolicy.SystemTrust).CreateOptions().EnabledSslProtocols);
         Assert.AreEqual("/front-host-path-prefix/ws-path", routes[1].DomainFront!.Address("wss", uri.AbsolutePath).AbsolutePath);
         Assert.AreEqual("/front-host-path-prefix/ws-path", routes[2].DomainFront!.Address("wss", uri.AbsolutePath).AbsolutePath);
+        Assert.AreEqual("front-host", routes[1].DomainFront!.Name);
+        Assert.AreEqual("front-host", routes[2].DomainFront!.Name);
         Assert.AreNotSame(direct.Trust(SignalTlsPolicy.SystemTrust), routes[1].Trust(SignalTlsPolicy.SystemTrust));
 
         var local = direct with { Direct = direct.Direct! with { TlsName = "localhost", Port = root.Uri.Port } };
@@ -68,6 +71,7 @@ public sealed class SignalRouteProviderReferenceTests
         await using var connected = await SignalWebSocket.ConnectAsync(uri, new SignalSockets(options, []), options,
             new Dictionary<string, string>(), root.Token, useHttp2: true, configuredRoutes: [local]);
         Assert.IsTrue(connected.IsDirect);
+        Assert.AreEqual(new SignalConnectionInfo("direct", SignalDnsSource.SystemLookup, "127.0.0.1"), connected.ConnectionInfo);
         CollectionAssert.AreEqual(new byte[] { 42 }, (await connected.ReceiveAsync(root.Token)).Payload.ToArray());
         await server;
     }
@@ -82,8 +86,8 @@ public sealed class SignalRouteProviderReferenceTests
         var direct = new Routes.Route(Direct: new("direct-tcp-host", "direct-host", 1234, directTrust, true, "direct-host"));
         var routes = Routes.WithDomainFronts(direct,
         [
-            new("front-host-1", "/prefix-1", frontTrust, ["front-sni-1a", "front-sni-1b"], UseAllDomains: true),
-            new("front-host-2", "/prefix-2", frontTrust, ["front-sni-2a", "front-sni-2b"]),
+            new("front-host-1", "/prefix-1", frontTrust, ["front-sni-1a", "front-sni-1b"], UseAllDomains: true, Name: "front-1"),
+            new("front-host-2", "/prefix-2", frontTrust, ["front-sni-2a", "front-sni-2b"], Name: "front-2"),
         ], SignalDomainFronting.OneDomainPerProxy, () => 0);
         Assert.HasCount(4, routes);
         AssertSelection(routes[0], uri, "direct-tcp-host", "direct-host", "direct-host", 1234, true, directTrust);
@@ -92,6 +96,8 @@ public sealed class SignalRouteProviderReferenceTests
         AssertSelection(routes[3], uri, "front-sni-2a", "front-sni-2a", "front-host-2", 443, false, frontTrust);
         CollectionAssert.AreEqual(new string?[] { null, "/prefix-1", "/prefix-1", "/prefix-2" },
             routes.Select(route => route.DomainFront?.PathPrefix).ToArray());
+        CollectionAssert.AreEqual(new string?[] { null, "front-1", "front-1", "front-2" },
+            routes.Select(route => route.DomainFront?.Name).ToArray());
     }
 
     /// <summary>Checks every combination of fronting and Nagle settings with the original route fixtures.</summary>
@@ -220,9 +226,9 @@ public sealed class SignalRouteProviderReferenceTests
         {
             var configured = Routes.ForService(service, options, () => i);
             var fastly = new Routes.Front(fastlyNames[i % 3], "reflector-signal.global.ssl.fastly.net", "/tls-tunnel",
-                SignalTlsPolicy.SystemTrust);
+                SignalTlsPolicy.SystemTrust, Name: "proxyf");
             var google = new Routes.Front(googleNames[i % 5], "reflector-nrgwuv7kwq-uc.a.run.app", "/tls-tunnel",
-                SignalTlsPolicy.GoogleReflectorRoots);
+                SignalTlsPolicy.GoogleReflectorRoots, Name: "proxyg");
             Assert.AreEqual(fastly, configured[1].Reflector);
             Assert.AreEqual(google, configured[2].Reflector);
             var routes = Routes.WithReflectors([routes1, routes2], [fastly, google]);
@@ -237,8 +243,51 @@ public sealed class SignalRouteProviderReferenceTests
                 {
                     Assert.AreEqual(443, reflector.Port);
                     Assert.IsFalse(reflector.Http2);
+                    var headers = SignalReflectorStream.UpgradeHeaders(reflector, routes[j].Host(service), routes[j].Port(service),
+                        "test-user-agent");
+                    Assert.AreEqual(reflector.HttpHost, headers["Host"]);
+                    Assert.AreEqual(j % 2 == 0 ? "chat.signal.org:8443" : "grpc.chat.signal.org:8443", headers["x-signal-host"]);
+                    Assert.AreEqual("test-user-agent", headers["User-Agent"]);
                 }
             }
+        }
+    }
+
+    /// <summary>Formats the original domain and IPv4 route descriptions without including their literal addresses.</summary>
+    [TestMethod]
+    [DataRow("test.signal.org", "Unknown")]
+    [DataRow("192.0.2.4", "V4")]
+    [DataRow("2001:db8::4", "V6")]
+    public void OriginalConnectionInfoDescription(string address, string family)
+    {
+        var connection = new SignalConnectionInfo("test", SignalDnsSource.SystemLookup, address);
+        Assert.AreEqual($"route=test;dns_source=systemlookup;ip_type={family}", connection.ToString());
+    }
+
+    /// <summary>Keeps both the original fast and slow connections alive across their logging threshold.</summary>
+    [TestMethod]
+    [DataRow(50)]
+    [DataRow(150)]
+    public async Task OriginalConnectionLoggingThreshold(int delayMilliseconds)
+    {
+        var clock = new FakeTimeProvider();
+        long started = clock.GetTimestamp();
+        var pending = RouteConnector.ObserveConnectAsync(Connection(), TimeSpan.FromMilliseconds(100), clock, "test").AsTask();
+        if (delayMilliseconds > 100)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(100));
+            Assert.IsFalse(pending.IsCompleted);
+            clock.Advance(TimeSpan.FromMilliseconds(50));
+        }
+        else
+            clock.Advance(TimeSpan.FromMilliseconds(delayMilliseconds));
+        Assert.AreEqual("success", await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.AreEqual(TimeSpan.FromMilliseconds(delayMilliseconds), clock.GetElapsedTime(started));
+
+        async ValueTask<string> Connection()
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(delayMilliseconds), clock);
+            return "success";
         }
     }
 

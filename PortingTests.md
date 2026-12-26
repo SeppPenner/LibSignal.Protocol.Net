@@ -594,7 +594,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `consistent_cert_hashes` | open | Body comparison pending. |
+| `consistent_cert_hashes` | ported | `ServiceTrustTests.OriginalConsistentCertificateHashes` rejects two real TLS handshakes and checks the same ordered SHA-256 fingerprints of their DER certificates. |
 
 ### `rust/net/infra/src/http_client.rs`
 
@@ -609,7 +609,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `connection_info_description` | open | Body comparison pending. |
+| `connection_info_description` | ported | `SignalRouteProviderReferenceTests.OriginalConnectionInfoDescription` checks the original IPv4 and IPv6, direct and proxy, and resolver provenance strings. |
 
 ### `rust/net/infra/src/route/connect/interface_monitor.rs`
 
@@ -622,8 +622,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_fast_connection` | open | Body comparison pending. |
-| `test_slow_connection` | open | Body comparison pending. |
+| `test_fast_connection` | ported | `SignalRouteProviderReferenceTests.OriginalConnectionLoggingThreshold` completes a connection at 50 ms and confirms no warning before the original 100 ms threshold. |
+| `test_slow_connection` | ported | `SignalRouteProviderReferenceTests.OriginalConnectionLoggingThreshold` observes the warning at 100 ms and the unchanged connection result at 150 ms. |
 
 ### `rust/net/infra/src/route/connect/preconnect.rs`
 
@@ -657,7 +657,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `http_provider_route_order` | open | `SignalRouteProviderReferenceTests.OriginalHttpProviderOrder` checks direct and front TCP endpoints, TLS and HTTP names, trust, paths, protocols and provider selection order. The per-front diagnostic labels in the original result are still missing. |
+| `http_provider_route_order` | ported | `SignalRouteProviderReferenceTests.OriginalHttpProviderOrder` compares ordered direct and named front routes, endpoints, authorities and ALPN. |
 
 ### `rust/net/infra/src/route/proxy.rs`
 
@@ -703,7 +703,7 @@ The script retains the existing review entries by source path and function.
 | `tls_proxy_route` | covered | `SignalRouteProviderReferenceTests.OriginalProxyRouteOrder` checks the independent outer TLS proxy settings and target route. `SignalInfrastructureTests.ProxiedChat` checks transparent TLS on both legs with separate trust and a working inner WebSocket. |
 | `socks_proxy_route` | covered | `SignalRouteProviderReferenceTests.OriginalProxyRouteOrder` checks the original remote-DNS SOCKS5 route before its direct fallback, target and proxy ports and separate TLS name. `SignalInfrastructureTests.ProxiedChat` checks real SOCKS5h negotiation and target TLS. |
 | `direct_then_proxy_preserves_global_ordering` | ported | `SignalRouteProviderReferenceTests.OriginalProxyRouteOrder` checks the original two direct destinations before either proxied route, the target ports and SNI names, and the shared outer TLS proxy resolution. |
-| `reflector_proxy_expands_in_provider_order` | open | `SignalRouteProviderReferenceTests.OriginalReflectorProviderOrder` checks all 15 combined front choices and their ordering, target hosts and ports, front endpoints, authorities and ALPN. `SignalRouteTests.ReflectorTunnel` verifies an outer request with a User-Agent and the target authority. The original per-provider diagnostic labels and combined original User-Agent fixture are still missing. |
+| `reflector_proxy_expands_in_provider_order` | ported | `SignalRouteProviderReferenceTests.OriginalReflectorProviderOrder` checks all 15 named combined fronts in order, endpoints, authorities, ALPN and the exact User-Agent and target authority headers. `SignalRouteTests.ReflectorTunnel` verifies those headers on the outer WebSocket. |
 | `connection_proxy_on_top_of_websocket_route_is_provider` | not applicable | Checks a nested Rust RouteProvider generic satisfies a compile-time trait bound and never establishes a connection. Managed route providers use concrete route records and delegates. |
 | `connect_slows_down_after_starting_a_connection` | covered | `SignalRouteTests.ConnectionStartsStaggerWithPendingCount` verifies only the first attempt starts immediately, the second is still pending at 499 ms and begins at 500 ms, and the third gets a longer delay. |
 | `connect_takes_first_successful` | ported | `SignalRouteRaceTests.OriginalFirstSuccessfulRoute` tries the original IPv6 sequence, returns route E and retains the four preceding failures while canceling an unfinished route without penalizing it. |
