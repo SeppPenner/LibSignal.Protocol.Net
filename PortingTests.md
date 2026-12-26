@@ -89,15 +89,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `parse` | open | Body comparison pending. |
-| `url_safe_base64_is_valid` | open | Body comparison pending. |
-| `log_safe_session_id` | open | Body comparison pending. |
+| `parse` | covered | `RegistrationServiceTests.SessionId` checks abc and with-hyphen round-trip and with space is rejected. |
+| `url_safe_base64_is_valid` | covered | `RegistrationServiceTests.SessionId` passes the complete URL-safe Base64 alphabet unchanged. |
+| `log_safe_session_id` | covered | `RegistrationServiceTests.RedactedSessionId` checks the exact two-character and redacted long strings. |
 
 ### `rust/net/chat/src/api/registration.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `registration_lock_debug_redacts_credentials` | open | Body comparison pending. |
+| `registration_lock_debug_redacts_credentials` | ported | `RegistrationServiceTests.RegistrationLockRedactsCredentials` checks the 1,000 ms duration and credential presence in both managed diagnostic strings and verifies the username and password are absent. |
 
 ### `rust/net/chat/src/api.rs`
 

@@ -48,6 +48,19 @@ public sealed class RegistrationServiceTests
         Assert.AreEqual("id", new RegistrationSessionId("id").ToString());
     }
 
+    /// <summary>Keeps registration lock duration and credential presence in diagnostics without exposing credentials.</summary>
+    [TestMethod]
+    [DataRow(false, "RegistrationLockInfo { TimeRemainingMilliseconds = 1000, Svr2Credentials =  }")]
+    [DataRow(true, "RegistrationLockInfo { TimeRemainingMilliseconds = 1000, Svr2Credentials = LibSignal.Net.EnclaveAuth }")]
+    public void RegistrationLockRedactsCredentials(bool includesCredentials, string expected)
+    {
+        EnclaveAuth? credentials = includesCredentials ? new EnclaveAuth("secret-username", "secret-password") : null;
+        string diagnostic = new RegistrationLockInfo(1000, credentials).ToString();
+        Assert.AreEqual(expected, diagnostic);
+        Assert.DoesNotContain("secret-username", diagnostic);
+        Assert.DoesNotContain("secret-password", diagnostic);
+    }
+
     /// <summary>Creates a session, recovers state from a rate-limit response, then submits a verification code.</summary>
     [TestMethod]
     public async Task SessionLifecycle()
