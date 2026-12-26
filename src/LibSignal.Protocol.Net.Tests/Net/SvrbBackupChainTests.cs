@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -83,6 +84,37 @@ public sealed partial class SvrbBackupChainTests
         Assert.AreEqual(1, current.FinalizeCalls);
     }
 
+    /// <summary>Reports a failed write while a second backend is still pending and preserves previous data.</summary>
+    [TestMethod]
+    public async Task FinalizeReportsFirstCompletedFailure()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new IOException("Backend refused finalization.");
+        var slow = new FakeBackend
+        {
+            Finalization = async token =>
+            {
+                using var registration = token.Register(() => canceled.TrySetResult());
+                await release.Task;
+            },
+        };
+        var failed = new FakeBackend { Finalization = _ => Task.FromException(failure) };
+        var previous = new FakeBackend();
+        byte[] initial = SvrbBackupChain.CreateNew(slow, Key);
+        Task<BackupStoreResult> store = SvrbBackupChain.StoreAsync([slow, failed], [previous], Key, initial);
+        try
+        {
+            Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<IOException>(() => store.WaitAsync(TimeSpan.FromSeconds(5))));
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(0, previous.RemoveCalls);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
     /// <summary>Refuses metadata that could make the client submit more than two restore attempts per backend.</summary>
     [TestMethod]
     [DataRow(0)]
@@ -152,7 +184,7 @@ public sealed partial class SvrbBackupChainTests
     {
         var servers = new SvrbTests.FakeServer?[3];
         SvrbServer[] participants = Enumerable.Range(0, servers.Length)
-            .Select(i => new SvrbServer((ulong)i + 1, _ => Connect(i))).ToArray();
+            .Select(i => new SvrbServer((ulong)i + 1, _ => Connect(() => servers[i], state => servers[i] = state))).ToArray();
         var client = new SvrbClient(participants);
         byte[] password = RandomNumberGenerator.GetBytes(67);
         Backup4 backup = client.Prepare(password);
@@ -162,41 +194,68 @@ public sealed partial class SvrbBackupChainTests
         Assert.AreEqual(254u, await client.QueryAsync());
         await client.RemoveAsync();
         Assert.IsTrue(servers.All(s => s is null));
+    }
 
-        Task<EnclaveConnection> Connect(int index)
+    /// <summary>Replicates an official one-participant plan to both production backends and restores from each.</summary>
+    [TestMethod]
+    public async Task StandardEnvironmentBackends()
+    {
+        var credentials = new EnclaveAuth("backup", "token");
+        var network = new SignalNetwork(SignalEnvironment.Production);
+        Assert.HasCount(2, network.CreateSvrbClient(credentials));
+        Assert.HasCount(1, new SignalNetwork(SignalEnvironment.Staging).CreateSvrbClient(credentials));
+        var servers = new ConcurrentDictionary<ulong, SvrbTests.FakeServer>();
+        var backends = network.CreateSvrbBackends((_, config, _) =>
+            Connect(() => servers[config.GroupId], state => servers[config.GroupId] = state!));
+
+        // Output of the v0.110.0 native createNewBackupChain with a backup key of 32 bytes of 0x2a.
+        byte[] official = Convert.FromBase64String(
+            "Ct0BCiDLzRRkSYOO4mBgqbampohFnhX0u13WKyLC/ZwiDrYNNxK4AQqTAQqQAQj/ARIg+7vb9KOzMXRCJDfH/Dq/FrLp/GXRlhey6v/fcZYc0QUaIDhkLWUXhzKvTXkKluzwgwnfqU029LmTesdIs9jdvg0pIiBUQ5sJcoq1sdRDow0EhH/6mW0RL6q3GbKeRGL8OTwjhSogAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1cCERyBIg8f/bU1L+tMxB4cqWb+pUCCKkQhtL6UqkWnx/WHxbk9Y=");
+        NextBackupPb plan = NextBackupPb.Parser.ParseFrom(official);
+        var key = new BackupKey(Enumerable.Repeat((byte)42, 32).ToArray());
+        var stored = await SvrbBackupChain.StoreAsync(backends, [], key, official);
+        Assert.AreEqual(1, NextBackupPb.Parser.ParseFrom(stored.NextBackupData.Span).Backup.Backup4.Requests.Count);
+        CollectionAssert.AreEquivalent(new ulong[] { 14899358270260239030, 15457520608692442134 }, servers.Keys.ToArray());
+        foreach (var backend in backends)
         {
-            var remote = new EnclaveClientTests.FakeTransport();
-            remote.Responses = (packet, _) =>
-            {
-                Request4 request = Request4.Parser.ParseFrom(packet);
-                switch (request.InnerCase)
-                {
-                    case Request4.InnerOneofCase.Create:
-                        servers[index] = new SvrbTests.FakeServer(request.Create);
-                        remote.Enqueue(new Response4 { Create = new Response4.Types.Create { Status = Status.Ok } });
-                        break;
-                    case Request4.InnerOneofCase.Query:
-                        remote.Enqueue(new Response4
-                        {
-                            Query = new Response4.Types.Query { Status = Status.Ok, TriesRemaining = servers[index]!.Tries },
-                        });
-                        break;
-                    case Request4.InnerOneofCase.Restore1:
-                        remote.Enqueue(Response4.Parser.ParseFrom(servers[index]!.Start(packet).Span));
-                        break;
-                    case Request4.InnerOneofCase.Restore2:
-                        remote.Enqueue(Response4.Parser.ParseFrom(servers[index]!.Complete(packet, remote.Transcript).Span));
-                        break;
-                    case Request4.InnerOneofCase.Remove:
-                        servers[index] = null;
-                        remote.Enqueue(new Response4 { Remove = new Response4.Types.Remove() });
-                        break;
-                    default:
-                        throw new AssertFailedException("Unexpected request to the SVRB fake.");
-                }
-            };
-            return remote.ConnectAsync();
+            byte[] password = key.DeriveForwardSecrecyPassword(plan.Backup.PwSalt.Span);
+            CollectionAssert.AreEqual(plan.Backup.Backup4.Output.ToByteArray(), await backend.RestoreAsync(password));
         }
+    }
+
+    private static Task<EnclaveConnection> Connect(Func<SvrbTests.FakeServer?> getServer, Action<SvrbTests.FakeServer?> setServer)
+    {
+        var remote = new EnclaveClientTests.FakeTransport();
+        remote.Responses = (packet, _) =>
+        {
+            Request4 request = Request4.Parser.ParseFrom(packet);
+            switch (request.InnerCase)
+            {
+                case Request4.InnerOneofCase.Create:
+                    setServer(new SvrbTests.FakeServer(request.Create));
+                    remote.Enqueue(new Response4 { Create = new Response4.Types.Create { Status = Status.Ok } });
+                    break;
+                case Request4.InnerOneofCase.Query:
+                    remote.Enqueue(new Response4
+                    {
+                        Query = new Response4.Types.Query { Status = Status.Ok, TriesRemaining = getServer()!.Tries },
+                    });
+                    break;
+                case Request4.InnerOneofCase.Restore1:
+                    remote.Enqueue(Response4.Parser.ParseFrom(getServer()!.Start(packet).Span));
+                    break;
+                case Request4.InnerOneofCase.Restore2:
+                    remote.Enqueue(Response4.Parser.ParseFrom(getServer()!.Complete(packet, remote.Transcript).Span));
+                    break;
+                case Request4.InnerOneofCase.Remove:
+                    setServer(null);
+                    remote.Enqueue(new Response4 { Remove = new Response4.Types.Remove() });
+                    break;
+                default:
+                    throw new AssertFailedException("Unexpected request to the SVRB fake.");
+            }
+        };
+        return remote.ConnectAsync();
     }
 
     /// <summary>Restores the last published backup after seeded uploads, crashes and enclave migrations.</summary>
@@ -330,6 +389,7 @@ public sealed partial class SvrbBackupChainTests
         internal int RestoreCalls { get; private set; }
         internal int RemoveCalls { get; private set; }
         internal bool FailWrites { get; set; }
+        internal Func<CancellationToken, Task>? Finalization { get; init; }
         internal bool HasData => stored is not null;
 
         /// <inheritdoc/>
@@ -343,6 +403,8 @@ public sealed partial class SvrbBackupChainTests
         /// <inheritdoc/>
         public Task FinalizeAsync(Backup4 backup, CancellationToken cancellationToken = default)
         {
+            if (Finalization is not null)
+                return Finalization(cancellationToken);
             if (FailWrites)
                 throw new IOException("Fake backend write failed.");
             FinalizeCalls++;

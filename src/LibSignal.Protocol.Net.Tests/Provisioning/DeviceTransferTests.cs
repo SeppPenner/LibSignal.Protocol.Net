@@ -53,7 +53,20 @@ public sealed class DeviceTransferTests
 
         Assert.AreEqual(1, certificate.Version);
         CollectionAssert.AreEqual(certificate.SubjectName.RawData, certificate.IssuerName.RawData);
-        Assert.AreEqual("test", certificate.GetNameInfo(X509NameType.SimpleName, false));
+        var subject = new AsnReader(certificate.SubjectName.RawData, AsnEncodingRules.DER);
+        AsnReader name = subject.ReadSequence();
+        foreach (var (oid, value) in new[] { ("2.5.4.3", "test"), ("2.5.4.10", "Signal Foundation"),
+            ("2.5.4.11", "Device Transfer") })
+        {
+            AsnReader set = name.ReadSetOf();
+            AsnReader attribute = set.ReadSequence();
+            Assert.AreEqual(oid, attribute.ReadObjectIdentifier());
+            Assert.AreEqual(value, attribute.ReadCharacterString(UniversalTagNumber.UTF8String));
+            attribute.ThrowIfNotEmpty();
+            set.ThrowIfNotEmpty();
+        }
+        name.ThrowIfNotEmpty();
+        subject.ThrowIfNotEmpty();
         Assert.AreEqual(now.AddDays(-1).UtcDateTime, certificate.NotBefore.ToUniversalTime());
         Assert.AreEqual(now.AddDays(10).UtcDateTime, certificate.NotAfter.ToUniversalTime());
     }

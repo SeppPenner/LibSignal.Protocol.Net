@@ -82,6 +82,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Files ported from curve25519-dalek also retain its BSD-3-Clause notice. Package `ThirdPartyNotices.txt` with the library.
 - Preserve the fixed-width little-endian bincode layouts, version bytes and rejection of trailing bytes for zkgroup wire values. Preserve each SHO domain label, input ordering, and squeeze size. Credential times are Unix epoch seconds.
 - Bind enclave Noise keys to verified evidence. Keep historical SGX TCB allowances inside fixture tests. Preserve signed JSON, DER and COSE inputs as received when checking signatures. Use the timestamps stored with the recorded evidence.
+- Keep each standard SVRB enclave as an independent backend with participant ID 1. Complete both phases on the previous SVR2 enclave before uploading a current backup, and derive the PIN with each enclave's own Raft group.
 - Test SGX quoting-enclave masks and security-level selection separately from platform certificate path checks. Keep synthetic collateral pinned to its local test root.
 - Preserve the independent TLS SNI and HTTP authority on fronted routes, and apply the applicable trust anchors and ALPN to each TLS layer. Keep the plaintext Signal proxy URL behind the development testing option.
 - Keep the Android service, storage and CDN front catalogs aligned with the pinned app's country profiles, path prefixes, TLS profiles and trust stores.

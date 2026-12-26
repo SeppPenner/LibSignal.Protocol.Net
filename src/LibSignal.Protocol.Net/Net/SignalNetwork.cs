@@ -104,19 +104,23 @@ public sealed class SignalNetwork
         return new Svr2Client(connection);
     }
 
-    /// <summary>Creates an SVRB client with the current enclave endpoints and Raft groups for the environment.</summary>
-    public SvrbClient CreateSvrbClient(EnclaveAuth credentials)
+    /// <summary>Creates an independent SVRB backend for each current enclave in the environment.</summary>
+    public IReadOnlyList<SvrbClient> CreateSvrbClient(EnclaveAuth credentials)
     {
         ArgumentNullException.ThrowIfNull(credentials);
-        return new SvrbClient(environment.SvrbEnclaves.Select(enclave =>
+        return CreateSvrbBackends((measurement, config, cancellation) => ConnectEnclaveAsync(environment.Svrb,
+            EnclaveEndpoint.SgxPath(measurement), credentials,
+            evidence => Svr2Attestation.Start(measurement, evidence.Span, DateTimeOffset.UtcNow, config),
+            cancellation));
+    }
+
+    internal IReadOnlyList<SvrbClient> CreateSvrbBackends(
+        Func<byte[], RaftConfig, CancellationToken, Task<EnclaveConnection>> connect) =>
+        environment.SvrbEnclaves.Select(enclave =>
         {
             byte[] measurement = Convert.FromHexString(enclave.Measurement);
-            return new SvrbServer(enclave.Config.GroupId, cancellation => ConnectEnclaveAsync(environment.Svrb,
-                EnclaveEndpoint.SgxPath(measurement), credentials,
-                evidence => Svr2Attestation.Start(measurement, evidence.Span, DateTimeOffset.UtcNow, enclave.Config),
-                cancellation));
-        }).ToArray());
-    }
+            return new SvrbClient([new SvrbServer(1, cancellation => connect(measurement, enclave.Config, cancellation))]);
+        }).ToArray();
 
     /// <summary>Connects to a custom Nitro service using a trusted PCR map and Raft policy.</summary>
     /// <remarks>Libsignal v0.110.0 has no deployed Nitro endpoints or expected PCR values.</remarks>

@@ -118,22 +118,31 @@ public sealed class EnclaveClientTests
         E164[] numbers = Enumerable.Range(1, count).Select(i => new E164((ulong)i)).ToArray();
         var access = new AciAndAccessKey[count];
         byte[] response = new byte[count * 40];
+        byte[] expectedNumbers = new byte[count * 8];
+        byte[] expectedPairs = new byte[count * 32];
         for (int i = 0; i < count; i++)
         {
             byte[] identifier = new byte[16];
             BinaryPrimitives.WriteUInt16BigEndian(identifier, checked((ushort)(i + 1)));
             access[i] = new AciAndAccessKey(new Aci(new Guid(identifier, bigEndian: true)), identifier);
-            numbers[i].ToBigEndianBytes().CopyTo(response, i * 40);
+            BinaryPrimitives.WriteUInt64BigEndian(response.AsSpan(i * 40, 8), (ulong)i + 1);
+            BinaryPrimitives.WriteUInt64BigEndian(expectedNumbers.AsSpan(i * 8, 8), (ulong)i + 1);
+            identifier.CopyTo(expectedPairs, i * 32);
+            identifier.CopyTo(expectedPairs, i * 32 + 16);
         }
         var request = new CdsiLookupRequest(numbers, numbers, access, "valid but ignored token"u8.ToArray());
-        byte[] requestBytes = request.Serialize();
-        Assert.IsGreaterThan(10 * ClientConnection.MaxPacketSize, requestBytes.Length);
         Assert.IsGreaterThan(10 * ClientConnection.MaxPacketSize, response.Length);
         remote.Responses = (packet, index) =>
         {
             if (index == 0)
             {
-                Assert.IsTrue(packet.AsSpan().SequenceEqual(requestBytes));
+                Assert.IsGreaterThan(10 * ClientConnection.MaxPacketSize, packet.Length);
+                var received = ClientRequest.Parser.ParseFrom(packet);
+                CollectionAssert.AreEqual(expectedNumbers, received.NewE164S.ToByteArray());
+                CollectionAssert.AreEqual(expectedNumbers, received.PrevE164S.ToByteArray());
+                CollectionAssert.AreEqual(expectedPairs, received.AciUakPairs.ToByteArray());
+                Assert.AreEqual(ByteString.CopyFromUtf8("valid but ignored token"), received.Token);
+                Assert.IsFalse(received.TokenAck);
                 remote.Enqueue(new ClientResponse { Token = ByteString.CopyFromUtf8("new token") });
             }
             else

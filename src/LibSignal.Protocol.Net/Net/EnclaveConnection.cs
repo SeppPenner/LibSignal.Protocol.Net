@@ -78,7 +78,10 @@ public sealed class EnclaveConnection : IAsyncDisposable
         try
         {
             await SendAsync(request, cancellationToken).ConfigureAwait(false);
-            return BinaryPayload(await ReceiveAsync(cancellationToken).ConfigureAwait(false));
+            EnclaveFrame response = await ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            if (response.Type == WebSocketMessageType.Close)
+                throw new EnclaveClosedException();
+            return BinaryPayload(response);
         }
         finally
         {
@@ -140,6 +143,8 @@ public sealed class EnclaveConnection : IAsyncDisposable
         await transport.DisposeAsync().ConfigureAwait(false);
     }
 }
+
+internal sealed class EnclaveClosedException() : IOException("The enclave closed the connection before sending a response.");
 
 /// <summary>The request paths used by libsignal's enclave services.</summary>
 public static class EnclaveEndpoint

@@ -85,14 +85,51 @@ public static class SvrbBackupChain
         metadata.Pair.Add(CreatePair(backupKey, next.Backup.PwSalt, next.Backup.Backup4.Output.Span, nonce, token));
         if (upload is not null)
         {
-            await Task.WhenAll(current.Select(async b =>
-                await b.FinalizeAsync(upload, cancellationToken).ConfigureAwait(false))).ConfigureAwait(false);
+            await FinalizeCurrentAsync(current, upload, cancellationToken).ConfigureAwait(false);
             await Task.WhenAll(previous.Select((backend, index) => RemoveOne(backend, index, clock, cancellationToken)))
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
         }
 
         return new BackupStoreResult(token, next.ToByteArray(), metadata.ToByteArray());
+    }
+
+    private static async Task FinalizeCurrentAsync(IReadOnlyList<ISvrbBackend> current, Backup4 upload,
+        CancellationToken cancellationToken)
+    {
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = current.Select(async backend =>
+            await backend.FinalizeAsync(upload, cancellation.Token).ConfigureAwait(false)).ToList();
+        try
+        {
+            while (pending.Count > 0)
+            {
+                Task finished = await Task.WhenAny(pending).WaitAsync(cancellationToken).ConfigureAwait(false);
+                pending.Remove(finished);
+                await finished.ConfigureAwait(false);
+            }
+            cancellation.Dispose();
+        }
+        catch
+        {
+            _ = CancelAndObserveAsync(cancellation, pending);
+            throw;
+        }
+    }
+
+    private static async Task CancelAndObserveAsync(CancellationTokenSource cancellation, List<Task> pending)
+    {
+        using (cancellation)
+        {
+            try
+            {
+                await Task.WhenAll(Task.WhenAll(pending), cancellation.CancelAsync()).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The caller already received the write failure or cancellation.
+            }
+        }
     }
 
     /// <summary>Recovers the file token from the first valid combination of backup backend and metadata entry.</summary>

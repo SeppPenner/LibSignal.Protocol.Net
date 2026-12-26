@@ -58,7 +58,7 @@ internal sealed class NoiseHandshake : IDisposable
         state.MixHash(initiator ? this.staticKey : CurvePrimitives.DerivePublicKey(this.staticKey));
     }
 
-    internal byte[] Write(ReadOnlySpan<byte> payload)
+    internal byte[] Write(ReadOnlySpan<byte> payload, ReadOnlySpan<byte> fixedKemSeed = default)
     {
         RequireStep(initiator ? 0 : 1);
         int kemLength = KemFieldSize;
@@ -78,7 +78,8 @@ internal sealed class NoiseHandshake : IDisposable
                 if (initiator)
                 {
                     // The protocol name retains Kyber1024. The libsignal resolver uses ML-KEM-1024.
-                    (byte[] publicKemKey, kemKey) = MlKem.MlKem1024.GenerateKeyPair();
+                    (byte[] publicKemKey, kemKey) = fixedKemSeed.IsEmpty ? MlKem.MlKem1024.GenerateKeyPair()
+                        : MlKem.MlKem1024.GenerateKeyPair(fixedKemSeed);
                     state.EncryptAndHash(publicKemKey, message.AsSpan(DhSize, kemLength));
                 }
                 else

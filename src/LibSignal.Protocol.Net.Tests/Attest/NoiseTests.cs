@@ -81,6 +81,26 @@ public sealed class NoiseTests
         Assert.HasCount(0, server.Receive([]));
     }
 
+    /// <summary>Replays the pinned Rust hybrid handshake and compares both encrypted transport directions.</summary>
+    [TestMethod]
+    public void HybridKnownAnswer()
+    {
+        // Generated with snow 0.10.3 and libsignal v0.110.0's rust/attest/src/snow_resolver.rs.
+        // The responder static and ephemeral inputs were 0x11 and 0x44 repeated.
+        // The initiator used fixed ephemeral bytes of 0x22 and a KEM key generation seed of 0x33.
+        using Stream stream = typeof(NoiseTests).Assembly.GetManifestResourceStream("Attest.NoiseHybrid.json")!;
+        using JsonDocument document = JsonDocument.Parse(stream);
+        JsonElement vector = document.RootElement;
+        using var initiator = new NoiseHandshake(NoisePattern.NkHfs, true, Hex(vector, "responder_public"),
+            fixedEphemeral: Enumerable.Repeat((byte)0x22, 32).ToArray());
+        CollectionAssert.AreEqual(Hex(vector, "request"), initiator.Write([], Enumerable.Repeat((byte)0x33, 64).ToArray()));
+        Assert.HasCount(0, initiator.Read(Hex(vector, "response")));
+        using ClientConnection connection = initiator.Complete();
+        CollectionAssert.AreEqual(Hex(vector, "hash"), connection.GetHandshakeHash());
+        CollectionAssert.AreEqual(Hex(vector, "client"), connection.Send("client packet"u8));
+        CollectionAssert.AreEqual("server packet"u8.ToArray(), connection.Receive(Hex(vector, "server")));
+    }
+
     /// <summary>Checks the HSM's selected measurement and exercises both established transport directions.</summary>
     [TestMethod]
     [DataRow(true)]

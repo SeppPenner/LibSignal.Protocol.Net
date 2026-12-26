@@ -25,6 +25,10 @@ Change history
 
   Distinguish a missing gRPC username link response from a truncated encrypted username.
 
+  Return an ordered `IReadOnlyList<SvrbClient>` from `SignalNetwork.CreateSvrbClient` so each configured enclave can store and recover the same one-participant plan. Pass the list to `SvrbBackupChain`. Report a failed finalization promptly and cancel outstanding writes.
+
+  Apply SVR2 enclave rotation to account PIN backup, restore, and delete. Retain the pending session after an exposure timeout and classify a close before a reply as a protocol error.
+
   Honor CDSI retry delays from encrypted WebSocket closes and HTTP upgrade rejection. Remove ambient authorization from anonymous key transparency calls and identify unsolicited gRPC gzip replies as transport failures.
 
   Preserve verified key transparency mappings across monitor and search. Remove mappings reported missing after a verified version change, and reject decreasing versions or tree sizes.

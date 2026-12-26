@@ -9,6 +9,8 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
+using System.Net.WebSockets;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -21,26 +23,38 @@ using SignalWebSocket = LibSignal.Service.WebSocket.SignalWebSocket;
 
 namespace LibSignal.Service.Svr;
 
-/// <summary>Backs up and restores the account master key using the PIN-protected SVR2 enclave.</summary>
+/// <summary>Backs up and restores the account master key using PIN-protected SVR2 enclaves.</summary>
 public sealed class SecureValueRecoveryV2
 {
     private readonly SignalWebSocket authenticated;
-    private readonly ulong groupId;
-    private readonly Func<EnclaveAuth, CancellationToken, Task<ISvr2Protocol>> connect;
+    private readonly Endpoint current;
+    private readonly Endpoint? previous;
 
-    /// <summary>Uses the selected environment's current SVR2 enclave.</summary>
+    /// <summary>Uses the selected environment's current and configured previous SVR2 enclaves.</summary>
     public SecureValueRecoveryV2(SignalWebSocket authenticated, SignalNetwork network)
-        : this(authenticated, EnclaveConstants.Svr2Config(Convert.FromHexString(network.Environment.Svr2Measurement))!.GroupId,
-            async (auth, token) => await network.ConnectSvr2Async(auth, cancellationToken: token).ConfigureAwait(false))
+        : this(authenticated, network.Environment, async (auth, previous, token) =>
+            await network.ConnectSvr2Async(auth, previous, token).ConfigureAwait(false))
     {
     }
 
     /// <summary>Uses the grouped PIN policy and transport of a custom authenticated SVR2 enclave.</summary>
     public SecureValueRecoveryV2(SignalWebSocket authenticated, ulong groupId,
-        Func<EnclaveAuth, CancellationToken, Task<ISvr2Protocol>> connect) =>
-        (this.authenticated, this.groupId, this.connect) =
-        (authenticated ?? throw new ArgumentNullException(nameof(authenticated)), groupId,
-            connect ?? throw new ArgumentNullException(nameof(connect)));
+        Func<EnclaveAuth, CancellationToken, Task<ISvr2Protocol>> connect)
+    {
+        this.authenticated = authenticated ?? throw new ArgumentNullException(nameof(authenticated));
+        current = new Endpoint(groupId, connect ?? throw new ArgumentNullException(nameof(connect)));
+    }
+
+    internal SecureValueRecoveryV2(SignalWebSocket authenticated, SignalEnvironment environment,
+        Func<EnclaveAuth, bool, CancellationToken, Task<ISvr2Protocol>> connect)
+        : this(authenticated, GroupId(environment.Svr2Measurement), (auth, token) => connect(auth, false, token))
+    {
+        if (environment.PreviousSvr2Measurement is { } measurement)
+            previous = new Endpoint(GroupId(measurement), (auth, token) => connect(auth, true, token));
+    }
+
+    private static ulong GroupId(string measurement) =>
+        EnclaveConstants.Svr2Config(Convert.FromHexString(measurement))!.GroupId;
 
     /// <summary>Fetches the short-lived credentials for the current SVR2 enclave.</summary>
     public Task<EnclaveAuth> GetAuthorizationAsync(CancellationToken cancellationToken = default) =>
@@ -59,8 +73,26 @@ public sealed class SecureValueRecoveryV2
         bool exposeImmediately, CancellationToken cancellationToken)
     {
         EnclaveAuth auth = await GetAuthorizationAsync(cancellationToken).ConfigureAwait(false);
-        PinHash hash = MakePinHash(pin, auth);
-        ISvr2Protocol client = await connect(auth, cancellationToken).ConfigureAwait(false);
+        if (previous is { } old)
+        {
+            try
+            {
+                PinHash previousHash = MakePinHash(pin, auth, old.GroupId);
+                var previousData = previousHash.EncodeMasterKey(masterKey);
+                ISvr2Protocol previousClient = await old.Connect(auth, cancellationToken).ConfigureAwait(false);
+                await using var disposablePrevious = previousClient as IAsyncDisposable;
+                await Svr2Operations.BackupAsync(previousClient, previousHash.GetAccessKey(), previousData, maxTries,
+                    cancellationToken).ConfigureAwait(false);
+                await Svr2Operations.ExposeAsync(previousClient, previousData, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (Svr2Operations.IsEnclaveNotFound(error))
+            {
+                // A decommissioned previous enclave can be skipped.
+            }
+        }
+
+        PinHash hash = MakePinHash(pin, auth, current.GroupId);
+        ISvr2Protocol client = await current.Connect(auth, cancellationToken).ConfigureAwait(false);
         await using var disposable = client as IAsyncDisposable;
         var accessKey = hash.GetAccessKey();
         var ciphertext = hash.EncodeMasterKey(masterKey);
@@ -71,7 +103,7 @@ public sealed class SecureValueRecoveryV2
 
     /// <summary>Finishes exposing a saved backup without resetting its remaining attempts.</summary>
     public Task ResumeAsync(Svr2BackupSession backup, CancellationToken cancellationToken = default) =>
-        backup.FinishAsync(async token => await connect(await GetAuthorizationAsync(token).ConfigureAwait(false), token)
+        backup.FinishAsync(async token => await current.Connect(await GetAuthorizationAsync(token).ConfigureAwait(false), token)
             .ConfigureAwait(false), cancellationToken);
 
     /// <summary>Resumes a pending Android SVR2 PIN change saved as JSON, or starts a new backup if the inputs changed.</summary>
@@ -86,10 +118,10 @@ public sealed class SecureValueRecoveryV2
             return await SetPinAsync(pin, masterKey, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         EnclaveAuth auth = await GetAuthorizationAsync(cancellationToken).ConfigureAwait(false);
-        PinHash hash = MakePinHash(pin, auth);
-        var previous = Svr2BackupSession.FromUploaded(hash.GetAccessKey(), hash.EncodeMasterKey(masterKey), 10);
-        await previous.FinishAsync(token => connect(auth, token), cancellationToken).ConfigureAwait(false);
-        return previous;
+        PinHash hash = MakePinHash(pin, auth, current.GroupId);
+        var backup = Svr2BackupSession.FromUploaded(hash.GetAccessKey(), hash.EncodeMasterKey(masterKey), 10);
+        await backup.FinishAsync(token => current.Connect(auth, token), cancellationToken).ConfigureAwait(false);
+        return backup;
     }
 
     /// <summary>Restores the master key using pre-registration credentials or the current device's credentials.</summary>
@@ -97,21 +129,65 @@ public sealed class SecureValueRecoveryV2
         CancellationToken cancellationToken = default)
     {
         EnclaveAuth auth = authorization ?? await GetAuthorizationAsync(cancellationToken).ConfigureAwait(false);
-        ISvr2Protocol client = await connect(auth, cancellationToken).ConfigureAwait(false);
-        await using var disposable = client as IAsyncDisposable;
-        return await Svr2Operations.RestoreMasterKeyAsync(client, MakePinHash(pin, auth), cancellationToken).ConfigureAwait(false);
+        foreach (Endpoint endpoint in Endpoints())
+        {
+            try
+            {
+                PinHash hash = MakePinHash(pin, auth, endpoint.GroupId);
+                ISvr2Protocol client = await endpoint.Connect(auth, cancellationToken).ConfigureAwait(false);
+                await using var disposable = client as IAsyncDisposable;
+                return await Svr2Operations.RestoreMasterKeyAsync(client, hash, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is Svr2Exception { Error: Svr2Error.DataMissing }
+                || Svr2Operations.IsEnclaveNotFound(error))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+        throw new Svr2Exception(Svr2Error.DataMissing, "No exposed SVR2 backup was found.");
     }
 
-    /// <summary>Deletes the stored SVR2 backup.</summary>
+    /// <summary>Deletes the stored SVR2 backup from every configured enclave.</summary>
     public async Task DeleteAsync(CancellationToken cancellationToken = default)
     {
-        ISvr2Protocol client = await connect(await GetAuthorizationAsync(cancellationToken).ConfigureAwait(false),
-            cancellationToken).ConfigureAwait(false);
-        await using var disposable = client as IAsyncDisposable;
-        await Svr2Operations.DeleteAsync(client, cancellationToken).ConfigureAwait(false);
+        EnclaveAuth auth = await GetAuthorizationAsync(cancellationToken).ConfigureAwait(false);
+        var errors = await Task.WhenAll(Endpoints().Select(async endpoint =>
+        {
+            try
+            {
+                ISvr2Protocol client = await endpoint.Connect(auth, cancellationToken).ConfigureAwait(false);
+                await using var disposable = client as IAsyncDisposable;
+                await Svr2Operations.DeleteAsync(client, cancellationToken).ConfigureAwait(false);
+                return null;
+            }
+            catch (Exception error)
+            {
+                return endpoint == previous && Svr2Operations.IsEnclaveNotFound(error) ? null : error;
+            }
+        })).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (errors.OfType<Exception>().MinBy(DeleteErrorPriority) is { } failure)
+            ExceptionDispatchInfo.Throw(failure);
     }
 
-    private PinHash MakePinHash(string input, EnclaveAuth auth)
+    private System.Collections.Generic.IEnumerable<Endpoint> Endpoints()
+    {
+        yield return current;
+        if (previous is { } old)
+            yield return old;
+    }
+
+    private static int DeleteErrorPriority(Exception error) => error switch
+    {
+        AttestationException => 0,
+        Svr2Exception { Error: Svr2Error.Protocol } => 1,
+        SignalUpgradeException { RetryAfterSeconds: not null } => 2,
+        WebSocketException => 3,
+        SignalUpgradeException { IsServerRejection: true } => 3,
+        _ => 4,
+    };
+
+    private static PinHash MakePinHash(string input, EnclaveAuth auth, ulong groupId)
     {
         string pin = input.Trim();
         if (pin.All(char.IsDigit))
@@ -119,6 +195,8 @@ public sealed class SecureValueRecoveryV2
         return PinHash.Create(Encoding.UTF8.GetBytes(pin.Normalize(NormalizationForm.FormKD)),
             PinHash.MakeSalt(auth.Username, groupId));
     }
+
+    private sealed record Endpoint(ulong GroupId, Func<EnclaveAuth, CancellationToken, Task<ISvr2Protocol>> Connect);
 
     private sealed record LegacySession([property: JsonPropertyName("user_pin")] string? Pin,
         [property: JsonPropertyName("master_key")] byte[]? Key,

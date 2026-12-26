@@ -71,6 +71,10 @@ public sealed class Svr2Client : ISvr2Protocol, IAsyncDisposable
         {
             throw new Svr2Exception(Svr2Error.Protocol, "Unable to decode the SVR2 response.", inner: error);
         }
+        catch (EnclaveClosedException error)
+        {
+            throw new Svr2Exception(Svr2Error.Protocol, error.Message, inner: error);
+        }
     }
 
     /// <summary>Releases the owned attested connection.</summary>
@@ -228,7 +232,8 @@ public sealed class Svr2BackupSession
             await Svr2Operations.ExposeAsync(connection, session.wire.Data.Memory, cancellationToken).ConfigureAwait(false);
             return Completed();
         }
-        catch (Exception error) when (error is IOException or CryptographicException or WebSocketException or OperationCanceledException)
+        catch (Exception error) when (error is IOException or CryptographicException or WebSocketException
+            or OperationCanceledException or TimeoutException)
         {
             return session;
         }

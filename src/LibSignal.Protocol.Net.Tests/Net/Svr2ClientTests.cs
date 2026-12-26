@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
@@ -61,6 +62,55 @@ public sealed class Svr2ClientTests
         Assert.IsTrue(session.IsComplete);
         await session.FinishAsync(_ => throw new AssertFailedException("Completed backup contacted the server."));
         CollectionAssert.AreEqual(new[] { Kind.Backup, Kind.Expose, Kind.Expose }, fake.Requests);
+    }
+
+    /// <summary>Keeps the upload pending after an exposure timeout and resumes with exposure alone.</summary>
+    [TestMethod]
+    public async Task ResumeTimedOutExposure()
+    {
+        var requests = new List<Kind>();
+        var protocol = new DelegateProtocol(request =>
+        {
+            requests.Add(request.InnerCase);
+            return request.InnerCase switch
+            {
+                Kind.Backup => new Response { Backup = new BackupResponse { Status = BackupResponse.Types.Status.Ok } },
+                Kind.Expose when requests.Count == 2 => throw new TimeoutException(),
+                Kind.Expose => new Response { Expose = new ExposeResponse { Status = ExposeResponse.Types.Status.Ok } },
+                _ => throw new AssertFailedException(),
+            };
+        });
+        var uploaded = await Svr2BackupSession.StartAsync(protocol, Pin, Data, 5);
+        Assert.IsFalse(uploaded.IsComplete);
+        var saved = Svr2BackupSession.Deserialize(uploaded.Serialize());
+        await saved.FinishAsync(_ => Task.FromResult<ISvr2Protocol>(protocol));
+        Assert.IsTrue(saved.IsComplete);
+        CollectionAssert.AreEqual(new[] { Kind.Backup, Kind.Expose, Kind.Expose }, requests);
+    }
+
+    /// <summary>Classifies an explicit close separately from a lost socket.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CloseBeforeReply(bool closeFrame)
+    {
+        using var remote = new EnclaveClientTests.FakeTransport();
+        var disconnect = new IOException("Connection reset.");
+        remote.Responses = (packet, _) =>
+        {
+            Assert.AreEqual(Kind.Delete, Request.Parser.ParseFrom(packet).InnerCase);
+            if (!closeFrame)
+                throw disconnect;
+            remote.Enqueue(new EnclaveFrame(WebSocketMessageType.Close, CloseCode: 1000));
+        };
+        await using var client = new Svr2Client(await remote.ConnectAsync());
+        if (closeFrame)
+        {
+            var error = await Assert.ThrowsExactlyAsync<Svr2Exception>(() => Svr2Operations.DeleteAsync(client));
+            Assert.AreEqual(Svr2Error.Protocol, error.Error);
+        }
+        else
+            Assert.AreSame(disconnect, await Assert.ThrowsExactlyAsync<IOException>(() => Svr2Operations.DeleteAsync(client)));
     }
 
     /// <summary>Validates pending backup fields and accepts already-completed sessions.</summary>

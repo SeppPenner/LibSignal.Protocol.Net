@@ -169,11 +169,13 @@ types, key derivation, encapsulation, exact envelope bytes, decryption, and expo
 The npm oracle exchanges v1 envelopes in both directions. The npm v2 API requires a chat
 session to obtain a public key or receive a message. The published binary omits its fake chat
 entry points, so the v2 Rust vectors provide the offline reference. Device transfer verification
-uses the upstream key and certificate scenario with both PKCS#8 and PKCS#1.
+checks the three upstream distinguished-name attributes, validity and self-signature with both PKCS#8 and PKCS#1.
 
 Noise NK matches snow 0.10.3's SHA-256 and BLAKE2b transcripts. The official HSM initiator
 completes NK with the C# responder and exchanges multi-packet transport messages. Hybrids use
-ML-KEM-1024 with the upstream `NKhfs` protocol name. The official CDSI and SVR2 clients accept
+ML-KEM-1024 with the upstream `NKhfs` protocol name. `NoiseTests.HybridKnownAnswer` checks the
+two handshake packets, handshake hash and transport packets against a transcript generated with
+snow 0.10.3 and the pinned Rust resolver. The official CDSI and SVR2 clients accept
 the recorded SGX evidence at the same timestamps and produce the same initial packet lengths.
 Managed tests complete NK and NKhfs with the recorded CDS2 test key. DCAP tests exercise quote
 and claims parsing, TCB v2 and v3, issuer roles, revocations, expiry, measurements, and advisory
@@ -215,7 +217,10 @@ respectively. All tests use local servers, fakes, recordings, or the offline Nod
 
 `LibSignal.Net` wires the production and staging chat, CDSI, SVR2, SVRB, and backup transfer
 authorities and their static fallback addresses. It uses the upstream CDSI measurements and
-the current and previous SVR2 and current SVRB Raft policies. Custom Nitro endpoints still
+the current and previous SVR2 and current SVRB Raft policies. The account SVR2 workflow writes
+the previous enclave first, restores with fallback on missing data or HTTP 404, and attempts
+deletion on both. Each configured SVRB enclave is an independent backend with participant ID 1.
+The production backends each accept and restore an official one-request plan. Custom Nitro endpoints still
 require explicit policy because v0.110.0 defines neither a deployed Nitro endpoint nor trusted
 Nitro PCR values.
 
@@ -540,7 +545,7 @@ connect-state table above tracks individual cases.
 |---|---|
 | `parse_lookup_response_entries` and `serialize_acis_and_access_keys` | `EnclaveClientTests.ParseLookupEntries` and `SerializeLookup` check presence and order of IDs, malformed triples, zero-number entries, permits and big-endian ACI and E164 encodings. |
 | `lookup_success` | `EnclaveClientTests.LookupSuccess` checks the token before acknowledgement, multiple response packets, normal close and permit counter. |
-| `large_request_split` | `EnclaveClientTests.LargeLookupUsesOneMessagePerProtobuf` sends 20,000 new and previous numbers and 20,000 ACI/access-key pairs. The scripted transport receives one application message, reassembles the Noise packets and returns 20,000 records in a similarly oversized reply. |
+| `large_request_split` | `EnclaveClientTests.LargeLookupUsesOneMessagePerProtobuf` checks both 20,000-number fields, the 20,000 ACI/access-key pairs and the token against independent expectations after Noise reassembly. The oversized response contains 20,000 verified record numbers. |
 | `websocket_close_with_rate_limit_exceeded_after_initial_request`, `websocket_close_with_rate_limit_exceeded_after_token_ack` and `websocket_invalid_token_close` | `EnclaveClientTests.LookupClose` checks close code and retry-delay propagation in both rate-limit phases and rejection of an invalid token. |
 
 #### Backup reader cases

@@ -450,7 +450,9 @@ SaveLookupToken(updatedToken);
 CdsiLookupResponse contacts = await cdsi.CollectAsync();
 ```
 
-Use `ConnectSvr2Async` for SVR2. Persist `Svr2BackupSession.Serialize()` after the upload, then call `FinishAsync` to resume a pending expose operation. Use `CreateSvrbClient` for the configured SVRB server groups. Store recovery metadata with the backup file and persist the returned private chain state locally after the upload succeeds. `IEnclaveTransport` remains available for custom connections.
+Use `SecureValueRecoveryV2` with a `SignalNetwork` for account PIN backup, restore, and deletion across the configured SVR2 rotation. Persist the bytes from `Svr2BackupSession.Serialize()` and call `ResumeAsync` to finish a pending exposure. For individual enclave operations, use `ConnectSvr2Async` and resume a pending session with `FinishAsync`.
+
+`CreateSvrbClient` returns the current SVRB backends in environment order. Pass the first backend to `SvrbBackupChain.CreateNew` and pass the list to chain store, restore, and removal. Store the recovery metadata with the backup file and persist the returned private chain state locally after the upload succeeds. Custom enclave connections can implement `IEnclaveTransport`.
 
 ## Publish a prekey bundle and start a session
 
