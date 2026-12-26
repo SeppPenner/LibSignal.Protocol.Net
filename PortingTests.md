@@ -758,8 +758,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `alpn_mismatch` | open | Body comparison pending. |
-| `cert_mismatch` | open | Body comparison pending. |
+| `alpn_mismatch` | covered | `SignalInfrastructureTests.OriginalTlsAlpnMismatch` verifies both original HTTP/1.1 and HTTP/2 disagreement directions yield a TLS failure and leave certificate validation clear. The inverted check of BoringSSL error stack text has no .NET provider counterpart. |
+| `cert_mismatch` | covered | `SignalInfrastructureTests.TlsRoutePolicy` uses a different trusted root against the original self-issued leaf scenario. `LiveSignalTests.RejectUntrustedCertificate` checks the dedicated managed error and exact leaf SHA-256 digest. Verification codes are chosen by the active TLS provider. |
 
 ### `rust/net/infra/src/utils/binary_heap.rs`
 
@@ -798,14 +798,14 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `sends_outgoing_messages` | open | Body comparison pending. |
-| `receives_incoming_messages` | open | Body comparison pending. |
-| `handles_error_on_failed_send` | open | Body comparison pending. |
-| `terminates_gracefully_after_outgoing_close` | open | Body comparison pending. |
-| `handles_remote_close_with_error` | open | Body comparison pending. |
-| `handles_error_from_remote` | open | Body comparison pending. |
+| `sends_outgoing_messages` | covered | `WebSocketConnectionReferenceTests.OriginalWebSocketOutgoingAndClose` sends the exact original text, awaits socket write completion and checks normal close and EOF on the peer. The caller's task supplies completion for that write. |
+| `receives_incoming_messages` | covered | `WebSocketConnectionReferenceTests.OriginalWebSocketIncomingMessages` checks original text and binary bytes, consumes the ping and pong as control traffic, verifies the exact pong payload and observes the empty close. |
+| `handles_error_on_failed_send` | ported | `WebSocketConnectionReferenceTests.OriginalWebSocketSendAfterReset` delivers the first original text, stalls the second write under backpressure and verifies a transport failure on the write and subsequent receive after the peer resets. |
+| `terminates_gracefully_after_outgoing_close` | covered | `WebSocketConnectionReferenceTests.OriginalWebSocketOutgoingAndClose` closes output explicitly, verifies the peer sees normal close and disposes the stream. Managed writes are owned by the socket caller. |
+| `handles_remote_close_with_error` | ported | `WebSocketConnectionReferenceTests.OriginalWebSocketAbnormalClose` receives the original Going Away code and reason, preserved in the managed close event. |
+| `handles_error_from_remote` | ported | `WebSocketConnectionReferenceTests.OriginalWebSocketRemoteReset` observes premature WebSocket transport loss from a real TCP reset. |
 | `sends_ping_after_local_inactivity` | open | Body comparison pending. |
-| `sends_ping_after_remote_inactivity_then_time_out` | open | Body comparison pending. |
+| `sends_ping_after_remote_inactivity_then_time_out` | covered | `WebSocketConnectionReferenceTests.OriginalWebSocketRemoteIdleTimeout` captures a real ping from the configured platform timer, withholds pong and verifies the receive times out independently of caller cancellation. The test scales the 12-second and eight-second intervals to 120 and 80 ms. |
 | `incoming_message_resets_server_timeout` | open | Body comparison pending. |
 
 ### `rust/net/infra/src/ws.rs`

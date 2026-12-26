@@ -99,6 +99,35 @@ public sealed class SignalInfrastructureTests
         }
     }
 
+    /// <summary>Rejects both original HTTP/1.1 and HTTP/2 ALPN mismatches against a trusted TLS peer.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task OriginalTlsAlpnMismatch(bool clientUsesHttp2)
+    {
+        using var remote = new LocalSignalWebSocket();
+        SslApplicationProtocol offered = clientUsesHttp2 ? SslApplicationProtocol.Http2 : SslApplicationProtocol.Http11;
+        SslApplicationProtocol different = clientUsesHttp2 ? SslApplicationProtocol.Http11 : SslApplicationProtocol.Http2;
+        Task server = ServeAsync();
+        await using Stream tcp = await RouteConnector.ConnectTcpAsync(IPAddress.Loopback, remote.Uri.Port, TimeProvider.System, remote.Token);
+        var error = await Assert.ThrowsAsync<AuthenticationException>(async () =>
+            await SignalSockets.AuthenticateTlsAsync(tcp, remote.Trust, "localhost", offered, remote.Token, requireAlpn: true));
+        Assert.IsNull(SignalUntrustedCertificateException.Find(error));
+        await server;
+
+        async Task ServeAsync()
+        {
+            try
+            {
+                await remote.RunTlsAsync((_, _) => Task.CompletedTask, alpn: different);
+            }
+            catch (Exception failure) when (failure is AuthenticationException or IOException)
+            {
+                // Some platform TLS providers fail during ALPN negotiation rather than returning an empty selection.
+            }
+        }
+    }
+
     /// <summary>Uses the upstream cipher set and applies the adaptive TLS handshake deadline.</summary>
     [TestMethod]
     public void AllowedCiphersAndTlsTimeout()

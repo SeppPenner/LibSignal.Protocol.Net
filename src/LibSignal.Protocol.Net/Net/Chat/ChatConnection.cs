@@ -473,7 +473,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 }
             }
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception error) when (error is IOException or InvalidDataException or TimeoutException or WebSocketException or OperationCanceledException or ObjectDisposedException)
         {
             if (!stoppedToken.IsCancellationRequested)
                 failure = error;

@@ -195,7 +195,10 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
     /// <inheritdoc/>
     public ValueTask SendAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken = default) =>
-        socket.SendAsync(message, WebSocketMessageType.Binary, true, cancellationToken);
+        SendAsync(message, WebSocketMessageType.Binary, cancellationToken);
+
+    internal ValueTask SendAsync(ReadOnlyMemory<byte> message, WebSocketMessageType messageType,
+        CancellationToken cancellationToken) => socket.SendAsync(message, messageType, true, cancellationToken);
 
     internal Task CloseOutputAsync(CancellationToken cancellationToken) =>
         socket.State is WebSocketState.Open or WebSocketState.CloseReceived
@@ -209,7 +212,17 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         using var payload = new MemoryStream();
         while (true)
         {
-            ValueWebSocketReceiveResult result = await socket.ReceiveAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            ValueWebSocketReceiveResult result;
+            try
+            {
+                result = await socket.ReceiveAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested &&
+                error.InnerException is AggregateException causes && causes.InnerExceptions.Any(
+                    cause => cause is WebSocketException { WebSocketErrorCode: WebSocketError.Faulted }))
+            {
+                throw new TimeoutException("The WebSocket peer did not respond to a keepalive ping.", error);
+            }
             if (result.MessageType == WebSocketMessageType.Close)
                 return new EnclaveFrame(result.MessageType, CloseCode: (ushort?)socket.CloseStatus,
                     CloseReason: socket.CloseStatusDescription);

@@ -51,7 +51,12 @@ internal sealed class LocalSignalWebSocket : IDisposable
     internal Task RunAsync(Func<SslStream, string, CancellationToken, Task> handle) =>
         RunTlsAsync(async (ssl, token) => await handle(ssl, await ReadHeaderAsync(ssl, token), token));
 
-    internal async Task RunTlsAsync(Func<SslStream, CancellationToken, Task> handle, SslProtocols protocol = SslProtocols.Tls13)
+    internal async Task RunTlsAsync(Func<SslStream, CancellationToken, Task> handle, SslProtocols protocol = SslProtocols.Tls13,
+        SslApplicationProtocol? alpn = null) =>
+        await RunWithSocketAsync((ssl, _, token) => handle(ssl, token), protocol, alpn);
+
+    internal async Task RunWithSocketAsync(Func<SslStream, Socket, CancellationToken, Task> handle,
+        SslProtocols protocol = SslProtocols.Tls13, SslApplicationProtocol? alpn = null)
     {
         using TcpClient incoming = await listener.AcceptTcpClientAsync(Token);
         await using var ssl = new SslStream(incoming.GetStream());
@@ -59,11 +64,18 @@ internal sealed class LocalSignalWebSocket : IDisposable
         {
             EnabledSslProtocols = protocol,
             ServerCertificate = certificate,
+            ApplicationProtocols = alpn is { } offered ? [offered] : null,
         }, Token);
-        await handle(ssl, Token);
+        await handle(ssl, incoming.Client, Token);
     }
 
     internal static async Task<WebSocket> UpgradeAsync(SslStream ssl, string request, string headers, CancellationToken token)
+    {
+        await UpgradeRawAsync(ssl, request, headers, token);
+        return WebSocket.CreateFromStream(ssl, isServer: true, subProtocol: null, keepAliveInterval: Timeout.InfiniteTimeSpan);
+    }
+
+    internal static async Task UpgradeRawAsync(SslStream ssl, string request, string headers, CancellationToken token)
     {
         string key = "";
         foreach (string line in request.Split("\r\n"))
@@ -75,7 +87,6 @@ internal sealed class LocalSignalWebSocket : IDisposable
         await ssl.WriteAsync(Encoding.ASCII.GetBytes(
             $"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: {accept}\r\n{headers}\r\n"),
             token);
-        return WebSocket.CreateFromStream(ssl, isServer: true, subProtocol: null, keepAliveInterval: Timeout.InfiniteTimeSpan);
     }
 
     internal static async Task<byte[]> ReceiveAsync(WebSocket socket, CancellationToken token)
