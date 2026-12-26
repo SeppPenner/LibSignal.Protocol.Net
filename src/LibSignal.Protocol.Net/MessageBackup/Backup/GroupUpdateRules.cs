@@ -38,9 +38,12 @@ internal static class GroupUpdateRules
             return name;
         var fields = new Dictionary<string, object?>();
         var declared = update.Descriptor.Fields.InDeclarationOrder();
-        IEnumerable<FieldDescriptor> ordered = update is GroupMemberAddedUpdate
-            ? declared.OrderBy(field => field.Name == "hadOpenInvitation")
-            : declared;
+        IEnumerable<FieldDescriptor> ordered = update switch
+        {
+            GroupMemberAddedUpdate => declared.OrderBy(field => field.Name == "hadOpenInvitation"),
+            GroupExpirationTimerUpdate => declared.OrderBy(field => field.Name != "updaterAci"),
+            _ => declared,
+        };
         foreach (var field in ordered)
         {
             string path = $"group update: {name}.{field.Name}: ";

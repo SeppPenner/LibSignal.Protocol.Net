@@ -67,13 +67,24 @@ public sealed class LinkedDeviceTransfer(LinkDeviceApi devices, AttachmentUpload
     {
         if (archive is not { Cdn: { } cdn, Key: { Length: > 0 } name, Error: null })
             throw new ArgumentException("Expected a published archive location.", nameof(archive));
-        using var encrypted = new MemoryStream();
-        await socket.DownloadAttachmentAsync(cdn, new SignalServiceAttachmentRemoteId.V4(name), encrypted,
-            MaximumArchiveSize, progress: progress, cancellationToken: cancellationToken).ConfigureAwait(false);
         var key = Derive(ephemeralKey, account);
-        ReadOnlySpan<byte> container = encrypted.GetBuffer().AsSpan(0, checked((int)encrypted.Length));
-        Validate(container, key);
-        return BackupContainer.Open(container, key);
+        var encrypted = BackupContainer.CreateTemporarySnapshot();
+        try
+        {
+            await socket.DownloadAttachmentAsync(cdn, new SignalServiceAttachmentRemoteId.V4(name), encrypted,
+                MaximumArchiveSize, progress: progress, cancellationToken: cancellationToken).ConfigureAwait(false);
+            encrypted.Position = 0;
+            var result = BackupValidation.Validate(encrypted, key, BackupPurpose.DeviceTransfer);
+            if (result.Error is { } error)
+                throw error;
+            encrypted.Position = 0;
+        }
+        catch
+        {
+            await encrypted.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+        return BackupContainer.OpenSnapshot(encrypted, key);
     }
 
     private static MessageBackupKey Derive(BackupKey key, Aci account) => MessageBackupKey.Derive(key, key.DeriveBackupId(account));

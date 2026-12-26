@@ -11,6 +11,8 @@ Change history
 
   Add stream overloads for opening and validating encrypted backups with bounded memory. Validate the first gzip member, preserve avatar URL path semantics, match canonical group update JSON, and scrub optional payment amounts and fees.
 
+  Stream downloaded linked-device archives with bounded memory and preserve the canonical group expiration update field order.
+
   Retain the secondary's linking secrets in hybrid provisioning and expose append-only linking state on the primary. Exercise hybrid device linking, CDSI token rejection and PNI prekey consumption over loopback.
 
   Enforce typed chat authentication, apply backpressure to event delivery, and reconnect registration after an abrupt socket loss. Default omitted HTTP 440 delivery fields. Continue DoH races across interface changes, cache only complete dual-family results, shuffle static addresses and debounce network changes.

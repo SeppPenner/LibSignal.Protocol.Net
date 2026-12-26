@@ -347,7 +347,7 @@ public sealed class BackupFrameTests
         Convert.FromHexString("20e6ab57b87e051f3e695e953cf8a261dd307e4f92ae2921673f1d397e07887b"),
         Convert.FromHexString("602af6ecfc09d695a8d58da9f18225e967979c5e03543ca0224a03cca3d9735e"));
 
-    private static byte[] MakeContainer(byte[] contents, MessageBackupKey key, bool pad, int paddingLength = 32)
+    internal static byte[] MakeContainer(byte[] contents, MessageBackupKey key, bool pad, int paddingLength = 32)
     {
         using var compressed = new MemoryStream();
         using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))

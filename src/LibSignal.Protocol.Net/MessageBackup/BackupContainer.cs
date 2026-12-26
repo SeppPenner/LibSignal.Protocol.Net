@@ -42,17 +42,7 @@ public static class BackupContainer
     {
         ArgumentNullException.ThrowIfNull(container);
         ArgumentNullException.ThrowIfNull(key);
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.None,
-            Options = FileOptions.DeleteOnClose,
-        };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-
-        var snapshot = new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
+        var snapshot = CreateTemporarySnapshot();
         try
         {
             var buffer = new byte[BufferLength];
@@ -69,7 +59,23 @@ public static class BackupContainer
         return OpenSnapshot(snapshot, key);
     }
 
-    private static Stream OpenSnapshot(Stream snapshot, MessageBackupKey key)
+    internal static FileStream CreateTemporarySnapshot()
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            Options = FileOptions.DeleteOnClose,
+        };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+        return new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
+    }
+
+    // Takes ownership of a private, writable snapshot positioned at the start of the container.
+    internal static Stream OpenSnapshot(Stream snapshot, MessageBackupKey key)
     {
         try
         {

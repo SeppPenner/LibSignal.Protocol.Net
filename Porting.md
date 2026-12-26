@@ -429,14 +429,14 @@ connect-state table above tracks individual cases.
 |---|---|
 | `src/args.rs` | `BackupWireTests.HexArgumentErrors` and `HexArgumentValue` |
 | `src/backup.rs` | `BackupChatPermutationTests`, `BackupRecipientPermutationTests`, `BackupUpdatePayloadTests`, `MessageBackupInteropTests` |
-| `src/backup/account_data.rs` | `BackupAccountPermutationTests` |
+| `src/backup/account_data.rs` | `BackupAccountPermutationTests`, `BackupParityTests.AvatarUrlPath` |
 | `src/backup/call.rs` | `BackupPollPaymentCallTests` |
 | `src/backup/chat.rs` | `BackupChatPermutationTests` |
 | `src/backup/chat/admin_deleted.rs` | `BackupUpdatePayloadTests` |
 | `src/backup/chat/chat_style.rs` | `BackupUpdatePayloadTests` |
 | `src/backup/chat/contact_message.rs` | `BackupUpdatePayloadTests` |
 | `src/backup/chat/gift_badge.rs` | `BackupUpdatePayloadTests` |
-| `src/backup/chat/group.rs` | `BackupUpdatePayloadTests`, `BackupGroupDistributionTests` |
+| `src/backup/chat/group.rs` | `BackupUpdatePayloadTests`, `BackupGroupDistributionTests`, `BackupParityTests.GroupUpdateProjection` |
 | `src/backup/chat/link.rs` | `BackupUpdatePayloadTests` |
 | `src/backup/chat/payment.rs`, `src/backup/chat/poll.rs` | `BackupPollPaymentCallTests` |
 | `src/backup/chat/pinned.rs` | `BackupUpdatePayloadTests` |
@@ -450,14 +450,14 @@ connect-state table above tracks individual cases.
 | `src/backup/recipient/group.rs`, `src/backup/recipient/group/members.rs` | `BackupGroupDistributionTests` |
 | `src/backup/serialize.rs` | `BackupUpdatePayloadTests.ComparableBackupOrder`, `BackupWireTests`, `MessageBackupInteropTests` |
 | `src/backup/time.rs` | `BackupUpdatePayloadTests.TimestampUnits` and `TimestampWarningSuppression` |
-| `src/frame.rs` | `BackupFrameTests`, `BackupWireTests`, `MessageBackupInteropTests` |
+| `src/frame.rs` | `BackupFrameTests` exercises the gzip member boundary and bounded file reads. `BackupWireTests` and `MessageBackupInteropTests` exercise the container fixtures. |
 | `src/frame/aes_read.rs`, `src/frame/block_stream.rs`, `src/frame/cbc.rs`, `src/frame/mac_read.rs`, `src/frame/unpad.rs` | `BackupFrameTests` covers container-level CBC, authentication and padding behavior. Rust-specific asynchronous reader states have no direct C# fixture. |
 | `src/frame/forward_secrecy.rs` | `BackupValidationTests`, `BackupWireTests`, `MessageBackupInteropTests` |
 | `src/json/exporter.rs` | `BackupExporterTests`, `BackupWireTests.TakeoutCanonical`, `MessageBackupInteropTests` |
 | `src/key.rs` | `BackupWireTests.KeyVectors`, `MessageBackupInteropTests` |
 | `src/padding.rs` | `BackupSizingProperties`, `BackupWireTests`, `MessageBackupInteropTests` |
 | `src/parse.rs` | `BackupFrameTests`, `BackupWireTests.DelimitedRecords` and `LargeDelimitedRecords` |
-| `src/scramble/randomize.rs` | `BackupWireTests.ScrambleUrl` and `ScrambledCanonical` |
+| `src/scramble.rs`, `src/scramble/randomize.rs` | `BackupWireTests.ScrambleUrl`, `BackupWireTests.ScrambledCanonical`, `BackupParityTests.ScrambledPayment` |
 | `src/unknown.rs` | `BackupWireTests.UnknownFields`, `MessageBackupInteropTests` |
 | `src/bin/validator/main.rs` | `BackupWireTests` and `MessageBackupInteropTests` exercise the library paths. The port provides no validator command-line executable. |
 | `macros/src/lib.rs` | `BackupWireTests.UnknownFields` exercises traversal with generated .NET descriptors. The Rust procedural macro has no C# counterpart. |
@@ -1044,7 +1044,7 @@ Android UI, database integration, job scheduling and RxJava adapters are app con
 | `api/link/TransferArchiveResponse.kt` | ported | Uses the returned CDN location for authenticated archive download. |
 | `api/link/WaitForLinkedDeviceResponse.kt` | ported | Preserves the registration identifier and decrypts device metadata after confirmation. |
 | `app/.../registration/data/RegistrationRepository.kt` | ported | Starts and resumes verification, registers with a code or recovery proof, installs device keys and exposes restore selection. Apps supply UI and Android push integration and persist their registration and backup state. |
-| `app/.../linkdevice/LinkDeviceRepository.kt` | ported | Provisions and confirms a link, decodes encrypted metadata and exchanges validated link archives. Apps import authenticated backup frames into their database and schedule device maintenance. |
+| `app/.../linkdevice/LinkDeviceRepository.kt` | ported | Provisions and confirms a link, decodes encrypted metadata and exchanges validated link archives. `LinkedDeviceTransferTests.PublishesAndOpensArchive` checks the frames and bounded allocation during archive download. Apps import authenticated backup frames into their database and schedule device maintenance. |
 | `app/.../linkdevice/LinkDeviceRepositoryTest.kt` | ported | Checks replacement forms for expired locations, continued uploads after transient failures and immediate return of rejected uploads. |
 | `app/.../jobs/AccountConsistencyWorkerJob.kt` | ported | Checks the registered ACI and optional PNI against their profile identities. Apps schedule checks and decide how to persist a re-registration requirement. |
 | `app/.../components/settings/app/changenumber/ChangeNumberRepository.kt` | ported | Prepares distinct per-device registrations, persists the attempt before sending, repairs linked sessions and installs the confirmed number and PNI through a replaceable store. Apps own database updates and scheduling after commit. |

@@ -14,6 +14,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Core;
+using LibSignal.MessageBackup;
 using LibSignal.MessageBackup.Tests;
 using LibSignal.Net;
 using LibSignal.Protocol.Net.Tests.Net;
@@ -59,7 +60,9 @@ public sealed class LinkedDeviceTransferTests
 
     /// <summary>Publishes an encrypted backup and authenticates the same frames on the receiving device.</summary>
     [TestMethod]
-    public async Task PublishesAndOpensArchive()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PublishesAndOpensArchive(bool large)
     {
         using var fake = new LocalSignalWebSocket();
         await using var chat = ServiceTransportTests.OpenChat(fake, true);
@@ -91,8 +94,17 @@ public sealed class LinkedDeviceTransferTests
         var uploaded = await transfers.PublishArchiveAsync(new DeviceId(2), 42, account, key, frames, fake.Token);
         Assert.AreEqual("archive", uploaded.Key);
         await exchange;
+        if (large)
+        {
+            var backupKey = MessageBackupKey.Derive(key, key.DeriveBackupId(account));
+            cdn.ReplaceArchive(BackupFrameTests.MakeContainer(frames.ToArray(), backupKey, pad: true,
+                paddingLength: 16 * 1024 * 1024));
+        }
+        long start = GC.GetTotalAllocatedBytes(precise: true);
         using var opened = await transfers.OpenArchiveAsync(new TransferArchiveResponse(3, uploaded.Key, null), account, key,
             cancellationToken: fake.Token);
+        if (large)
+            Assert.IsLessThan(8 * 1024 * 1024L, GC.GetTotalAllocatedBytes(precise: true) - start);
         using var result = new MemoryStream();
         await opened.CopyToAsync(result, fake.Token);
         CollectionAssert.AreEqual(frames.ToArray(), result.ToArray());
@@ -186,6 +198,8 @@ public sealed class LinkedDeviceTransferTests
     private sealed class ArchiveCdn : HttpMessageHandler
     {
         private byte[]? uploaded;
+
+        internal void ReplaceArchive(byte[] bytes) => uploaded = bytes;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

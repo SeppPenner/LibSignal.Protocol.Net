@@ -365,6 +365,8 @@ and put its serialized bytes in `ProvisioningAccount.EphemeralBackupKey`. After
 the secondary registers, call `PublishArchiveAsync` with that key and a stream of
 length-delimited backup frames. The secondary uses `WaitForArchiveAsync` and
 `OpenArchiveAsync` to validate and open the frame stream before importing it.
+The downloaded archive is held in an encrypted temporary file until the frame
+stream is disposed.
 
 Use `AccountUsernameLink.ToUrl` to share a confirmed username link. To open one,
 parse it with `UsernameLinkComponents.Parse` and call `ResolveUsernameLinkAsync`

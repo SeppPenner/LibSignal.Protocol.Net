@@ -49,6 +49,10 @@ public sealed class BackupParityTests
                 {
                     GroupMemberAddedUpdate = new() { NewMemberAci = aci, InviterAci = aci, HadOpenInvitation = true },
                 },
+                new GroupChangeChatUpdate.Types.Update
+                {
+                    GroupExpirationTimerUpdate = new() { UpdaterAci = aci, ExpiresInMs = 123 },
+                },
             },
         };
         using var source = Frames(BackupAccountPermutationTests.MakeAccount(),
@@ -61,7 +65,7 @@ public sealed class BackupParityTests
         var updates = json.RootElement.GetProperty("chats")[0].GetProperty("items")[0].GetProperty("message")
             .GetProperty("Update").GetProperty("GroupChange").GetProperty("updates");
         Assert.AreEqual(
-            """["GroupV2MigrationUpdate","GroupV2MigrationSelfInvitedUpdate",{"GroupMemberAddedUpdate":{"updaterAci":null,"newMemberAci":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","inviterAci":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","hadOpenInvitation":true}}]""",
+            """["GroupV2MigrationUpdate","GroupV2MigrationSelfInvitedUpdate",{"GroupMemberAddedUpdate":{"updaterAci":null,"newMemberAci":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","inviterAci":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","hadOpenInvitation":true}},{"GroupExpirationTimerUpdate":{"updaterAci":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","expiresInMs":123}}]""",
             JsonSerializer.Serialize(updates));
     }
 
