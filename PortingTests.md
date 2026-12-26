@@ -1497,20 +1497,20 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_chat` | open | Body comparison pending. |
-| `chat_notify_settings` | open | Body comparison pending. |
-| `chat` | open | Body comparison pending. |
-| `valid_chat_item` | open | Body comparison pending. |
-| `chat_item` | open | Body comparison pending. |
-| `expiring_message` | open | Body comparison pending. |
-| `expiring_message_timer_not_started` | open | Body comparison pending. |
-| `takeout_export_rejects_view_once_messages_with_attachment` | open | Body comparison pending. |
-| `takeout_export_allows_view_once_messages_without_attachment` | open | Body comparison pending. |
-| `expiration_start_without_duration` | open | Body comparison pending. |
-| `expiration_duration_without_start` | open | Body comparison pending. |
-| `outgoing_sends_are_sorted_when_serialized` | open | Body comparison pending. |
-| `validate_chat_recipient` | open | Body comparison pending. |
-| `private_reply` | open | Body comparison pending. |
+| `valid_chat` | ported | `BackupUpdatePayloadTests.OriginalValidChat` checks the reference contact, empty item list and all default chat projections. |
+| `chat_notify_settings` | ported | `BackupUpdatePayloadTests.OriginalChatNotificationSettings` checks all 81 combinations of absent, true and false for the original group notification settings. |
+| `chat` | ported | `BackupUpdatePayloadTests.OriginalChatFrame` validates every original chat mutation, including the precise recipient IDs, duplicate pin order 183324 and all legacy and current notification flag cases. |
+| `valid_chat_item` | ported | `BackupUpdatePayloadTests.OriginalValidChatItem` checks incoming timestamps, missing revisions, 24-hour duration, exact pinned expiry, global order, sender ACI and the original standard message payload. |
+| `chat_item` | ported | `BackupUpdatePayloadTests.OriginalChatItemFrame` checks the 27 original item mutations, including all recipient and timestamp failures, outgoing Pending and Failed, direction and revision precedence. |
+| `expiring_message` | ported | `BackupUpdatePayloadTests.OriginalExpiringChatItem` checks all six source expiration offsets with the original five-hour gap between receiving and starting the backup. |
+| `expiring_message_timer_not_started` | ported | `BackupUpdatePayloadTests.OriginalTimerNotStarted` checks the original 12- and 25-hour durations across both backup purposes and the takeout rejection. |
+| `takeout_export_rejects_view_once_messages_with_attachment` | ported | `BackupUpdatePayloadTests.OriginalTakeoutViewOnce` checks the original takeout rejection with the reference attachment and reaction. |
+| `takeout_export_allows_view_once_messages_without_attachment` | ported | `BackupUpdatePayloadTests.OriginalTakeoutViewOnce` checks the original takeout acceptance without attachment and preserves the reaction. |
+| `expiration_start_without_duration` | ported | `BackupUpdatePayloadTests.OriginalExpirationStartAndDuration` removes the duration from the original item and checks its specific mismatch error. |
+| `expiration_duration_without_start` | ported | `BackupUpdatePayloadTests.OriginalExpirationStartAndDuration` checks the same unread, read, outgoing Pending and outgoing Sent sequence with a 24-hour timer and absent start. |
+| `outgoing_sends_are_sorted_when_serialized` | ported | `BackupUpdatePayloadTests.OriginalOutgoingStatusOrder` compares byte-identical direction JSON in both orders and checks both original statuses, including the sealed sender flag. |
+| `validate_chat_recipient` | ported | `BackupUpdatePayloadTests.OriginalChatRecipient` checks all 12 reference destination, author and item combinations, including polls and poll termination in Release Notes. |
+| `private_reply` | ported | `BackupUpdatePayloadTests.OriginalPrivateReply` checks all 20 reference quote cases, including known and unknown groups, wrong quoted authors, voice replies, revisions and a contact without an ACI. |
 
 ### `rust/message-backup/src/backup/chat_folder.rs`
 
