@@ -75,9 +75,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `search_returns_data_not_requested` | open | Body comparison pending. |
-| `search_does_not_return_requested_data` | open | Body comparison pending. |
-| `reset_account_data_field` | open | Body comparison pending. |
+| `search_returns_data_not_requested` | ported | `ChatKeyTransparencyTests.RecordedChatSearch` replays the upstream signed response while omitting the phone request, username request and both. It checks the unrequested mapping error for all three variants. |
+| `search_does_not_return_requested_data` | ported | `ChatKeyTransparencyTests.RecordedChatSearch` omits the phone proof, username proof and both from the signed response. It checks both missing flags and the retained account fields. |
+| `reset_account_data_field` | ported | `ChatKeyTransparencyTests.ResetsOnlySelectedIdentifier` clears each optional record field independently and checks the other stored position, original fields and retained ACI and tree head. |
 
 ### `rust/net/chat/src/api/messages.rs`
 
