@@ -6,6 +6,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using LibSignal.Net;
@@ -43,6 +44,10 @@ public sealed class GroupStatusException : ServiceStatusException
 
     /// <summary>The reason reported for a rejected join or patch, when provided.</summary>
     public string? ServerDetail { get; }
+
+    /// <summary>Whether the group service refused this join because the account is banned.</summary>
+    public bool IsBanned => Failure == GroupFailure.Forbidden &&
+        string.Equals(ServerDetail, "banned", StringComparison.OrdinalIgnoreCase);
 
     internal static ServiceStatusException Map(ChatResponse response, HttpMethod method, bool hasGroupStatusRules,
         bool join = false)

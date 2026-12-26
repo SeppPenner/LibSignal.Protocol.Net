@@ -387,7 +387,72 @@ public sealed class ChatServiceEndpointTests
         var profile = await api.GetProfileAsync(Destination, ProfileKey, credential, SealedSendAuthorization.Unrestricted,
             cancellationToken: fake.Token);
         Assert.AreEqual("profile/avatar", profile.Profile.Avatar);
+        Assert.AreEqual(credential, profile.CredentialRequested);
         Assert.AreEqual(credential ? expiration : (ulong?)null, profile.Credential?.ExpirationTime);
+        await server;
+    }
+
+    /// <summary>Separates an absent or undecodable credential from a valid response with a failed proof.</summary>
+    [TestMethod]
+    [DataRow("missing")]
+    [DataRow("malformed bytes")]
+    [DataRow("invalid base64")]
+    [DataRow("wrong issuer")]
+    [DataRow("unversioned")]
+    public async Task LegacyProfileCredentialDisposition(string scenario)
+    {
+        using var remote = new LocalSignalWebSocket();
+        using var unused = new LocalSignalWebSocket();
+        await using var authenticated = ServiceTransportTests.OpenChat(remote, true);
+        await using var anonymous = ServiceTransportTests.OpenChat(unused, false);
+        var issuer = ServerSecretParams.Generate(new byte[32]);
+        var api = new ProfileService(authenticated, anonymous, issuer.GetPublicParams(),
+            new FakeTimeProvider(DateTimeOffset.UnixEpoch));
+        Task server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var request = await ServiceTransportTests.ReadRequestAsync(peer, token);
+            const string query = "?credentialType=expiringProfileKey";
+            string path = $"/v1/profile/{AccountId}";
+            var body = new JsonObject { ["avatar"] = "profile/avatar" };
+            if (scenario == "unversioned")
+                Assert.AreEqual(path, request.Path);
+            else
+            {
+                path += $"/{ProfileKey.GetVersion(Aci)}/";
+                StringAssert.StartsWith(request.Path, path);
+                StringAssert.EndsWith(request.Path, query);
+                string payload = request.Path[path.Length..^query.Length];
+                var credentialRequest = ProfileKeyCredentialRequest.Deserialize(Convert.FromHexString(payload));
+                if (scenario == "malformed bytes")
+                    body["credential"] = "AQI=";
+                else if (scenario == "invalid base64")
+                    body["credential"] = "**";
+                else if (scenario == "wrong issuer")
+                {
+                    var untrusted = ServerSecretParams.Generate(Enumerable.Repeat((byte)1, 32).ToArray());
+                    var issued = credentialRequest.Issue(untrusted, Aci, ProfileKey.GetCommitment(Aci), 2 * 86400, new byte[32]);
+                    body["credential"] = Convert.ToBase64String(issued.Serialize());
+                }
+            }
+            await ServiceTransportTests.ReplyAsync(peer, request, 200, body.ToJsonString(), token);
+        });
+
+        var profile = api.GetProfileAsync(Destination, scenario == "unversioned" ? null : ProfileKey,
+            requestCredential: true, cancellationToken: remote.Token);
+        if (scenario is "invalid base64" or "wrong issuer")
+        {
+            var error = await Assert.ThrowsExactlyAsync<MalformedServiceResponseException>(() => profile);
+            Assert.AreEqual(scenario == "invalid base64" ? "The profile credential is not valid base64." :
+                "The profile credential could not be verified.", error.Message);
+        }
+        else
+        {
+            var result = await profile;
+            Assert.IsTrue(result.CredentialRequested);
+            Assert.IsNull(result.Credential);
+            Assert.AreEqual("profile/avatar", result.Profile.Avatar);
+        }
         await server;
     }
 

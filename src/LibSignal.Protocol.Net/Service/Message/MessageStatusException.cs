@@ -5,6 +5,7 @@
 #nullable enable
 
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Service.Registration;
@@ -41,7 +42,35 @@ public enum MessageSendFailure
 /// <summary>The proof challenge issued by the service.</summary>
 /// <param name="Token">The opaque challenge token.</param>
 /// <param name="Options">The permitted proof methods.</param>
-public sealed record ProofRequiredResponse(string Token = "", IReadOnlyList<string>? Options = null);
+public sealed record ProofRequiredResponse(string Token = "", IReadOnlyList<string>? Options = null)
+{
+    /// <summary>The supported proof options advertised by the server, with duplicate options removed.</summary>
+    [JsonIgnore]
+    public IReadOnlySet<ProofChallengeOption> RecognizedOptions
+    {
+        get
+        {
+            var recognized = new HashSet<ProofChallengeOption>();
+            foreach (string option in Options ?? [])
+            {
+                if (option == "captcha")
+                    recognized.Add(ProofChallengeOption.Captcha);
+                else if (option == "pushChallenge")
+                    recognized.Add(ProofChallengeOption.PushChallenge);
+            }
+            return recognized;
+        }
+    }
+}
+
+/// <summary>Ways the client can satisfy a message send proof challenge.</summary>
+public enum ProofChallengeOption
+{
+    /// <summary>A CAPTCHA challenge.</summary>
+    Captcha,
+    /// <summary>A challenge sent to the client's push token.</summary>
+    PushChallenge,
+}
 
 /// <summary>A message send failure with the affected recipient and any structured server data.</summary>
 public sealed class MessageStatusException : ServiceStatusException

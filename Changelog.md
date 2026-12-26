@@ -27,6 +27,8 @@ Change history
 
   Distinguish malformed profile padding, and identify which encrypted legacy field failed to decode.
 
+  Preserve the legacy profile when its optional credential cannot be deserialized. Report verification failures for parsed credentials. Compare group candidates by service ID, surface banned join results and default omitted group credential and message device lists to empty.
+
   Deliver server-initiated chat requests with a response callback. Preserve absent bodies and the peer's close classification for subsequent sends.
 
   Complete the WebSocket close handshake before releasing the chat transport. End chat when a request or acknowledgment write fails, when HTTP/2 begins draining, or when the oldest tracked request stalls after a network interface change.

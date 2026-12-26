@@ -365,6 +365,8 @@ Use `ChatDiagnostics` to mask chat identifiers in application logs. Reserve `For
 
 Set `SignalNetworkOptions.WebSocketIdle` when you need separate deadlines for client inactivity, peer inactivity and disconnecting a silent peer. These deadlines use the configured `TimeProvider`. A message from the peer resets its idle deadline. Sending a message only resets the local idle deadline.
 
+For legacy profile requests, `ProfileAndCredential.CredentialRequested` records the requested mode even when the response has no usable credential. An invalid proof in a decoded credential returns an error. On a send with HTTP 428, use `ProofRequiredResponse.RecognizedOptions` to choose among the supported proof challenges.
+
 Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check.
 
 Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.

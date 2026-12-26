@@ -19,6 +19,7 @@ using LibSignal.Service.GroupsV2;
 using LibSignal.Service.Proto.Groups;
 using LibSignal.Service.Proto.Groups.Local;
 using LibSignal.ZkGroup;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Access = LibSignal.Service.Proto.Groups.AccessControl.Types.AccessRequired;
 using Actions = LibSignal.Service.Proto.Groups.GroupChange.Types.Actions;
@@ -39,6 +40,29 @@ public sealed class GroupsV2OperationsTests
     private static readonly ProfileKey Profile = new(Enumerable.Range(1, 32).Select(value => (byte)value).ToArray());
     private static readonly ServerSecretParams Server = ServerSecretParams.Generate(new byte[32]);
     private static readonly GroupsV2Operations Operations = new(new ClientZkOperations(Server.GetPublicParams()), 4);
+
+    /// <summary>Keeps candidate identity stable across credential updates and checks the exact expiry boundary.</summary>
+    [TestMethod]
+    public void CandidateIdentityAndCredentialValidity()
+    {
+        var invitee = new GroupCandidate(Bob.ToServiceId());
+        var credential = Issue(Bob);
+        var member = invitee.WithCredential(credential);
+        var expires = DateTimeOffset.FromUnixTimeSeconds((long)credential.ExpirationTime);
+        var clock = new FakeTimeProvider(expires.AddMilliseconds(-1));
+        Assert.AreEqual(invitee, member);
+        Assert.AreEqual(invitee.GetHashCode(), member.GetHashCode());
+        Assert.AreEqual(1, new HashSet<GroupCandidate> { invitee, member }.Count);
+        Assert.AreNotEqual(new GroupCandidate(Alice.ToServiceId()), member);
+        Assert.AreSame(credential, member.RequireCredential());
+        Assert.IsTrue(member.HasValidCredential(clock));
+        Assert.IsFalse(invitee.HasValidCredential(clock));
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.IsFalse(member.HasValidCredential(clock));
+        Assert.IsNull(member.WithoutCredential().Credential);
+        Assert.AreSame(invitee, invitee.WithoutCredential());
+        Assert.ThrowsExactly<InvalidOperationException>(invitee.RequireCredential);
+    }
 
     /// <summary>Checks the pinned schemas for fields that need decryption, application or conflict handling.</summary>
     [TestMethod]

@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Core;
@@ -21,16 +22,27 @@ namespace LibSignal.Service.Message;
 /// <summary>The result of sending a message to one account.</summary>
 /// <param name="NeedsSync">Whether to send a transcript to linked devices.</param>
 /// <param name="SentUnidentified">Whether the successful send used the anonymous socket.</param>
-public sealed record SendMessageResponse(bool NeedsSync, bool SentUnidentified);
+public sealed record SendMessageResponse(bool NeedsSync = false, [property: JsonIgnore] bool SentUnidentified = false);
 
 /// <summary>The extra and missing devices returned in a 409 response.</summary>
 /// <param name="MissingDevices">Devices missing from the requested fan-out.</param>
 /// <param name="ExtraDevices">Devices that should be removed from the requested fan-out.</param>
-public sealed record MismatchedDevices(IReadOnlyList<int>? MissingDevices, IReadOnlyList<int>? ExtraDevices);
+public sealed record MismatchedDevices(IReadOnlyList<int>? MissingDevices = null, IReadOnlyList<int>? ExtraDevices = null)
+{
+    /// <summary>The missing devices, empty when the response omits them.</summary>
+    public IReadOnlyList<int> MissingDevices { get; init; } = MissingDevices ?? [];
+
+    /// <summary>The extra devices, empty when the response omits them.</summary>
+    public IReadOnlyList<int> ExtraDevices { get; init; } = ExtraDevices ?? [];
+}
 
 /// <summary>The stale devices returned in a 410 response.</summary>
 /// <param name="StaleDevices">Devices whose session registration identifiers are stale.</param>
-public sealed record StaleDeviceList(IReadOnlyList<int>? StaleDevices);
+public sealed record StaleDeviceList(IReadOnlyList<int>? StaleDevices = null)
+{
+    /// <summary>The stale devices, empty when the response omits them.</summary>
+    public IReadOnlyList<int> StaleDevices { get; init; } = StaleDevices ?? [];
+}
 
 /// <summary>The mismatched devices for one group recipient.</summary>
 /// <param name="Uuid">The recipient service identifier.</param>

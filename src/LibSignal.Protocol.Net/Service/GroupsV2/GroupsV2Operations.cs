@@ -42,7 +42,35 @@ public sealed record ClientZkOperations(ServerPublicParams ServerPublicParams)
 /// <summary>A group candidate with an optional credential for direct membership.</summary>
 /// <param name="ServiceId">The identifier of the proposed member or invitee.</param>
 /// <param name="Credential">The profile credential if the candidate can be added directly.</param>
-public sealed record GroupCandidate(ServiceId ServiceId, ExpiringProfileKeyCredential? Credential = null);
+public sealed record GroupCandidate(ServiceId ServiceId, ExpiringProfileKeyCredential? Credential = null)
+{
+    /// <summary>Returns the profile key credential required for direct membership.</summary>
+    public ExpiringProfileKeyCredential RequireCredential() =>
+        Credential ?? throw new InvalidOperationException("The candidate has no profile key credential.");
+
+    /// <summary>Checks whether the candidate has an unexpired credential at the supplied time.</summary>
+    public bool HasValidCredential(TimeProvider? timeProvider = null)
+    {
+        long now = (timeProvider ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
+        return Credential is { } credential && (now < 0 || (ulong)now < credential.ExpirationTime);
+    }
+
+    /// <summary>Returns the candidate as an invitee without a profile key credential.</summary>
+    public GroupCandidate WithoutCredential() => Credential is null ? this : this with { Credential = null };
+
+    /// <summary>Returns the candidate with the supplied profile key credential.</summary>
+    public GroupCandidate WithCredential(ExpiringProfileKeyCredential credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        return this with { Credential = credential };
+    }
+
+    /// <summary>Compares candidates by service identifier.</summary>
+    public bool Equals(GroupCandidate? other) => other is not null && ServiceId == other.ServiceId;
+
+    /// <summary>Returns the hash of the candidate's service identifier.</summary>
+    public override int GetHashCode() => ServiceId.GetHashCode();
+}
 
 /// <summary>The encrypted state and optional avatar for creating a group.</summary>
 /// <param name="SecretParams">The group's secret parameters.</param>

@@ -48,14 +48,16 @@ public sealed class MessageEndpointTests
         {
             nameof(MessageApi.SendMessageAsync) => new("PUT", $"/v1/messages/{Recipient}?story=false",
                 $$"""{"destination":"{{Recipient}}","timestamp":123,"online":false,"urgent":true,"messages":[{"type":1,"destinationDeviceId":2,"destinationRegistrationId":7,"content":"YWJj"}]}""",
-                new(200, """{"needsSync":true}"""), async () => Assert.AreEqual(new SendMessageResponse(true, false),
+                new(200, """{"needsSync":true,"sentUnidentified":true}"""), async () => Assert.AreEqual(new SendMessageResponse(true, false),
                     await api.SendMessageAsync(recipient, 123, devices, false, cancellationToken: token)),
                 [
                     new(401, Failure: MessageSendFailure.Unauthorized), new(404, Failure: MessageSendFailure.UnregisteredRecipient),
                     new(409, """{"missingDevices":[3],"extraDevices":[8]}""", MessageSendFailure.MismatchedDevices),
+                    new(409, "{}", MessageSendFailure.MismatchedDevices),
                     new(410, """{"staleDevices":[2]}""", MessageSendFailure.StaleDevices),
+                    new(410, "{}", MessageSendFailure.StaleDevices),
                     new(413, Failure: MessageSendFailure.RateLimited), new(429, Failure: MessageSendFailure.RateLimited),
-                    new(428, """{"token":"challenge","options":["captcha","pushChallenge"]}""", MessageSendFailure.ProofRequired),
+                    new(428, """{"token":"challenge","options":["captcha","unknown","pushChallenge","captcha"]}""", MessageSendFailure.ProofRequired),
                     new(508, Failure: MessageSendFailure.ServerRejected), new(500)
                 ]),
             nameof(MessageApi.SendGroupMessageAsync) => new("PUT",
@@ -129,11 +131,20 @@ public sealed class MessageEndpointTests
                     Assert.AreEqual(recipient, failure.Recipient);
                     Assert.AreEqual(error.Failure.Value, failure.Failure);
                     if (error.Status == 409)
-                        CollectionAssert.AreEqual(new[] { 3 }, failure.MismatchedDevices!.MissingDevices!.ToArray());
+                    {
+                        CollectionAssert.AreEqual(error.Json == "{}" ? [] : new[] { 3 }, failure.MismatchedDevices!.MissingDevices.ToArray());
+                        CollectionAssert.AreEqual(error.Json == "{}" ? [] : new[] { 8 }, failure.MismatchedDevices.ExtraDevices.ToArray());
+                    }
                     if (error.Status == 410)
-                        CollectionAssert.AreEqual(new[] { 2 }, failure.StaleDevices!.StaleDevices!.ToArray());
+                        CollectionAssert.AreEqual(error.Json == "{}" ? [] : new[] { 2 }, failure.StaleDevices!.StaleDevices.ToArray());
                     if (error.Status == 428)
+                    {
                         Assert.AreEqual("challenge", failure.ProofRequired!.Token);
+                        CollectionAssert.AreEqual(new[] { "captcha", "unknown", "pushChallenge", "captcha" },
+                            failure.ProofRequired.Options!.ToArray());
+                        Assert.IsTrue(failure.ProofRequired.RecognizedOptions.SetEquals(
+                            [ProofChallengeOption.Captcha, ProofChallengeOption.PushChallenge]));
+                    }
                 }
             }
         }

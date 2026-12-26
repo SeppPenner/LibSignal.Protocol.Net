@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -61,7 +62,11 @@ public sealed class SignalServiceProfile
 /// <summary>A fetched profile and its verified profile credential, if requested and supplied.</summary>
 /// <param name="Profile">The profile metadata and encrypted values.</param>
 /// <param name="Credential">The locally verified credential.</param>
-public sealed record ProfileAndCredential(SignalServiceProfile Profile, ExpiringProfileKeyCredential? Credential);
+public sealed record ProfileAndCredential(SignalServiceProfile Profile, ExpiringProfileKeyCredential? Credential)
+{
+    /// <summary>Whether the caller requested a credential alongside the profile.</summary>
+    public bool CredentialRequested { get; init; }
+}
 
 /// <summary>Plaintext fields to encrypt when setting the account's profile.</summary>
 /// <param name="Name">The profile name.</param>
@@ -96,11 +101,6 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
                 path += "/" + Convert.ToHexStringLower(context.Request.Serialize()) + "?credentialType=expiringProfileKey";
             }
         }
-        else if (requestCredential)
-        {
-            throw new ArgumentException("A profile key is required to request a credential.", nameof(key));
-        }
-
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrEmpty(acceptedLanguages))
             headers.Add("Accept-Language", acceptedLanguages);
@@ -112,13 +112,13 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
             response = await unauthenticated.RequestAsync(HttpMethod.Get, path, headers: headers, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             if (response.StatusCode != 401)
-                return Decode(response, context);
+                return Decode(response, context, requestCredential);
             if (authorization.Header is { } sentHeader)
                 headers.Remove(sentHeader);
         }
         response = await authenticated.RequestAsync(HttpMethod.Get, path, headers: headers, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        return Decode(response, context);
+        return Decode(response, context, requestCredential);
     }
 
     /// <summary>Checks public identity key fingerprints and returns identities that have changed.</summary>
@@ -236,21 +236,46 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
         return new ProfileCipherInputStream(encrypted, key, leaveOpen: true);
     }
 
-    private ProfileAndCredential Decode(ChatResponse response, ProfileKeyCredentialRequestContext? context)
+    private ProfileAndCredential Decode(ChatResponse response, ProfileKeyCredentialRequestContext? context,
+        bool requestCredential)
     {
         if (response.StatusCode is not (200 or 202 or 204))
             throw LegacyServiceStatusException.Map(response);
         var profile = ServiceResponseMapper.ReadJson<SignalServiceProfile>(response.Body);
-        if (context is null || profile.Credential is null)
-            return new(profile, null);
+        var result = new ProfileAndCredential(profile, null) { CredentialRequested = requestCredential };
+        if (profile.Credential is null)
+            return result;
+
+        byte[] bytes;
+        try
+        {
+            bytes = ServiceResponseMapper.DecodeBase64(profile.Credential);
+        }
+        catch (FormatException error)
+        {
+            throw new MalformedServiceResponseException("The profile credential is not valid base64.", error);
+        }
+
+        if (context is null)
+            return result;
+
+        ExpiringProfileKeyCredentialResponse credential;
+        try
+        {
+            credential = ExpiringProfileKeyCredentialResponse.Deserialize(bytes);
+        }
+        catch (Exception error) when (error is FormatException or CryptographicException or System.IO.InvalidDataException)
+        {
+            Trace.TraceWarning("The profile contains an invalid credential response.");
+            return result;
+        }
 
         try
         {
-            var credential = ExpiringProfileKeyCredentialResponse.Deserialize(ServiceResponseMapper.DecodeBase64(profile.Credential));
             long now = (timeProvider ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
-            return new(profile, context.Receive(server, credential, checked((ulong)now)));
+            return result with { Credential = context.Receive(server, credential, checked((ulong)now)) };
         }
-        catch (Exception error) when (error is FormatException or CryptographicException or System.IO.InvalidDataException)
+        catch (Exception error) when (error is CryptographicException or System.IO.InvalidDataException)
         {
             throw new MalformedServiceResponseException("The profile credential could not be verified.", error);
         }

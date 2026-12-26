@@ -57,16 +57,18 @@ public sealed class StorageEndpointTests
             {
                 StringAssert.Contains(upgrade, "Basic ZGV2aWNlOnNlY3JldA==");
                 using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", serverToken);
-                foreach (uint status in new uint[] { 200, 429 })
+                int requests = auth ? 2 : 3;
+                for (int index = 0; index < requests; index++)
                 {
                     var request = await ServiceTransportTests.ReadRequestAsync(peer, serverToken);
                     Assert.AreEqual("GET", request.Verb);
                     Assert.AreEqual(auth ? "/v1/storage/auth" :
                         "/v1/certificate/auth/group?redemptionStartSeconds=0&redemptionEndSeconds=604800&v101=true", request.Path);
                     Assert.IsFalse(request.HasBody);
-                    await ServiceTransportTests.ReplyAsync(peer, request, status,
+                    await ServiceTransportTests.ReplyAsync(peer, request, index == requests - 1 ? 429u : 200u,
                         auth ? """{"username":"store","password":"key"}""" :
-                            """{"credentials":[{"credential":"AQ","redemptionTime":0}]}""", serverToken, "Retry-After: 6");
+                            index == 0 ? """{"credentials":[{"credential":"AQ","redemptionTime":0}]}""" : "{}",
+                        serverToken, "Retry-After: 6");
                 }
             });
             if (auth)
@@ -77,7 +79,14 @@ public sealed class StorageEndpointTests
             }
             else
             {
-                Assert.AreEqual(0UL, (await groups.GetCredentialsAsync(0, token)).Credentials!.Single().RedemptionTime);
+                var issued = await groups.GetCredentialsAsync(0, token);
+                var first = issued.Credentials.Single();
+                Assert.AreEqual(0UL, first.RedemptionTime);
+                CollectionAssert.AreEqual(new byte[] { 1 }, first.Credential);
+                Assert.IsEmpty(issued.CallLinkAuthCredentials);
+                var omitted = await groups.GetCredentialsAsync(0, token);
+                Assert.IsEmpty(omitted.Credentials);
+                Assert.IsEmpty(omitted.CallLinkAuthCredentials);
                 var error = await Assert.ThrowsExactlyAsync<ServiceStatusException>(() => groups.GetCredentialsAsync(0, token));
                 Assert.AreEqual(429, error.StatusCode);
             }
@@ -144,6 +153,8 @@ public sealed class StorageEndpointTests
                 new(200, new GroupJoinInfo { Version = 23 }.ToByteArray()),
                 async _ => Assert.AreEqual(23U, (await groups.GetJoinInfoAsync(groupAuth, new byte[] { 1, 2 }, token)).Version),
                 [new(403, Group: GroupFailure.Forbidden, Headers: "X-Signal-Forbidden-Reason: revoked\r\n"),
+                    new(403, Group: GroupFailure.Forbidden, Headers: "X-Signal-Forbidden-Reason: BaNnEd\r\n"),
+                    new(403, Group: GroupFailure.Forbidden),
                     new(423, Group: GroupFailure.Terminated), MissingTimestamp]),
             nameof(GroupsV2Api.GetExternalCredentialAsync) => new("GET", "/v2/groups/token", groupAuth.Value, null,
                 new(200, new ExternalGroupCredential { Token = "credential" }.ToByteArray()),
@@ -190,7 +201,12 @@ public sealed class StorageEndpointTests
                     if (groupFailure == GroupFailure.PatchRejected)
                         Assert.AreEqual("revision", ((GroupStatusException)error).ServerDetail);
                     if (groupFailure == GroupFailure.Forbidden)
-                        Assert.AreEqual("revoked", ((GroupStatusException)error).ServerDetail);
+                    {
+                        var forbidden = (GroupStatusException)error;
+                        string? detail = string.IsNullOrEmpty(reply.Headers) ? null : reply.Headers.Split(':', 2)[1].Trim();
+                        Assert.AreEqual(detail, forbidden.ServerDetail);
+                        Assert.AreEqual(detail == "BaNnEd", forbidden.IsBanned);
+                    }
                 }
                 else
                     Assert.AreEqual(typeof(ServiceStatusException), error.GetType());

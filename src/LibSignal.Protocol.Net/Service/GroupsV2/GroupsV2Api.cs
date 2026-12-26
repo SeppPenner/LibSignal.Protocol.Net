@@ -48,8 +48,15 @@ public sealed record TemporalCredential(byte[] Credential, ulong RedemptionTime)
 /// <summary>Credentials issued for the requested period.</summary>
 /// <param name="Credentials">The group authentication credentials.</param>
 /// <param name="CallLinkAuthCredentials">The call-link authentication credentials.</param>
-public sealed record CredentialResponse(IReadOnlyList<TemporalCredential>? Credentials,
-    IReadOnlyList<TemporalCredential>? CallLinkAuthCredentials);
+public sealed record CredentialResponse(IReadOnlyList<TemporalCredential>? Credentials = null,
+    IReadOnlyList<TemporalCredential>? CallLinkAuthCredentials = null)
+{
+    /// <summary>The group authentication credentials, empty when the response omits them.</summary>
+    public IReadOnlyList<TemporalCredential> Credentials { get; init; } = Credentials ?? [];
+
+    /// <summary>The call-link authentication credentials, empty when the response omits them.</summary>
+    public IReadOnlyList<TemporalCredential> CallLinkAuthCredentials { get; init; } = CallLinkAuthCredentials ?? [];
+}
 
 /// <summary>A page of encrypted group changes and its optional pagination range.</summary>
 /// <param name="Changes">The encrypted group states and changes.</param>
