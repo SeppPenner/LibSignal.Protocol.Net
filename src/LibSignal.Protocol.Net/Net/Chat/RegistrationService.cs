@@ -11,6 +11,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading;
@@ -193,6 +194,13 @@ public sealed class RegistrationService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(attributes);
         ArgumentNullException.ThrowIfNull(aciKeys);
         ArgumentNullException.ThrowIfNull(accountPassword);
+        if (method.RequiresRecoveryPassword && attributes.RecoveryPassword.IsEmpty)
+            throw new ArgumentException("Registration without a phone number requires a recovery password.", nameof(attributes));
+        if (phoneIdentity is null && method.NeedsTemporaryPni)
+        {
+            using var random = RandomNumberGenerator.Create();
+            phoneIdentity = RegistrationPhoneIdentity.GenerateTemporary(random);
+        }
         var accountAttributes = new Dictionary<string, object>
         {
             ["fetchesMessages"] = notifications is null,

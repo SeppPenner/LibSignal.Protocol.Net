@@ -22,6 +22,8 @@ The same package includes the Signal-Android v8.40.2 service schemas under `LibS
 
 `SignalServiceAccountManager` combines prekey refresh, linking, verified number changes, username links, versioned profiles, contact discovery, and PIN recovery with the service APIs. `ServiceRegistrationSession` handles verification challenges and code submission before phone registration. `LinkedDeviceTransfer` exchanges encrypted message backup archives during linking.
 
+`LibSignal.Net.RegistrationService` also supports registration by receipt and numberless recovery by ACI and recovery password.
+
 `LibSignal.Media` validates MP4 layout and can move presentation metadata ahead of media data for streaming. It also checks WebP chunk layout and lossless prefix codes. `AttachmentPreparation` runs these sanitizers before encrypting supported media for upload.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/LibSignal.Protocol.Net.svg)](https://github.com/SeppPenner/LibSignal.Protocol.Net/issues)

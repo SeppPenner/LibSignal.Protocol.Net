@@ -69,6 +69,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Apply the requested long-poll timeout to the framed chat request. Preserve HTTP 204 as a poll that expired before a result was available.
 - Keep the Android WebSocket call-quality survey in its service schema with microsecond timestamps. Keep login purchase and username lookup requests anonymous.
 - Preserve null field presence, explicit Basic credentials and proof selection in the current Android registration requests. Anonymous session requests must omit the device's ambient credentials.
+- Keep the legacy WebSocket registration deadline on the in-flight request. Require a recovery password for numberless registration and recovery, and generate temporary signed phone identity keys for recovery by ACI when omitted.
 - Reuse `LibSignal.Net` for chat framing, gRPC, TLS, and attested enclave connections. Preserve the originating connection on delivery acknowledgements. Exercise service request shapes and replies with in-process loopback services.
 - Publish WebSocket state transitions in order, share the active connection attempt among queued callers, and defer idle shutdown while identified deliveries are outstanding.
 - Send subscriber and payment requests over the unauthenticated WebSocket. Preserve donation permits on their intended requests and retain status details when decoding payment failures. Derive donation endpoint cases from the public API surface.

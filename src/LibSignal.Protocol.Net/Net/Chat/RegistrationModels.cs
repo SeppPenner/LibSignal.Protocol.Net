@@ -4,9 +4,12 @@
 #nullable enable
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using LibSignal.Core;
+using LibSignal.Protocol;
 using LibSignal.ZkGroup;
 
 namespace LibSignal.Net;
@@ -80,7 +83,37 @@ public sealed record RegistrationKeys(PublicKey IdentityKey, RegistrationPreKey 
 /// <summary>The registration ID and keys for a phone number identity.</summary>
 /// <param name="RegistrationId">The PNI registration ID.</param>
 /// <param name="Keys">The identity and signed prekeys for the PNI.</param>
-public sealed record RegistrationPhoneIdentity(ushort RegistrationId, RegistrationKeys Keys);
+public sealed record RegistrationPhoneIdentity(ushort RegistrationId, RegistrationKeys Keys)
+{
+    internal static RegistrationPhoneIdentity GenerateTemporary(RandomNumberGenerator random)
+    {
+        var identity = KeyPair.Generate(random);
+        var signed = Sign(KeyPair.Generate(random).PublicKey.Serialize());
+        var lastResort = Sign(KemKeyPair.Generate(KemKeyType.Kyber1024, random).PublicKey.Serialize());
+        ushort registrationId = (ushort)(1 + SampleId(16_380));
+        return new RegistrationPhoneIdentity(registrationId, new RegistrationKeys(identity.PublicKey, signed, lastResort));
+
+        RegistrationPreKey Sign(byte[] publicKey)
+        {
+            byte[] signature = identity.CalculateSignature(publicKey, random);
+            return new RegistrationPreKey(SampleId(0xff_ffff), publicKey, signature);
+        }
+
+        uint SampleId(uint upperExclusive)
+        {
+            uint cutoff = uint.MaxValue - uint.MaxValue % upperExclusive;
+            Span<byte> bytes = stackalloc byte[sizeof(uint)];
+            uint value;
+            do
+            {
+                random.GetBytes(bytes);
+                value = BinaryPrimitives.ReadUInt32LittleEndian(bytes);
+            }
+            while (value >= cutoff);
+            return value % upperExclusive;
+        }
+    }
+}
 
 /// <summary>The account attributes installed when registering.</summary>
 public sealed class RegistrationAccountAttributes
@@ -115,16 +148,21 @@ public sealed class RegistrationAccountAttributes
 /// <summary>The verification method used when creating or recovering an account.</summary>
 public sealed class AccountRegistrationMethod
 {
-    private AccountRegistrationMethod(string username, string field, object? value)
+    private AccountRegistrationMethod(string username, string field, object? value,
+        bool requiresRecoveryPassword = false, bool needsTemporaryPni = false)
     {
         Username = username;
         Field = field;
         Value = value;
+        RequiresRecoveryPassword = requiresRecoveryPassword;
+        NeedsTemporaryPni = needsTemporaryPni;
     }
 
     internal string Username { get; }
     internal string Field { get; }
     internal object? Value { get; }
+    internal bool RequiresRecoveryPassword { get; }
+    internal bool NeedsTemporaryPni { get; }
 
     /// <summary>Registers a phone number verified by a registration session.</summary>
     public static AccountRegistrationMethod FromSession(E164 number, RegistrationSessionId session)
@@ -143,13 +181,14 @@ public sealed class AccountRegistrationMethod
 
     /// <summary>Recovers an account using its ACI and registration recovery password.</summary>
     public static AccountRegistrationMethod RecoverAccount(Aci aci) =>
-        new(aci.ToString(), "recoveryPassword", null);
+        new(aci.ToString(), "recoveryPassword", null, requiresRecoveryPassword: true, needsTemporaryPni: true);
 
     /// <summary>Registers without a phone number by redeeming a receipt credential.</summary>
     public static AccountRegistrationMethod RedeemReceipt(ReceiptCredentialPresentation presentation)
     {
         ArgumentNullException.ThrowIfNull(presentation);
-        return new AccountRegistrationMethod("__no_number__", "receiptCredentialPresentation", presentation.Serialize());
+        return new AccountRegistrationMethod("__no_number__", "receiptCredentialPresentation", presentation.Serialize(),
+            requiresRecoveryPassword: true);
     }
 }
 

@@ -357,6 +357,8 @@ Low-level readers can handle additional server requests through `ChatServerReque
 
 Use `RegistrationService` to create or resume a phone verification session, respond to challenges, request or submit a code, and install identity keys through `RegisterAccountAsync`. If a request returns `RegistrationException`, its `Session` property carries the recovered state when the service includes it.
 
+Use `AccountRegistrationMethod.RedeemReceipt` to register without a phone number and `RecoverAccount` to recover by ACI. Both methods require a recovery password. Recovery by ACI generates the temporary signed PNI material when the caller omits it. Registration allows 30 seconds for an in-flight request after connection establishment and closes an idle connection after 90 seconds.
+
 Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check.
 
 Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.

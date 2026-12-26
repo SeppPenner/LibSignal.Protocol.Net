@@ -411,13 +411,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `fake_pni_keys_should_be_verifiable_by_server` | open | Body comparison pending. |
-| `fake_pni_keys_do_not_reuse_ids` | open | Body comparison pending. |
-| `register_account_without_number_rejects_empty_recovery_password` | open | Body comparison pending. |
-| `create_session` | open | Body comparison pending. |
-| `resume_session` | open | Body comparison pending. |
-| `resume_session_and_make_requests` | open | Body comparison pending. |
-| `session_state_is_cached_from_error_responses` | open | Body comparison pending. |
+| `fake_pni_keys_should_be_verifiable_by_server` | ported | `RegistrationServiceTests.OriginalTemporaryPniSignatures` reads both generated public keys from the actual recovery request, verifies their signatures and checks the original registration and prekey ID limits. |
+| `fake_pni_keys_do_not_reuse_ids` | ported | `RegistrationServiceTests.OriginalTemporaryPniIdReuse` checks the three original ID comparisons across successive generations with seeded randomness. |
+| `register_account_without_number_rejects_empty_recovery_password` | ported | `RegistrationServiceTests.OriginalNumberlessRecoveryPassword` rejects the original empty password and valid receipt before connecting, and checks the same precondition for recovery by ACI. |
+| `create_session` | ported | `RegistrationServiceTests.OriginalRegistrationWorkflow` sends the exact minimal create frame for +18005550101 and checks ID, request permission and all other initial fields. |
+| `resume_session` | ported | `RegistrationServiceTests.OriginalRegistrationWorkflow` resumes abcabc with the exact bodyless GET and checks that the original state is cached. |
+| `resume_session_and_make_requests` | ported | `RegistrationServiceTests.OriginalRegistrationWorkflow` uses the same connection for the exact resume GET and captcha PATCH with request IDs 0 and 1 and checks that verification becomes true. |
+| `session_state_is_cached_from_error_responses` | ported | `RegistrationServiceTests.OriginalRegistrationErrorState` checks the original 418, 409 and two 429 replies, the 60-second retry header and all four replacement cache states. |
 
 ### `rust/net/chat/src/stream_util.rs`
 

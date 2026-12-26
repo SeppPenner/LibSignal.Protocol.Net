@@ -11,6 +11,8 @@ Change history
 
   Add account registration and linking workflows, device-name encryption, prekey refresh, number-change preparation, and helpers for username links, encrypted profiles, contact discovery and PIN recovery.
 
+  Match the legacy WebSocket registration payloads, preserve session state from error replies, and generate temporary signed phone identity keys for numberless recovery. Require a recovery password for numberless registration and recovery. Start the registration request deadline after establishing the connection.
+
   Add service result observers that follow transformations and a fetch wrapper that preserves application failures as result values.
 
   Report a closed delivery connection as an I/O failure when acknowledging a chat message. Keep the acknowledgement bound to the original connection.
