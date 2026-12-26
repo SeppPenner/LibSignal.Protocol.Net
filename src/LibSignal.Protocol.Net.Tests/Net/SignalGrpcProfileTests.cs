@@ -62,15 +62,19 @@ public sealed partial class SignalGrpcServiceTests
                 result.PaymentAddress = ByteString.CopyFrom([171, 205, 225, 35]);
                 break;
         }
-        result.Etag = ByteString.CopyFromUtf8("ignored");
-        Assert.AreEqual(expected, Convert.ToBase64String(SignalProfileData.ComputeEtag(result)));
+        foreach (ByteString etag in new[] { ByteString.Empty, ByteString.CopyFromUtf8("etag") })
+        {
+            result.Etag = etag;
+            Assert.AreEqual(expected, Convert.ToBase64String(SignalProfileData.ComputeEtag(result)));
+        }
     }
 
     /// <summary>Fetches a profile encrypted with the upstream v2 format and verifies its fields and ciphertext hash.</summary>
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task GetProfileV2Vector(bool anonymous)
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(false, false)]
+    public async Task GetProfileV2Vector(bool anonymous, bool includeEtag)
     {
         var aci = new Aci(new Guid(Enumerable.Repeat((byte)0xac, 16).ToArray()));
         var key = new ProfileKey(Enumerable.Repeat((byte)0x23, 32).ToArray());
@@ -92,8 +96,14 @@ public sealed partial class SignalGrpcServiceTests
             "HQDrTEVZnq6N0X3kkDnvgScjGqAVaAP1vD4CDdUoRjyLj7O88lBuzLwJToSQC9g6S7xi/H8Yk0odEt" +
             "fgDNC8802Y6OnT13LsOdV/lds0s+GZzi5uz2i5sEZcCy8mKlR0oOLr8Psi7pW2ai16W+E+iMwvffrI" +
             "+jQBqKmuiyr5Syt8Pvx3OwWzjeOh46y3PlQ6dLpHM90ws63IIDmlJNtoJxzX+/9l9EbMmMA0/gi");
-        var result = new Profile.ProfileResult { Data = data, PaymentAddress = payment, AccountInfo = SampleProfileAccount() };
-        result.Etag = ByteString.CopyFrom(anonymous ? new byte[10] : SignalProfileData.ComputeEtag(result));
+        var account = new Profile.AccountInfo
+        {
+            IdentityKey = ProfileFixturePublicKey("b3be8fa397bf8a098c30ee869f324c172fe42529b05c51ccf04eec037ba12b97"),
+            UnidentifiedAccessKeyFingerprint = ByteString.CopyFrom(Enumerable.Repeat((byte)0x0d, 32).ToArray()),
+        };
+        var result = new Profile.ProfileResult { Data = data, PaymentAddress = payment, AccountInfo = account };
+        if (includeEtag)
+            result.Etag = ByteString.CopyFrom(anonymous ? new byte[10] : SignalProfileData.ComputeEtag(result));
         var expectedRequest = new Profile.GetProfileRequest
         {
             AccountIdentifier = ChatConnection.ToGrpcServiceId(aci.ToServiceId()), Version = ByteString.CopyFrom(key.GetVersion(aci).Bytes),
@@ -116,7 +126,11 @@ public sealed partial class SignalGrpcServiceTests
         Assert.AreEqual(AvatarCdn + "abcd", fetched.Profile.AvatarUrl);
         Assert.AreEqual(true, fetched.Profile.PhoneNumberSharing);
         Assert.AreEqual(ByteString.CopyFrom(Enumerable.Repeat((byte)0xec, 128).ToArray()), fetched.Profile.PaymentAddress);
-        Assert.AreEqual(anonymous ? null : result.Etag, fetched.Etag);
+        Assert.AreEqual(account.IdentityKey, ByteString.CopyFrom(fetched.IdentityKey.Serialize()));
+        Assert.AreEqual(account.UnidentifiedAccessKeyFingerprint, fetched.UnidentifiedAccessKeyFingerprint);
+        Assert.IsFalse(fetched.UnrestrictedUnidentifiedAccess);
+        Assert.IsEmpty(fetched.Profile.BadgeIds!);
+        Assert.AreEqual(anonymous || !includeEtag ? null : result.Etag, fetched.Etag);
         Assert.AreEqual(ByteString.CopyFrom(SHA256.HashData(data.Span)), fetched.V2DataHash);
     }
 

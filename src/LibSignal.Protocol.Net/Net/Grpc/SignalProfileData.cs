@@ -241,35 +241,36 @@ internal static class SignalProfileData
     internal static byte[] ComputeEtag(Profile.ProfileResult result)
     {
         var account = result.AccountInfo ?? new Profile.AccountInfo();
-        var hash = new CShakeDigest(256, "TupleHash"u8.ToArray(), "ProfileETag/v1"u8.ToArray());
-        Add(result.Data.Span);
-        Add(result.PaymentAddress.Span);
-        Add(account.IdentityKey.Span);
-        Add(account.UnidentifiedAccessKeyFingerprint.Span);
-        Add([account.UnrestrictedUnidentifiedAccess ? (byte)1 : (byte)0]);
-        Span<byte> count = stackalloc byte[4];
+        var count = new byte[4];
         BinaryPrimitives.WriteInt32BigEndian(count, account.BadgeIds.Count);
-        Add(count);
         var badges = account.BadgeIds.Select(Utf8.GetBytes).ToArray();
         Array.Sort(badges, (first, second) => first.AsSpan().SequenceCompareTo(second));
-        foreach (byte[] badge in badges)
-            Add(badge);
-        hash.BlockUpdate([80, 1]);
-        var etag = new byte[10];
-        hash.OutputFinal(etag);
-        return etag;
+        return ComputeEtagTuple(
+        [
+            result.Data.Memory, result.PaymentAddress.Memory, account.IdentityKey.Memory,
+            account.UnidentifiedAccessKeyFingerprint.Memory, new byte[] { account.UnrestrictedUnidentifiedAccess ? (byte)1 : (byte)0 },
+            count, .. badges.Select(badge => (ReadOnlyMemory<byte>)badge),
+        ]);
+    }
 
-        void Add(ReadOnlySpan<byte> element)
+    internal static byte[] ComputeEtagTuple(ReadOnlySpan<ReadOnlyMemory<byte>> parts)
+    {
+        var hash = new CShakeDigest(256, "TupleHash"u8.ToArray(), "ProfileETag/v1"u8.ToArray());
+        Span<byte> length = stackalloc byte[9];
+        foreach (ReadOnlyMemory<byte> element in parts)
         {
-            Span<byte> length = stackalloc byte[9];
             BinaryPrimitives.WriteUInt64BigEndian(length[1..], (ulong)element.Length * 8);
             int start = 1;
             while (start < 8 && length[start] == 0)
                 start++;
             length[start - 1] = (byte)(9 - start);
             hash.BlockUpdate(length[(start - 1)..]);
-            hash.BlockUpdate(element);
+            hash.BlockUpdate(element.Span);
         }
+        hash.BlockUpdate([80, 1]);
+        var etag = new byte[10];
+        hash.OutputFinal(etag);
+        return etag;
     }
 
     private static ByteString EncodeLegacyString(ReadOnlySpan<byte> key, string value, ReadOnlySpan<int> sizes)

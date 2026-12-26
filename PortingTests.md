@@ -271,13 +271,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `allowed_size_slices_are_sorted` | open | Body comparison pending. |
+| `allowed_size_slices_are_sorted` | covered | `SignalGrpcServiceTests.OriginalProfileSizeBuckets` checks the emitted legacy lengths at the ordered name and about bucket boundaries and the fixed emoji, sharing and payment lengths. The managed codec selects buckets directly. |
 | `padding_roundtrip` | ported | `SignalGrpcServiceTests.OriginalProfilePaddingRoundTrip` checks three independently seeded inputs at every size from zero through three complete 255-byte blocks, including the mandatory extra padding byte or block. |
-| `test_tuple_hash` | open | Body comparison pending. |
-| `etag_test_vectors` | open | Body comparison pending. |
-| `successful_roundtrip` | open | Body comparison pending. |
-| `android_test_vector` | open | Body comparison pending. |
-| `profile_v2_test_vector` | open | Body comparison pending. |
+| `test_tuple_hash` | ported | `SignalGrpcServiceTests.OriginalProfileTupleHash` checks the original zero-, one- and two-element vectors, including their 80-bit output. |
+| `etag_test_vectors` | ported | `SignalGrpcServiceTests.ProfileEtagMatchesServer` checks each original vector with both empty and populated input ETags. |
+| `successful_roundtrip` | ported | `SignalGrpcServiceTests.OriginalProfileRoundTrip` checks both wire formats with the four original profile inputs, exact request lengths, expected version and data hash, and decoded account metadata. |
+| `android_test_vector` | ported | `SignalGrpcServiceTests.OriginalAndroidProfileV1` decrypts all five original Android ciphertexts and checks the corresponding plaintext, account fields and absent V2 metadata. |
+| `profile_v2_test_vector` | ported | `SignalGrpcServiceTests.GetProfileV2Vector` replays the original V2 profile and payment ciphertext with the original empty ETag and checks every profile and account field. It also checks a valid ETag and an invalid ETag. |
 | `test_profile_decode_invalid_protobuf` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` authenticates and decrypts the original thirteen 0xff bytes and checks the protobuf-specific decode failure. |
 | `test_profile_decode_empty_encrypted_profile` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` authenticates an empty encrypted payload and checks its missing-padding diagnostic. |
 | `test_profile_decode_zero_padded` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` checks the original [1,2,3,0] payload fails specifically on zero padding. |
