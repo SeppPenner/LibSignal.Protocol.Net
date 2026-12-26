@@ -339,7 +339,27 @@ sent to the source device. Schedule the account maintenance indicated by
 `ResetLinkedDeviceSession` identifies the linked device through `Metadata`.
 
 Set `SignalServiceAttachmentStream.IsFastStart` for fast-start attachments to
-include an incremental MAC in the sent pointer.
+include an incremental MAC in the sent pointer. Call
+`AttachmentUploader.CreateResumableUploadSpecAsync` to allocate and persist an
+upload before sending any ciphertext.
+
+`GroupMessageService.SendAsync` routes V2 group and story payloads using the
+endorsements and sender-key rotation supplied by `IGroupMessageSendState`.
+Pass the returned results to `SentTranscripts.ForMessage` to build a V2 sync
+transcript. For a story recipient update, use `SentTranscripts.ForStory`.
+
+## Manage profile and archive state
+
+Use `ProfileRepository.FetchProfilesAsync` for batches of legacy profile
+lookups. It returns successful profiles, unregistered accounts and work that
+can be retried. `ProfileServiceV2` coordinates profile reads and writes over
+gRPC, avatar actions and conditional badge retrieval.
+
+Implement `IArchiveCacheStore` to persist backup initialization, credential
+batches and CDN read credentials for an account. Use
+`ArchiveService.RefreshServiceCredentialsIfNecessaryAsync` from your
+background schedule and `GetMessageBackupFileLocationAsync` to resolve the
+message archive and its CDN credentials.
 
 ## Provision a secondary device
 

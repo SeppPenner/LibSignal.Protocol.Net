@@ -166,7 +166,8 @@ public sealed class KeysApi(SignalWebSocket authenticated, SignalWebSocket unaut
             .ConfigureAwait(false);
         if (response.StatusCode == 409)
             throw new RepeatedUseKeysMismatchException(response);
-        ServiceResponseMapper.EnsureStatus(response, 200);
+        if (response.StatusCode is < 200 or >= 300)
+            ServiceResponseMapper.EnsureStatus(response, 200);
     }
 
     private async Task<IReadOnlyList<PreKeyBundle>> FetchAsync(ServiceId destination, string device,

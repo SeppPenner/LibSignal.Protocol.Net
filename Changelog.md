@@ -13,6 +13,8 @@ Change history
 
   Add store-aware provisioning overloads, retry archive publication and polling, retain profiles when credential proof verification fails, and parse username links in shared text.
 
+  Reconcile the Android network production inventory. Add app-facing group routing and V2 transcripts, profile batch and V2 workflows, archive credential caching, resumable upload allocation, and PIN validation.
+
   Queue sender-key distributions with a fresh timestamp and restore missing primary sessions before group fan-out.
 
   Add stream overloads for opening and validating encrypted backups with bounded memory. Validate the first gzip member, preserve avatar URL path semantics, match canonical group update JSON, and scrub optional payment amounts and fees.

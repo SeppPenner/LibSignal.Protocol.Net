@@ -91,6 +91,7 @@ public sealed class AccountWorkflowTests
         Assert.AreEqual(link, UsernameLinkComponents.Parse(url + " thanks"));
         Assert.AreEqual(link, UsernameLinkComponents.Parse(url + "?x=1"));
         Assert.AreEqual(link, UsernameLinkComponents.Parse(url.Replace("https://", "http://")));
+        Assert.AreEqual(link, UsernameLinkComponents.Parse(url.Replace("signal.me", "signal-me")));
         Assert.AreEqual(link, UsernameLinkComponents.Parse(url[8..].Replace("/#eu/", "#eu/")));
         Assert.IsNull(UsernameLinkComponents.Parse(url.Replace("signal.me", "signal.me.invalid")));
         Assert.IsNull(UsernameLinkComponents.Parse(url[..^1]));
@@ -344,7 +345,10 @@ public sealed class AccountWorkflowTests
 
     /// <summary>Rotates both repeated-use keys after an unmapped consistency status.</summary>
     [TestMethod]
-    public async Task ForcedRefreshRotatesAfterUnmappedConsistencyStatus()
+    [DataRow(422, true)]
+    [DataRow(429, true)]
+    [DataRow(503, false)]
+    public async Task ForcedRefreshRotatesAfterUnmappedConsistencyStatus(int status, bool inconsistent)
     {
         var clock = new FakeTimeProvider(Now);
         var identity = PreparedDeviceIdentity.Generate(timeProvider: clock);
@@ -353,13 +357,23 @@ public sealed class AccountWorkflowTests
         var metadata = new InMemoryPreKeyRefreshStateStore();
         var original = identity.CreateRegisteredPreKeyState();
         await metadata.SaveAsync(Aci.ToServiceId(), original);
-        var transport = new PreKeyTransport { Counts = new(100, 100), UnknownStatus = ServiceIdKind.Aci };
-        await new PreKeyRefreshService(transport, metadata, clock).RefreshAsync(new InMemorySignalServiceDataStore(Aci, account), force: true);
-
-        CollectionAssert.AreEqual(new[] { "ec", "kem", "signed", "last" }, transport.Uploads.Select(UploadKind).ToArray());
+        var transport = new PreKeyTransport { Counts = new(100, 100), UnknownStatus = status };
+        var service = new PreKeyRefreshService(transport, metadata, clock);
+        var stores = new InMemorySignalServiceDataStore(Aci, account);
+        if (inconsistent)
+        {
+            await service.RefreshAsync(stores, force: true);
+            CollectionAssert.AreEqual(new[] { "ec", "kem", "signed", "last" }, transport.Uploads.Select(UploadKind).ToArray());
+        }
+        else
+        {
+            var failure = await Assert.ThrowsExactlyAsync<ServiceStatusException>(() => service.RefreshAsync(stores, force: true));
+            Assert.AreEqual(status, failure.StatusCode);
+            Assert.IsEmpty(transport.Uploads);
+        }
         var refreshed = (await metadata.LoadAsync(Aci.ToServiceId()))!;
-        Assert.AreNotEqual(original.ActiveSignedEc, refreshed.ActiveSignedEc);
-        Assert.AreNotEqual(original.ActiveLastResort, refreshed.ActiveLastResort);
+        Assert.AreEqual(inconsistent, original.ActiveSignedEc != refreshed.ActiveSignedEc);
+        Assert.AreEqual(inconsistent, original.ActiveLastResort != refreshed.ActiveLastResort);
     }
 
     /// <summary>Exercises the upstream force flag, recent refresh gate, consistency mismatch and partial upload cases.</summary>
@@ -474,7 +488,7 @@ public sealed class AccountWorkflowTests
         internal Func<PreKeyUpload, bool>? RejectUpload { get; set; }
         internal ServiceIdKind? CountsFailure { get; init; }
         internal ServiceIdKind? Mismatch { get; init; }
-        internal ServiceIdKind? UnknownStatus { get; init; }
+        internal int? UnknownStatus { get; init; }
         internal List<ServiceIdKind> ConsistencyChecks { get; } = [];
 
         public Task SetPreKeysAsync(PreKeyUpload upload, CancellationToken cancellationToken = default)
@@ -490,8 +504,8 @@ public sealed class AccountWorkflowTests
             KyberPreKeyRecord lastResortPreKey, CancellationToken cancellationToken = default)
         {
             ConsistencyChecks.Add(identityType);
-            if (identityType == UnknownStatus)
-                return Task.FromException(new ServiceStatusException(new ChatResponse(422, null, [], null)));
+            if (UnknownStatus is { } status)
+                return Task.FromException(new ServiceStatusException(new ChatResponse(status, null, [], null)));
             return identityType == Mismatch
                 ? Task.FromException(new RepeatedUseKeysMismatchException(new ChatResponse(409, null, [], null)))
                 : Task.CompletedTask;

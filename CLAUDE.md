@@ -75,7 +75,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Keep account, storage, groups and CDN authorization scoped to their intended requests. Route signed upload locations through the configured CDN authority, and validate both acknowledged upload offsets and resumed download ranges.
 - Preserve the status, headers and body when converting endpoint-specific service errors. Keep storage manifest conflicts in their original binary form and keep backup credential tokens out of diagnostics.
 - Preserve unknown storage identifier numbers and legacy Group v1 entries when rewriting manifests. Derive record keys from the manifest's record IKM when present and use the legacy storage root key derivation otherwise.
-- Apply the requested long-poll timeout to the framed chat request. Preserve HTTP 204 as a poll that expired before a result was available.
+- Apply the requested long-poll timeout to the framed chat request. Preserve HTTP 204 as a poll that expired before a result was available. Close the provisional socket when its lifetime expires.
 - Keep the Android WebSocket call-quality survey in its service schema with microsecond timestamps. Keep login purchase and username lookup requests anonymous.
 - Preserve null field presence, explicit Basic credentials and proof selection in the current Android registration requests. Anonymous session requests must omit the device's ambient credentials.
 - Keep the legacy WebSocket registration deadline on the in-flight request. Require a recovery password for numberless registration and recovery, and generate temporary signed phone identity keys for recovery by ACI when omitted.
@@ -106,7 +106,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Authenticate the message backup container before opening its compressed payload. At completion, require an account frame and a Self recipient. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Serialize a present backup tier as its validated numeric value. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
 - Keep unusual timestamp warning counts per backup and reject timestamps beyond the upstream hard limit. Update the upstream test module inventory in `Porting.md` when coverage changes.
 - Require a complete first gzip member and ignore bytes after its footer. Keep encrypted stream reads bounded and authenticate the same private snapshot used for decryption.
-- Maintain both Android file inventories and the Rust and Android test function dispositions. Use `python tools/audit_upstream_tests.py <reference directory> --check` to check the pinned files and totals. List live-service dependencies by upstream test name.
+- Maintain the Android service file inventories, the pinned Android network production inventory, and the Rust and Android test function dispositions. Use `python tools/audit_upstream_tests.py <reference directory> --check` to check the pinned files and totals. List live-service dependencies by upstream test name.
 
 ## Generated protobuf code
 

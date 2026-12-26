@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/messages/AttachmentUploader.kt,
 // internal/push/http/DigestingRequestBody.kt and internal/push/http/DigestingUploadStream.kt (Signal-Android v8.40.2).
+// Resumable upload metadata follows lib/network/src/main/java/org/signal/network/service/CdnService.kt.
 // Prepared archive retries follow app/src/main/java/org/thoughtcrime/securesms/linkdevice/LinkDeviceRepository.kt.
 
 #nullable enable
@@ -29,6 +30,15 @@ public sealed class AttachmentUploader(SignalWebSocket authenticated, CdnUploads
     {
         ChatConnection connection = await authenticated.GetChatConnectionAsync(cancellationToken).ConfigureAwait(false);
         return await connection.GetAttachmentUploadFormAsync(size, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Allocates a resumable upload and returns the metadata to persist before sending its contents.</summary>
+    public async Task<ResumableUploadSpec> CreateResumableUploadSpecAsync(ulong ciphertextSize,
+        CancellationToken cancellationToken = default)
+    {
+        var form = await GetUploadFormAsync(ciphertextSize, cancellationToken).ConfigureAwait(false);
+        var location = await cdn.CreateAsync(form, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return CreateResumeState(form, location, RandomNumberGenerator.GetBytes(64), RandomNumberGenerator.GetBytes(16));
     }
 
     internal async Task<ChatUploadForm> UploadPreparedArchiveAsync(Stream encrypted, CancellationToken token)
@@ -211,11 +221,14 @@ public sealed class AttachmentUploader(SignalWebSocket authenticated, CdnUploads
     }
 
     private Task SaveResumeStateAsync(ChatUploadForm form, Uri location, ReadOnlyMemory<byte> key, ReadOnlyMemory<byte> iv,
-        Func<ResumableUploadSpec, CancellationToken, Task> saveResumeState, CancellationToken token)
+        Func<ResumableUploadSpec, CancellationToken, Task> saveResumeState, CancellationToken token) =>
+        saveResumeState(CreateResumeState(form, location, key, iv), token);
+
+    private ResumableUploadSpec CreateResumeState(ChatUploadForm form, Uri location, ReadOnlyMemory<byte> key, ReadOnlyMemory<byte> iv)
     {
         ulong expires = checked((ulong)clock.GetUtcNow().AddDays(7).ToUnixTimeMilliseconds());
-        return saveResumeState(new ResumableUploadSpec(ByteString.CopyFrom(key.Span), ByteString.CopyFrom(iv.Span),
-            form.Key, form.Cdn, location.AbsoluteUri, expires, form.Headers), token);
+        return new(ByteString.CopyFrom(key.Span), ByteString.CopyFrom(iv.Span), form.Key, form.Cdn,
+            location.AbsoluteUri, expires, form.Headers);
     }
 
     private static async Task<(ChatUploadForm Form, (long PlaintextSize, AttachmentDigest Digest) Prepared)> TransferSinglePassAsync(

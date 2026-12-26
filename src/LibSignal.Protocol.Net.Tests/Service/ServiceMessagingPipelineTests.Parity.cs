@@ -14,6 +14,7 @@ using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Service;
 using LibSignal.Service.Crypto;
+using LibSignal.Service.Keys;
 using LibSignal.Service.Message;
 using LibSignal.Service.Messages;
 using LibSignal.Service.Messages.Multidevice;
@@ -87,7 +88,12 @@ public sealed partial class ServiceMessagingPipelineTests
         if (mode == "verified")
             Assert.AreEqual(ByteString.CopyFrom(recipient.Id.ToBinary()), sync.Verified.DestinationAciBinary);
         else if (mode == "story")
+        {
             Assert.IsNotNull(sync.Sent.StoryMessage);
+            Assert.AreEqual(ByteString.CopyFrom(primary.Id.ToBinary()), sync.Sent.DestinationServiceIdBinary);
+            Assert.AreEqual(ByteString.CopyFrom(primary.Id.ToBinary()), sync.Sent.UnidentifiedStatus.Single().DestinationServiceIdBinary);
+            Assert.IsFalse(sync.Sent.UnidentifiedStatus.Single().Unidentified);
+        }
         else
             Assert.AreEqual("sent", sync.Sent.Message.Body);
     }
@@ -105,6 +111,11 @@ public sealed partial class ServiceMessagingPipelineTests
         primary.Store.IsMultiDevice = true;
         var secondary = network.Add(primary.Identity, device: 2);
         ServiceId[] recipients = unregistered ? [new Aci(Guid.NewGuid()).ToServiceId()] : [];
+        network.FetchingKeys = id =>
+        {
+            if (recipients.Contains(id))
+                throw PreKeyStatusException.Create(new ChatResponse(404, null, [], null));
+        };
         var content = new Content { DataMessage = new()
         {
             Timestamp = Timestamp,
@@ -116,7 +127,11 @@ public sealed partial class ServiceMessagingPipelineTests
             : await primary.Sender.SendGroupAsync(Guid.NewGuid(), recipients, Timestamp, content,
                 _ => throw new AssertFailedException("No group request should be sent."));
         if (unregistered)
-            Assert.AreEqual(recipients[0], Assert.IsInstanceOfType<SendMessageResult.Failure>(results.Single()).Destination);
+        {
+            var failure = Assert.IsInstanceOfType<SendMessageResult.Failure>(results.Single());
+            Assert.AreEqual(recipients[0], failure.Destination);
+            Assert.AreEqual(SendMessageResult.FailureKind.Unregistered, failure.Reason);
+        }
         else
             Assert.IsEmpty(results);
         var sent = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(secondary.Inbox.Single()).Content.SyncMessage.Sent;

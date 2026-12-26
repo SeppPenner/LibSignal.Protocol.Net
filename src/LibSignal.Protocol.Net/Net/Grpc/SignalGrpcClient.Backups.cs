@@ -42,6 +42,9 @@ public sealed class BackupAuthentication
         this.random = random;
     }
 
+    /// <summary>The entitlement authenticated by the archive credential.</summary>
+    public BackupLevel Level => credential.Level;
+
     internal PublicKey SigningPublicKey => signingKey.GetPublicKey();
 
     internal Backup.SignedPresentation Present()

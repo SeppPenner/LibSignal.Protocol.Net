@@ -166,6 +166,21 @@ def verify_android_files(root, porting):
               f"{counts['intentionally replaced']} intentionally replaced, {counts['not applicable']} excluded")
 
 
+def verify_android_network_files(root, porting):
+    start = porting.index("## Android network production inventory")
+    stop = porting.index("\n## ", start + 1)
+    documented = re.findall(r"^\| `lib/network/([^`]+)` \|", porting[start:stop], re.MULTILINE)
+    if len(set(documented)) != len(documented):
+        raise ValueError("Duplicate Android lib/network inventory entry")
+    candidates = list(root.glob("*.gradle.kts")) + list((root / "src/main").rglob("*"))
+    actual = {p.relative_to(root).as_posix() for p in candidates if p.is_file()}
+    if not actual or set(documented) != actual:
+        missing = sorted(actual - set(documented))
+        extra = sorted(set(documented) - actual)
+        raise ValueError(f"Android lib/network inventory mismatch. Missing: {missing}. Extra: {extra}")
+    print(f"Android lib/network: {len(actual)} production files")
+
+
 def verify_managed_evidence(ledger):
     qualified = re.compile(r"`([A-Z]\w*Tests)\.([A-Z]\w*)`")
     declared = re.compile(r"(?m)^\s*public\s+(?:async\s+)?(?:void|Task|ValueTask)\s+(\w+)\s*\(")
@@ -274,6 +289,7 @@ def main():
     ledger, totals = render(groups, existing_rows())
     porting = update_porting(totals)
     verify_android_files(root, porting)
+    verify_android_network_files(root.parent.parent / "network", porting)
     verify_managed_evidence(ledger)
     if args.check:
         if ledger != LEDGER.read_text(encoding="utf-8") or porting != PORTING.read_text(encoding="utf-8"):

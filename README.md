@@ -16,7 +16,7 @@ The same package includes the Signal-Android v8.40.2 service schemas under `LibS
 
 `LibSignal.Service.Payments` provides payment, donation and subscription requests. `DonationsService` obtains single-use permits for subscriber creation and Stripe setup and caches localized payment configuration. `MobileCoin` represents exact picomob amounts and formats them for display or backup serialization.
 
-`SignalServiceMessageSender` and `SignalServiceMessageReceiver` connect the service transport to replaceable account stores. They support individual and sender-key fan-out, sealed sender, linked-device sent transcripts, and retry receipts. `LinkedDeviceSyncException` retains recipient outcomes and retries only the linked-device sync. The receiver reports when an account needs to rotate PNI prekeys or reset a linked-device session.
+`SignalServiceMessageSender` and `SignalServiceMessageReceiver` connect the service transport to replaceable account stores. They support individual and sender-key fan-out, sealed sender, linked-device sent transcripts, and retry receipts. `LinkedDeviceSyncException` retains recipient outcomes and retries only the linked-device sync. `GroupMessageService` chooses between sender-key delivery and individual fan-out for the V2 send workflow. The receiver reports when an account needs to rotate PNI prekeys or reset a linked-device session.
 
 `LibSignal.Service.GroupsV2` builds encrypted group requests, verifies signed changes and endorsements, decrypts group snapshots and history, and applies or reconciles group changes locally.
 

@@ -32,14 +32,15 @@ public sealed class ProvisioningSocket : IAsyncDisposable
     private readonly TaskCompletionSource<string> address = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource stop = new();
     private readonly SecondaryProvisioningCipher cipher = SecondaryProvisioningCipher.Generate();
-    private readonly IEnclaveTransport transport;
+    private readonly LibSignal.Net.SignalWebSocket transport;
     private readonly TimeProvider timeProvider;
     private readonly SemaphoreSlim sending = new(1, 1);
     private readonly Task<ByteString> envelope;
     private readonly Task keepAlive;
     private int disposed;
+    private int transportClosed;
 
-    private ProvisioningSocket(IEnclaveTransport transport, TimeProvider timeProvider)
+    private ProvisioningSocket(LibSignal.Net.SignalWebSocket transport, TimeProvider timeProvider)
     {
         this.transport = transport;
         this.timeProvider = timeProvider;
@@ -89,7 +90,7 @@ public sealed class ProvisioningSocket : IAsyncDisposable
         try
         {
             await stop.CancelAsync().ConfigureAwait(false);
-            await transport.DisposeAsync().ConfigureAwait(false);
+            await CloseTransportAsync(notifyPeer: false).ConfigureAwait(false);
             await keepAlive.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await ((Task)envelope).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
@@ -113,12 +114,16 @@ public sealed class ProvisioningSocket : IAsyncDisposable
         using var deadline = new CancellationTokenSource(AddressTimeout, timeProvider);
         using var session = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
         using var addressDeadline = CancellationTokenSource.CreateLinkedTokenSource(session.Token, deadline.Token);
+        Task<EnclaveFrame>? pendingRead = null;
         try
         {
             while (true)
             {
                 CancellationToken receiveToken = address.Task.IsCompletedSuccessfully ? session.Token : addressDeadline.Token;
-                EnclaveFrame frame = await transport.ReceiveAsync(receiveToken).ConfigureAwait(false);
+                // Expiration cancels the wait so we can send a close frame before disposing the socket.
+                pendingRead = transport.ReceiveAsync(token).AsTask();
+                EnclaveFrame frame = await pendingRead.WaitAsync(receiveToken).ConfigureAwait(false);
+                pendingRead = null;
                 if (frame.Type != WebSocketMessageType.Binary)
                     throw new IOException("The provisioning socket closed or sent a non-binary message.");
 
@@ -152,6 +157,7 @@ public sealed class ProvisioningSocket : IAsyncDisposable
         {
             var timeout = new TimeoutException(address.Task.IsCompletedSuccessfully
                 ? "No provisioning message arrived before the socket expired." : "No provisioning address arrived.", error);
+            await CloseTransportAsync(notifyPeer: true).ConfigureAwait(false);
             address.TrySetException(timeout);
             throw timeout;
         }
@@ -164,6 +170,41 @@ public sealed class ProvisioningSocket : IAsyncDisposable
         {
             address.TrySetException(error);
             throw;
+        }
+        finally
+        {
+            if (pendingRead is not null)
+                await ((Task)pendingRead).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    private async Task CloseTransportAsync(bool notifyPeer)
+    {
+        if (Interlocked.Exchange(ref transportClosed, 1) != 0)
+            return;
+
+        try
+        {
+            if (notifyPeer)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                await sending.WaitAsync(deadline.Token).ConfigureAwait(false);
+                try
+                {
+                    await transport.CloseOutputAsync(deadline.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    sending.Release();
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or WebSocketException or OperationCanceledException)
+        {
+        }
+        finally
+        {
+            await transport.DisposeAsync().ConfigureAwait(false);
         }
     }
 

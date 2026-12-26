@@ -15,7 +15,7 @@ namespace LibSignal.Service.Account;
 public sealed record UsernameLinkComponents
 {
     private const string Prefix = "https://signal.me/#eu/";
-    private static readonly Regex LinkPattern = new(@"(?:https://)?signal\.me/?#eu/([a-zA-Z0-9+\-_/]+)",
+    private static readonly Regex LinkPattern = new(@"(?:https://)?signal.me/?#eu/([a-zA-Z0-9+\-_/]+)",
         RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
 
     /// <summary>Creates link material from a server handle and its 32-byte entropy.</summary>

@@ -88,6 +88,7 @@ public sealed class AttachmentEndpointTests
         var rejected = await Assert.ThrowsExactlyAsync<ChatResponseException>(() => endpoint switch
         {
             nameof(AttachmentUploader.GetUploadFormAsync) => uploader.GetUploadFormAsync(length, token),
+            nameof(AttachmentUploader.CreateResumableUploadSpecAsync) => uploader.CreateResumableUploadSpecAsync(length, token),
             nameof(AttachmentUploader.UploadAsync) => uploader.UploadAsync(attachment, key, cancellationToken: token),
             nameof(AttachmentUploader.UploadSinglePassAsync) => uploader.UploadSinglePassAsync(attachment, key, cancellationToken: token),
             _ => throw new AssertFailedException($"Missing upload form fixture for {endpoint}.")

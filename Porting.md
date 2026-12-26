@@ -63,12 +63,69 @@ Linked-device polling retries network failures and statuses through its deadline
 `Retry-After` on HTTP 429 and returns early on HTTP 400. Publishing an already uploaded
 archive retries network errors on the same form. Store-aware provisioning records the
 linked-device flag on the primary after submission succeeds. Legacy profile responses
-retain the profile when a credential fails proof verification.
+retain the profile when a credential fails proof verification. The repeated-use
+prekey check follows `KeysApiV2` and `requestResult`. A returned HTTP 429 reaches
+the endpoint's unknown-status mapping, while 5xx stays a retryable network failure. The
+provisioning deadline closes the provisional socket and completes pending reads.
 
 `ServiceMessagingPipelineTests`, `GroupsV2OperationsTests`, `SignalStorageTests`,
 `NumberChangeWorkflowTests`, `LinkedDeviceTransferTests` and `CdnEndpointTests` include
 targeted regressions for the checks exercised by the review mutations. Keep Stage 11 open
 for the remaining review reports.
+
+## Android network production inventory
+
+These are the production files under `lib/network` at Signal-Android v8.40.2,
+including the module build file. The gRPC endpoint mappings refer to the managed
+libsignal-net members that already implement those calls. Database updates, job
+scheduling and UI integration are supplied by the app.
+
+| Pinned source | Managed implementation |
+|---|---|
+| `lib/network/build.gradle.kts` | Android Gradle and dependency configuration. The managed package builds through `LibSignal.Protocol.Net.csproj`. |
+| `lib/network/src/main/java/org/signal/network/api/AccountApiV2.kt` | `AccountApi` handles account attributes, lock and recovery, number change and username operations. `SignalGrpcClient.GenerateTotpKeyAsync`, `ConfirmTotpKeyAsync`, `StartWebAuthnRegistrationAsync`, `FinishWebAuthnRegistrationAsync`, `ListMfaKeysAsync`, `SetMfaKeyMetadataAsync`, `RemoveMfaKeyAsync`, `StartMfaVerificationAsync` and `FinishMfaVerificationAsync` handle MFA. |
+| `lib/network/src/main/java/org/signal/network/api/ArchiveApiV2.kt` | `ArchiveApi` handles reservation, credentials, media pages and limits. `SignalGrpcClient.GetMessageBackupInfoAsync`, `GetMediaBackupInfoAsync`, `GetBackupUploadFormAsync`, `GetBackupCdnCredentialsAsync`, `SetBackupPublicKeyAsync`, `RefreshBackupAsync`, `DeleteBackupAsync`, `CopyBackupMediaAsync`, `DeleteBackupMediaAsync` and `GetBackupSvrbCredentialsAsync` supply typed archive calls. |
+| `lib/network/src/main/java/org/signal/network/api/AttachmentApi.kt` | `AttachmentUploader.GetUploadFormAsync` obtains an attachment v4 form. |
+| `lib/network/src/main/java/org/signal/network/api/AttachmentUploadResult.kt` | `SignalServiceMessageSender.UploadAttachmentAsync` builds `SignalServiceAttachmentPointer` from the form and ciphertext `AttachmentDigest`. |
+| `lib/network/src/main/java/org/signal/network/api/CallingApi.kt` | `CallingApi` handles TURN, quality surveys, call-link credentials and calling HTTP requests. `SignalGrpcClient.GetCallingRelaysAsync` also provides typed TURN access. |
+| `lib/network/src/main/java/org/signal/network/api/CdnApi.kt` | `CdnUploads.CreateAsync`, `CreateWithDataAsync`, `GetOffsetAsync`, `WriteAsync` and `UploadAvatarAsync` cover resumable uploads and S3 multipart forms. `PushServiceSocket` streams bounded downloads. |
+| `lib/network/src/main/java/org/signal/network/api/CdsApi.kt` | `CdsiV2Service.GetAuthorizationAsync` and `GetRegisteredUsersAsync` use `SignalNetwork.ConnectCdsiAsync`. |
+| `lib/network/src/main/java/org/signal/network/api/CertificateApi.kt` | `CertificateApi.GetSenderCertificateAsync` handles both certificate privacy choices. `SignalGrpcClient.GetSenderCertificatesAsync` obtains typed certificates. |
+| `lib/network/src/main/java/org/signal/network/api/KeysApiV2.kt` | `KeysApi.CheckRepeatedUseKeysConsistencyAsync` supplies the repeated-use check. `SignalGrpcClient.FetchPreKeysAsync`, `FetchAnonymousPreKeysAsync`, `GetPreKeyCountAsync`, `SetOneTimeEcPreKeysAsync`, `SetOneTimeKemPreKeysAsync`, `SetSignedEcPreKeyAsync` and `SetLastResortKemPreKeyAsync` supply typed key endpoints. |
+| `lib/network/src/main/java/org/signal/network/api/LinkDeviceApi.kt` | `LinkDeviceApi` exposes legacy and hybrid provisioning and link-transfer endpoints. `SignalGrpcClient.GetDevicesAsync`, `RemoveDeviceAsync` and `SetDeviceNameAsync` provide device management. |
+| `lib/network/src/main/java/org/signal/network/api/MessageApiV2.kt` | `ChatConnection.SendMessageAsync`, `SendSealedMessageAsync`, `SendSyncMessageAsync` and `SendMultiRecipientMessageAsync` use the typed gRPC message methods when configured. `MessageApi.ReportSpamAsync` supplies reporting. |
+| `lib/network/src/main/java/org/signal/network/api/PaymentsApi.kt` | `PaymentsApi.GetAuthorizationAsync` and `GetConversionsAsync` use the app endpoints. `SignalGrpcClient.GetCurrencyConversionsAsync` supplies typed rates. |
+| `lib/network/src/main/java/org/signal/network/api/ProfileApi.kt` | `ProfileService.GetProfileAsync`, `SetProfileAsync`, `UploadAvatarAsync` and `AccountExistsAsync` handle legacy profiles and optional credentials. |
+| `lib/network/src/main/java/org/signal/network/api/ProfileApiV2.kt` | `SignalGrpcClient.GetProfileAsync`, `GetAnonymousProfileAsync`, `GetProfileKeyCredentialAsync`, `CheckAccountExistenceAsync`, `GetAnonymousAccountCapabilitiesAsync`, `GetLegacyAvatarUploadFormAsync`, `SetProfileAsync` and `GetBadgesAsync` handle typed profiles. `ProfileService.CheckIdentitiesAsync` handles the identity batch check. |
+| `lib/network/src/main/java/org/signal/network/api/ProfileRepository.kt` | `ProfileRepository.FetchProfilesAsync` bounds concurrent fetches, retains completed outcomes and exposes the retry delay for a rate-limited batch. |
+| `lib/network/src/main/java/org/signal/network/api/ProvisioningApi.kt` | `ProvisioningApi.SendReregistrationMessageAsync` and `WaitForRestoreMethodAsync` handle the WebSocket operations. `SignalGrpcClient.SendProvisioningMessageAsync` covers the hybrid envelope. |
+| `lib/network/src/main/java/org/signal/network/api/RateLimitChallengeApi.kt` | `RateLimitChallengeApi.RequestPushChallengeAsync`, `SubmitPushChallengeAsync` and `SubmitCaptchaChallengeAsync` handle challenge exchange. |
+| `lib/network/src/main/java/org/signal/network/api/RegistrationApiV2.kt` | `RegistrationApiV2` supplies REST verification, registration, recovery configuration, restore selection and secondary registration. `RegistrationService` supplies the libsignal-net registration flow. |
+| `lib/network/src/main/java/org/signal/network/api/RemoteConfigApi.kt` | `RemoteConfigApi.GetRemoteConfigAsync` reads response time and ETag and distinguishes a match from an update. `SignalGrpcClient.GetRemoteConfigurationAsync` supplies typed configuration. |
+| `lib/network/src/main/java/org/signal/network/api/SignalWebSocketExtensions.kt` | `SignalWebSocket.RequestAsync`, `RequestJsonAsync`, `SendJsonAsync` and `PollJsonAsync` implement the request patterns. `NetworkResult<T>` supplies the optional result-based interface. |
+| `lib/network/src/main/java/org/signal/network/api/SvrBApi.kt` | `SignalNetwork.CreateSvrbClient` opens per-enclave backends. `SvrbBackupChain.CreateNew`, `StoreAsync` and `RestoreAsync` implement backup chain operations. |
+| `lib/network/src/main/java/org/signal/network/api/UsernameApi.kt` | `UsernameApi.GetAciByUsernameAsync` and `GetDecryptedUsernameFromLinkAsync` handle anonymous lookup. `SignalGrpcClient.LookupUsernameHashAsync` and `LookupUsernameLinkAsync` expose the typed endpoints. |
+| `lib/network/src/main/java/org/signal/network/api/WebsocketResponseExtensions.kt` | `ServiceResponseMapper` decodes JSON and protobuf responses. `ServiceStatusException` and `LegacyServiceStatusException` retain response headers and body. |
+| `lib/network/src/main/java/org/signal/network/pin/PinValidityChecker.kt` | `PinValidityChecker.IsValid` checks decimal digits across scripts and rejects sequential and repeated-digit candidates. |
+| `lib/network/src/main/java/org/signal/network/rest/DownloadResult.kt` | `PushServiceSocket.DownloadAttachmentAsync` and other bounded download methods stream to the caller's destination and report progress. The successful result is the written stream. |
+| `lib/network/src/main/java/org/signal/network/rest/ErrorMapper.kt` | Endpoint status factories such as `ArchiveStatusException.EnsureSuccess` and `MessageStatusException.Create` map service error bodies and preserve the original response. |
+| `lib/network/src/main/java/org/signal/network/rest/RequestSpec.kt` | `HttpRequestMessage` carries method, path, headers and body. `SignalNetwork.CreateHttpClient` selects the configured authority and routes. |
+| `lib/network/src/main/java/org/signal/network/rest/RestResponse.kt` | `HttpResponseMessage` carries status, headers and streamed content. `PushServiceSocket.SnapshotAsync` preserves those fields for typed errors. |
+| `lib/network/src/main/java/org/signal/network/rest/SignalRestClient.kt` | `SignalNetwork.CreateHttpClient` supplies the TLS and route layer. `PushServiceSocket` applies service-specific credentials, downloads and cancellation. |
+| `lib/network/src/main/java/org/signal/network/rest/StreamingRequestBody.kt` | `CdnUploads.UploadChunk` supplies a one-shot HTTP body backed by `DigestingUploadStream` during single-pass uploads. |
+| `lib/network/src/main/java/org/signal/network/service/ArchiveCacheStore.kt` | `IArchiveCacheStore`, `ArchiveCacheState` and `ArchiveCredentialCache` define the persisted per-account cache. Callers implement their own database integration. |
+| `lib/network/src/main/java/org/signal/network/service/ArchiveService.kt` | `ArchiveService` initializes backup IDs, prefetches credentials and accesses message and media archives with scoped cache repair. `RunArchiveRequestAsync` composes the remaining typed upload, media, delete and SVRB operations from `ArchiveApi` and `SignalGrpcClient`. |
+| `lib/network/src/main/java/org/signal/network/service/CdnService.kt` | `AttachmentUploader.UploadSinglePassAsync`, `ResumeSinglePassAsync`, `UploadPreparedArchiveAsync` and `CreateResumableUploadSpecAsync` supply transfer orchestration. `GroupsV2Service.UploadAvatarAsync` and `ProfileService.UploadAvatarAsync` encrypt and upload avatars. |
+| `lib/network/src/main/java/org/signal/network/service/GroupMessageService.kt` | `GroupMessageService.SendAsync` uses verified endorsements, sender-key age and recipient eligibility to choose a group send and individual fallback. `SignalServiceMessageSender` handles encryption, session reconciliation and distribution. |
+| `lib/network/src/main/java/org/signal/network/service/IndividualMessageService.kt` | `SignalServiceMessageSender.SendContentAsync`, `SendIndividualFanOutAsync` and `SendSyncAsync` handle individual encryption, prefetch, device mismatch repair and local sync. |
+| `lib/network/src/main/java/org/signal/network/service/MessageSendDependencies.kt` | `IGroupMessageSendState` supplies persistent endorsements and sender-key rotation. `GroupMessageTarget` carries per-target authorization and the result callback allows app send-log integration. |
+| `lib/network/src/main/java/org/signal/network/service/MessageService.kt` | `SignalServiceMessageSender.SendContentAsync` and `SendSyncAsync` handle single and self sends. `GroupMessageService.SendAsync` supplies group payload delivery and per-recipient outcomes. |
+| `lib/network/src/main/java/org/signal/network/service/ProfileServiceV2.kt` | `ProfileServiceV2.GetProfileAsync`, `SetProfileAsync` and `GetBadgesAsync` coordinate anonymous fallback, avatar and version-guarded writes, and badge revalidation. |
+| `lib/network/src/main/java/org/signal/network/service/SendRequest.kt` | `Content`, `EnvelopeContent`, `ServiceSendOptions` and the sender's timestamp parameter represent the request. |
+| `lib/network/src/main/java/org/signal/network/service/SentTranscripts.kt` | `SentTranscripts.ForMessage` emits V2 delivery statuses and `ForStory` carries a de-duplicated manifest and the local ACI. |
+| `lib/network/src/main/java/org/signal/network/service/StorageServiceService.kt` | `StorageService.GetManifestVersionAsync`, `GetManifestAsync`, `GetManifestIfDifferentAsync`, `ReadRecordsAsync` and `WriteRecordsAsync` provide authenticated storage operations including reset and manifest-only writes. |
+| `lib/network/src/main/java/org/signal/network/service/TwoFactorMethodService.kt` | `SignalGrpcClient.ListMfaKeysAsync`, `SetMfaKeyMetadataAsync` and `RemoveMfaKeyAsync` carry the key kind and optional metadata. Construct `MfaMetadata` with the original creation time to rename a method. |
+| `lib/network/src/main/java/org/signal/network/service/UsernameService.kt` | `SignalServiceAccountManager.ReserveUsernameAsync`, `ReserveExactUsernameAsync` and `ConfirmUsernameAsync` supply candidate selection and confirmed encrypted links. |
 
 ## Stage 10 verification
 

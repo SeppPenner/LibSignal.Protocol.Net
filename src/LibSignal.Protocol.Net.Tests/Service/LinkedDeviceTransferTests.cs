@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -202,31 +203,29 @@ public sealed class LinkedDeviceTransferTests
             UseIpv6 = false,
             TimeProvider = clock
         };
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task server = remote.RunAsync(async (ssl, upgrade, token) =>
         {
             using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
             await ServiceTransportTests.PushAsync(peer, "/v1/address", 20,
                 new ProvisioningAddress { Address = "provision-test" }.ToByteString(), token);
-            await release.Task.WaitAsync(token);
+            var buffer = new byte[4096];
+            ValueWebSocketReceiveResult result;
+            do
+            {
+                result = await peer.ReceiveAsync(buffer.AsMemory(), token);
+            } while (result.MessageType != WebSocketMessageType.Close);
+            Assert.AreEqual(WebSocketCloseStatus.NormalClosure, peer.CloseStatus);
         });
         await using var socket = await ProvisioningSocket.ConnectAsync(new UriBuilder(remote.Uri) { Scheme = "https" }.Uri,
             options, remote.Token);
-        try
-        {
-            var qr = await socket.GetLinkUriAsync(false, remote.Token);
-            StringAssert.Contains(qr.Query, "uuid=provision-test");
-            var pending = socket.ReceiveLinkMessageAsync(remote.Token);
-            clock.Advance(TimeSpan.FromSeconds(89));
-            Assert.IsFalse(pending.IsCompleted);
-            clock.Advance(TimeSpan.FromSeconds(1));
-            await Assert.ThrowsExactlyAsync<TimeoutException>(() => pending);
-        }
-        finally
-        {
-            release.TrySetResult();
-        }
-        await server;
+        var qr = await socket.GetLinkUriAsync(false, remote.Token);
+        StringAssert.Contains(qr.Query, "uuid=provision-test");
+        var pending = socket.ReceiveLinkMessageAsync(remote.Token);
+        clock.Advance(TimeSpan.FromSeconds(89));
+        Assert.IsFalse(pending.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => pending);
+        await server.WaitAsync(remote.Token);
     }
 
     private sealed class PollClock : TimeProvider

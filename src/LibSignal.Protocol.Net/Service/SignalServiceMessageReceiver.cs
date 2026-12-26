@@ -50,7 +50,7 @@ public abstract record ReceivedServiceMessage
     public sealed record Success(CompleteMessage Message, Content Content, SignalServiceMetadata Metadata,
         RetryReceipt? DecryptionError) : ReceivedServiceMessage;
 
-    /// <summary>An authenticated message that violates validation rules or requires a newer client.</summary>
+    /// <summary>An envelope or decrypted message that violates validation rules or requires a newer client.</summary>
     /// <param name="Validation">The validator's result.</param>
     public sealed record Invalid(EnvelopeContentValidator.Result Validation) : ReceivedServiceMessage;
 

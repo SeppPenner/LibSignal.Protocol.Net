@@ -204,8 +204,12 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
     }
 
     /// <summary>Encrypts a profile avatar and uploads it using the signed CDN 0 form.</summary>
-    public async Task<string> UploadAvatarAsync(CdnUploads uploads, AvatarUploadAttributes form, ProfileKey key, Stream avatar,
-        string contentType, CancellationToken cancellationToken = default)
+    public Task<string> UploadAvatarAsync(CdnUploads uploads, AvatarUploadAttributes form, ProfileKey key, Stream avatar,
+        string contentType, CancellationToken cancellationToken = default) =>
+        UploadAvatarCoreAsync(uploads, form, key, avatar, contentType, cancellationToken);
+
+    internal static async Task<string> UploadAvatarCoreAsync(CdnUploads uploads, AvatarUploadAttributes form, ProfileKey key, Stream avatar,
+        string contentType, CancellationToken cancellationToken)
     {
         using var encrypted = new MemoryStream();
         using (var cipher = new ProfileCipherOutputStream(encrypted, key, leaveOpen: true))
