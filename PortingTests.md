@@ -241,19 +241,19 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_story` | open | Body comparison pending. |
-| `ephemeral_story_is_not_allowed` | open | Body comparison pending. |
-| `test_group_send` | open | Body comparison pending. |
-| `test_sealed_send` | open | Body comparison pending. |
-| `test_sealed_send_using_group_token` | open | Body comparison pending. |
-| `test_sealed_send_unrestricted_access` | open | Body comparison pending. |
-| `test_story_single_recipient` | open | Body comparison pending. |
-| `ephemeral_story_is_not_allowed_single_recipient` | open | Body comparison pending. |
-| `test_attachment_get_upload_form_too_large` | open | Body comparison pending. |
-| `test_attachment_get_upload_form` | open | Body comparison pending. |
-| `test_unsealed_send` | open | Body comparison pending. |
-| `test_sync_send` | open | Body comparison pending. |
-| `test_report_message` | open | Body comparison pending. |
+| `test_story` | ported | `SignalGrpcServiceTests.GrpcMultiRecipientChatSend` checks the original three-byte story, timestamp, both unresolved IDs, mismatch device lists, malformed replies, authorization rejection and status 13. |
+| `ephemeral_story_is_not_allowed` | ported | `SignalGrpcServiceTests.OriginalOnlineOnlyStories` rejects the original online-only multi-recipient story before a gRPC request is sent. |
+| `test_group_send` | ported | `SignalGrpcServiceTests.GrpcMultiRecipientChatSend` checks the original group token, payload, timestamp, ephemeral and urgency flags and empty success result. |
+| `test_sealed_send` | ported | `SignalGrpcServiceTests.GrpcSealedChatSend` checks the two original per-device payloads, PNI, access key, success and all five malformed or rejected replies. |
+| `test_sealed_send_using_group_token` | ported | `SignalGrpcServiceTests.GrpcSealedChatSend` checks the original ACI, both sealed device payloads and serialized group token. |
+| `test_sealed_send_unrestricted_access` | ported | `SignalGrpcServiceTests.GrpcSealedChatSend` checks the original ACI, both sealed device payloads and unrestricted authorization oneof. |
+| `test_story_single_recipient` | ported | `SignalGrpcServiceTests.GrpcSealedChatSend` checks the original PNI, both sealed payloads and the single-recipient story RPC. |
+| `ephemeral_story_is_not_allowed_single_recipient` | ported | `SignalGrpcServiceTests.OriginalOnlineOnlyStories` rejects the original two-device online-only story before dispatch. |
+| `test_attachment_get_upload_form_too_large` | ported | `SignalGrpcServiceTests.OriginalGrpcAttachmentUploadForm` sends the authenticated length 12345 request and checks service-specific upload-size rejection. |
+| `test_attachment_get_upload_form` | ported | `SignalGrpcServiceTests.OriginalGrpcAttachmentUploadForm` checks the original CDN 2, key and both headers, including the relative location. `CdnEndpointTests.RelativeUploadLocations` verifies the resulting HTTPS upload route. |
+| `test_unsealed_send` | ported | `SignalGrpcServiceTests.GrpcAuthenticatedChatSend` checks the exact two plaintext-content device entries and all seven unsealed response cases. |
+| `test_sync_send` | ported | `SignalGrpcServiceTests.GrpcAuthenticatedChatSend` checks the exact two plaintext-content device entries, no destination field and all seven sync response cases. |
+| `test_report_message` | ported | `SignalGrpcServiceTests.ReportsMessage` checks the original ACI, network-order message GUID and both original spam-token cases. |
 
 ### `rust/net/chat/src/grpc/one_time_donations.rs`
 

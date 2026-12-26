@@ -128,13 +128,13 @@ public sealed partial class SignalGrpcServiceTests
     [DataRow(true)]
     public async Task ReportsMessage(bool hasToken)
     {
-        var source = new Aci(new Guid("00000000-0000-0000-0000-000000000001"));
-        var guid = new Guid("01234567-89ab-cdef-0123-456789abcdef");
-        byte[] token = hasToken ? [1, 2, 3] : [];
+        var source = new Aci(new Guid("9d0652a3-dcc3-4d11-975f-74d61598733f"));
+        var guid = new Guid("bd4b6e1e-1f2e-4a3c-9d6f-8e0a7c5b4d3e");
+        byte[] token = hasToken ? "token"u8.ToArray() : [];
         using var fake = new Reply("/org.signal.chat.messages.Messages/ReportMessage", new Messages.ReportMessageRequest
         {
             SourceServiceIdentifier = ChatConnection.ToGrpcServiceId(source.ToServiceId()),
-            MessageGuid = ByteString.CopyFrom(Convert.FromHexString("0123456789abcdef0123456789abcdef")),
+            MessageGuid = ByteString.CopyFrom(Convert.FromHexString("bd4b6e1e1f2e4a3c9d6f8e0a7c5b4d3e")),
             ReportSpamToken = ByteString.CopyFrom(token),
         }, new Messages.ReportMessageResponse(), expectAuthorization: true);
         using var client = fake.CreateClient(authenticated: true);

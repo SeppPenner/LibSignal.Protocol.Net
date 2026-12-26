@@ -189,8 +189,9 @@ public sealed partial class ChatConnection
             ParseUploadUri(response.SignedUploadLocation));
     }
 
-    private static Uri ParseUploadUri(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var url) &&
-        url.Scheme is "https" or "http"
+    private static Uri ParseUploadUri(string? address) => !string.IsNullOrWhiteSpace(address) &&
+        Uri.TryCreate(address, UriKind.RelativeOrAbsolute, out var url) &&
+        (!url.IsAbsoluteUri || url.Scheme is "https" or "http")
         ? url
-        : throw new InvalidDataException("Expected an absolute HTTP or HTTPS upload location.");
+        : throw new InvalidDataException("Expected an HTTP, HTTPS, or relative upload location.");
 }

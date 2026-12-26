@@ -51,7 +51,7 @@ public sealed class AttachmentUploader(SignalWebSocket authenticated, CdnUploads
                 }
                 else if (form.Cdn == 3)
                 {
-                    location = CdnUploads.GetTusResumeLocation(form);
+                    location = cdn.ResolveLocation(form.Cdn, CdnUploads.GetTusResumeLocation(form));
                     encrypted.Position = 0;
                     offset = await cdn.CreateWithDataAsync(form, encrypted, Math.Min(TusChunkSize, length), length, checksum, token)
                         .ConfigureAwait(false);
@@ -94,7 +94,7 @@ public sealed class AttachmentUploader(SignalWebSocket authenticated, CdnUploads
             cancellationToken: stop.Token);
         long length = encrypted.Length;
         ChatUploadForm form = await GetUploadFormAsync((ulong)length, stop.Token).ConfigureAwait(false);
-        Uri location = form.Cdn == 3 ? CdnUploads.GetTusResumeLocation(form) :
+        Uri location = form.Cdn == 3 ? cdn.ResolveLocation(form.Cdn, CdnUploads.GetTusResumeLocation(form)) :
             await cdn.CreateAsync(form, cancellationToken: stop.Token).ConfigureAwait(false);
         if (saveResumeState is not null)
             await SaveResumeStateAsync(form, location, key, iv, saveResumeState, stop.Token).ConfigureAwait(false);
@@ -127,7 +127,7 @@ public sealed class AttachmentUploader(SignalWebSocket authenticated, CdnUploads
         async Task<ChatUploadForm> UploadAsync(DigestingUploadStream ciphertext, long length, CancellationToken token)
         {
             ChatUploadForm uploadForm = await GetUploadFormAsync((ulong)length, token).ConfigureAwait(false);
-            Uri location = uploadForm.Cdn == 3 ? CdnUploads.GetTusResumeLocation(uploadForm) :
+            Uri location = uploadForm.Cdn == 3 ? cdn.ResolveLocation(uploadForm.Cdn, CdnUploads.GetTusResumeLocation(uploadForm)) :
                 await cdn.CreateAsync(uploadForm, cancellationToken: token).ConfigureAwait(false);
             if (saveResumeState is not null)
                 await SaveResumeStateAsync(uploadForm, location, key, iv, saveResumeState, token).ConfigureAwait(false);

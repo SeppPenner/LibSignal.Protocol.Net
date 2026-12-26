@@ -49,6 +49,8 @@ Change history
 
   Preserve absolute HTTP and HTTPS signed upload locations in chat forms. Send the upload path and query through the configured CDN client.
 
+  Resolve relative attachment upload locations through the configured CDN. Persist absolute locations for resumed transfers.
+
   Add donation permit orchestration, localized configuration and mandate caching, subscription state helpers and reusable subscription idempotency keys. Decode integral subscription timestamps with decimal notation.
 
   Add exact MobileCoin amounts, arithmetic, stored picomob encoding, backup decimal round trips and locale-aware MobileCoin and fiat formatting.

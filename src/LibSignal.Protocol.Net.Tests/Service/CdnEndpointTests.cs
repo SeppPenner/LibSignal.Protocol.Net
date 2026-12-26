@@ -23,6 +23,37 @@ namespace LibSignal.Protocol.Net.Tests.Service;
 [TestClass]
 public sealed class CdnEndpointTests
 {
+    /// <summary>Resolves relative upload and resume paths on the configured HTTPS CDN.</summary>
+    [TestMethod]
+    [DataRow(2u)]
+    [DataRow(3u)]
+    public async Task RelativeUploadLocations(uint cdn)
+    {
+        using var fake = new LocalSignalWebSocket();
+        using HttpClient client = ServiceApiTests.CreateHttpClient(fake);
+        var uploads = new CdnUploads(new PushServiceSocket(client, client, new Dictionary<uint, HttpClient> { [cdn] = client }));
+        var form = new ChatUploadForm(cdn, "object key", new Dictionary<string, string>(),
+            new Uri("location?query=1", UriKind.Relative));
+        Task server = ServiceApiTests.RunHttpAsync(fake, (head, bytes) =>
+        {
+            StringAssert.StartsWith(head, "POST /location?query=1 HTTP/1.1\r\n");
+            StringAssert.Contains(head, $"Host: localhost:{fake.Uri.Port}\r\n");
+            CollectionAssert.AreEqual(cdn == 3 ? new byte[] { 42 } : [], bytes);
+            return (201, cdn == 3 ? "Upload-Offset: 1\r\n" : "Location: /resumable\r\n", []);
+        });
+        if (cdn == 3)
+        {
+            Uri resume = CdnUploads.GetTusResumeLocation(form);
+            Assert.AreEqual(new Uri("location/object%20key?query=1", UriKind.Relative), resume);
+            Assert.AreEqual(new Uri(client.BaseAddress!, "location/object%20key?query=1"), uploads.ResolveLocation(cdn, resume));
+            using var ciphertext = new MemoryStream([42]);
+            Assert.AreEqual(1L, await uploads.CreateWithDataAsync(form, ciphertext, 1, 1, cancellationToken: fake.Token));
+        }
+        else
+            Assert.AreEqual(new Uri(client.BaseAddress!, "/resumable"), await uploads.CreateAsync(form, cancellationToken: fake.Token));
+        await server;
+    }
+
     /// <summary>Enumerates instance upload methods and their supported CDN versions.</summary>
     public static IEnumerable<object[]> Endpoints => typeof(CdnUploads)
         .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)

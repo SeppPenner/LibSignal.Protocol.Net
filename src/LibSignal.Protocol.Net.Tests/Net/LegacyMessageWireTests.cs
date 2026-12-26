@@ -263,7 +263,7 @@ public sealed partial class LiveSignalTests
             Assert.AreEqual(new Uri($"{scheme}://example.org/upload"), result.UploadLocation);
         }
         else if (scheme == "ftp")
-            Assert.AreEqual("Expected an absolute HTTP or HTTPS upload location.",
+            Assert.AreEqual("Expected an HTTP, HTTPS, or relative upload location.",
                 (await Assert.ThrowsExactlyAsync<InvalidDataException>(Fetch)).Message);
         else
         {

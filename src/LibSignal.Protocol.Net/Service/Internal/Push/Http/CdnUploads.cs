@@ -35,6 +35,14 @@ public sealed class CdnUploads(PushServiceSocket socket)
     {
         if (form.Cdn != 3)
             throw new ArgumentException("Expected a CDN 3 upload form.", nameof(form));
+        if (!form.UploadLocation.IsAbsoluteUri)
+        {
+            string location = form.UploadLocation.OriginalString;
+            int suffixStart = location.AsSpan().IndexOfAny('?', '#');
+            string path = suffixStart < 0 ? location : location[..suffixStart];
+            string suffix = suffixStart < 0 ? "" : location[suffixStart..];
+            return new Uri(path.TrimEnd('/') + "/" + Uri.EscapeDataString(form.Key) + suffix, UriKind.Relative);
+        }
         var uri = new UriBuilder(form.UploadLocation)
         {
             Path = form.UploadLocation.AbsolutePath.TrimEnd('/') + "/" + Uri.EscapeDataString(form.Key)
@@ -52,7 +60,7 @@ public sealed class CdnUploads(PushServiceSocket socket)
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
         ArgumentOutOfRangeException.ThrowIfLessThan(length, count);
         using var body = new UploadChunk(ciphertext, count, OffsetStream);
-        using var request = CreateRequest(HttpMethod.Post, form.UploadLocation, form.Headers, body);
+        using var request = CreateRequest(form.Cdn, HttpMethod.Post, form.UploadLocation, form.Headers, body);
         request.Headers.Add(Tus, TusVersion);
         request.Headers.Add(Length, length.ToString(CultureInfo.InvariantCulture));
         if (checksumSha256 is not null)
@@ -91,7 +99,7 @@ public sealed class CdnUploads(PushServiceSocket socket)
         CancellationToken cancellationToken = default)
     {
         ValidateResumableCdn(form.Cdn);
-        using var request = CreateRequest(HttpMethod.Post, form.UploadLocation, form.Headers, new ByteArrayContent([]));
+        using var request = CreateRequest(form.Cdn, HttpMethod.Post, form.UploadLocation, form.Headers, new ByteArrayContent([]));
         if (form.Cdn == 2)
             request.Content!.Headers.ContentType = new(OctetStream);
         else
@@ -106,7 +114,7 @@ public sealed class CdnUploads(PushServiceSocket socket)
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
         Uri location = response.Headers.Location ??
             throw new MalformedServiceResponseException("The CDN response is missing its upload location.");
-        return location.IsAbsoluteUri ? location : new Uri(form.UploadLocation, location);
+        return location.IsAbsoluteUri ? location : new Uri(ResolveLocation(form.Cdn, form.UploadLocation), location);
     }
 
     /// <summary>Returns the number of ciphertext bytes already accepted by the CDN.</summary>
@@ -116,8 +124,8 @@ public sealed class CdnUploads(PushServiceSocket socket)
         ValidateResumableCdn(cdn);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         using var request = cdn == 2
-            ? CreateRequest(HttpMethod.Put, location, null, new ByteArrayContent([]))
-            : CreateRequest(HttpMethod.Head, location, headers, null);
+            ? CreateRequest(cdn, HttpMethod.Put, location, null, new ByteArrayContent([]))
+            : CreateRequest(cdn, HttpMethod.Head, location, headers, null);
         if (cdn == 2)
             request.Content!.Headers.ContentRange = new ContentRangeHeaderValue(length);
         else
@@ -154,7 +162,7 @@ public sealed class CdnUploads(PushServiceSocket socket)
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, length - offset);
 
         using var content = new UploadChunk(ciphertext, count, cdn == 2 ? OctetStream : OffsetStream, offset);
-        using var request = CreateRequest(cdn == 2 ? HttpMethod.Put : HttpMethod.Patch, location,
+        using var request = CreateRequest(cdn, cdn == 2 ? HttpMethod.Put : HttpMethod.Patch, location,
             cdn == 2 ? null : headers, content);
         if (cdn == 2)
             content.Headers.ContentRange = new ContentRangeHeaderValue(offset, offset + count - 1, length);
@@ -190,14 +198,18 @@ public sealed class CdnUploads(PushServiceSocket socket)
     private Task<HttpResponseMessage> SendAsync(uint cdn, HttpRequestMessage request, CancellationToken token) =>
         PushServiceSocket.SendAsync(socket.GetCdn(cdn), request, HttpCompletionOption.ResponseHeadersRead, token);
 
-    private static HttpRequestMessage CreateRequest(HttpMethod method, Uri location, IReadOnlyDictionary<string, string>? headers,
+    internal Uri ResolveLocation(uint cdn, Uri location) => location.IsAbsoluteUri ? location
+        : new Uri(new Uri(socket.GetCdn(cdn).BaseAddress!.GetLeftPart(UriPartial.Authority)), location);
+
+    private HttpRequestMessage CreateRequest(uint cdn, HttpMethod method, Uri location, IReadOnlyDictionary<string, string>? headers,
         HttpContent? body)
     {
-        if (location is not { IsAbsoluteUri: true, Scheme: "https" or "http" })
-            throw new ArgumentException("Expected an absolute upload location.", nameof(location));
+        Uri absoluteLocation = ResolveLocation(cdn, location);
+        if (absoluteLocation.Scheme is not ("https" or "http"))
+            throw new ArgumentException("Expected an HTTP, HTTPS, or relative upload location.", nameof(location));
 
         // Use the configured CDN authority and trust policy for signed upload URLs and resumed requests.
-        var request = new HttpRequestMessage(method, location.PathAndQuery) { Content = body };
+        var request = new HttpRequestMessage(method, absoluteLocation.PathAndQuery) { Content = body };
         try
         {
             if (headers is not null)

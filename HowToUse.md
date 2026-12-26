@@ -168,7 +168,7 @@ Build separate reusable HTTPS clients for the Signal REST authority, storage ser
 
 The default `ProxyRouteOrder.ProxyOnly` sends service connections through the configured proxy. Set `ProxyRouteOrder.DirectThenProxy` or `ProxyRouteOrder.ProxyThenDirect` to offer direct connections as well. Each mode offers a complete set of routes in the requested order.
 
-`CdnUploads` uses the signed upload location's path and query with the configured CDN client, even when the location contains an HTTP scheme.
+`CdnUploads` sends the signed upload location's path and query through the configured CDN client. Upload forms may supply an absolute HTTP or HTTPS location or a relative path.
 
 ```csharp
 using LibSignal.Service.GroupsV2;
