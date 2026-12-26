@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using Google.Protobuf;
 using LibSignal.MessageBackup.Backup;
@@ -276,23 +277,47 @@ public sealed partial class BackupUpdatePayloadTests
 
     /// <summary>Checks inline text, attachment and long text combinations.</summary>
     [TestMethod]
-    [DataRow(true, true, 12, null)]
+    [DataRow(true, true, 17, null)]
     [DataRow(true, false, 0, null)]
-    [DataRow(false, true, 12, null)]
+    [DataRow(false, true, 17, null)]
     [DataRow(true, true, 0, "has longText but no body text")]
-    [DataRow(false, true, 2048, null)]
-    [DataRow(false, true, 2049, "body was 2049 bytes")]
+    [DataRow(true, true, 2048, null)]
+    [DataRow(true, true, 2049, "body was 2049 bytes")]
     [DataRow(false, false, 0, "has neither text nor attachments")]
     public void StandardMessageFields(bool attachment, bool longText, int textLength, string? error)
     {
-        var message = new StandardMessage { Reactions = { MakeReaction() } };
+        var message = new StandardMessage { Quote = MakeQuote(), Reactions = { MakeReaction() } };
         if (attachment)
             message.Attachments.Add(MakeAttachment());
         if (longText)
-            message.LongText = MakePointer();
+            message.LongText = new FilePointer { LocatorInfo = new() };
         if (textLength != 0)
-            message.Text = new Text { Body = new string('x', textLength) };
-        Check(() => new MessageRules(Recipients()).Standard(message), error);
+        {
+            message.Text = MakeText();
+            if (textLength != 17)
+                message.Text.Body = new string('x', textLength);
+        }
+        object Parse() => new MessageRules(Recipients()).Standard(message);
+        if (error is not null)
+        {
+            Check(Parse, error);
+            return;
+        }
+
+        var result = JsonSerializer.SerializeToElement(Parse()).GetProperty("Standard");
+        AssertReactions(result, 1);
+        AssertQuote(result.GetProperty("quote"));
+        Assert.AreEqual(0, result.GetProperty("link_previews").GetArrayLength());
+        var inline = result.GetProperty("text");
+        if (message.Text is null)
+            Assert.AreEqual(JsonValueKind.Null, inline.ValueKind);
+        else
+            AssertText(inline, message.Text.Body);
+        var files = result.GetProperty("attachments");
+        Assert.AreEqual(attachment ? 1 : 0, files.GetArrayLength());
+        if (attachment)
+            AssertAttachment(files[0], "NONE");
+        AssertMinimalPointer(result.GetProperty("long_text"), longText);
     }
 
     /// <summary>Checks presence and validation of attachments and reactions for view-once messages.</summary>
@@ -312,7 +337,19 @@ public sealed partial class BackupUpdatePayloadTests
             case "already viewed": message.Attachment = null; break;
             case "invalid attachment": message.Attachment = new MessageAttachment(); break;
         }
-        Check(() => new MessageRules(Recipients()).ViewOnce(message), error);
+        object Parse() => new MessageRules(Recipients()).ViewOnce(message);
+        if (error is not null)
+        {
+            Check(Parse, error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(Parse()).GetProperty("ViewOnce");
+        AssertReactions(result, message.Reactions.Count);
+        var attachment = result.GetProperty("attachment");
+        if (message.Attachment is null)
+            Assert.AreEqual(JsonValueKind.Null, attachment.ValueKind);
+        else
+            AssertAttachment(attachment, "NONE");
     }
 
     /// <summary>Validates text and emoji story reply variants along with attachments and reactions.</summary>
@@ -332,7 +369,7 @@ public sealed partial class BackupUpdatePayloadTests
     {
         var message = new DirectStoryReplyMessage
         {
-            TextReply = new() { Text = new Text { Body = "story reply" } },
+            TextReply = new() { Text = MakeText() },
             Reactions = { MakeReaction() },
         };
         switch (scenario)
@@ -340,18 +377,44 @@ public sealed partial class BackupUpdatePayloadTests
             case "missing reply": message.ClearReply(); break;
             case "empty text": message.TextReply.Text = null; break;
             case "invalid text": message.TextReply.Text.BodyRanges.Add(new BodyRange { MentionAci = ByteString.Empty }); break;
-            case "long text": message.TextReply.LongText = MakePointer(); break;
+            case "long text": message.TextReply.LongText = BackupFixtures.FilePointer(); break;
             case "invalid long text": message.TextReply.LongText = new FilePointer(); break;
             case "long text with long body":
-                message.TextReply.LongText = MakePointer();
-                message.TextReply.Text.Body = new string('x', 4000);
+                message.TextReply.LongText = BackupFixtures.FilePointer();
+                message.TextReply.Text.Body = string.Concat(Enumerable.Repeat("long", 1000));
                 break;
             case "empty emoji": message.Emoji = ""; break;
             case "valid emoji": message.Emoji = "x"; break;
             case "no reactions": message.Reactions.Clear(); break;
             case "invalid reaction": message.Reactions.Add(new Reaction()); break;
         }
-        Check(() => new MessageRules(Recipients()).StoryReply(message), error);
+        object Parse() => new MessageRules(Recipients()).StoryReply(message);
+        if (error is not null)
+        {
+            Check(Parse, error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(Parse()).GetProperty("DirectStoryReply");
+        AssertReactions(result, message.Reactions.Count);
+        var content = result.GetProperty("content");
+        if (scenario == "valid emoji")
+            Assert.AreEqual("x", content.GetProperty("Emoji").GetString());
+        else
+        {
+            var text = content.GetProperty("Text");
+            AssertText(text.GetProperty("body"), "test message text");
+            var longText = text.GetProperty("long_text");
+            if (scenario == "long text")
+            {
+                Assert.AreEqual("image/jpeg", longText.GetProperty("content_type").GetString());
+                Assert.AreEqual("test.jpg", longText.GetProperty("file_name").GetString());
+                Assert.AreEqual("1234", longText.GetProperty("incremental_mac").GetString());
+                Assert.AreEqual(16U, longText.GetProperty("incremental_mac_chunk_size").GetUInt32());
+                Assert.AreEqual("Invalid", longText.GetProperty("locator_info").GetString());
+            }
+            else
+                Assert.AreEqual(JsonValueKind.Null, longText.ValueKind);
+        }
     }
 
     /// <summary>Checks voice attachment count, quote presence and reactions.</summary>
@@ -369,7 +432,7 @@ public sealed partial class BackupUpdatePayloadTests
         var message = new StandardMessage
         {
             Attachments = { attachment }, Reactions = { MakeReaction() },
-            Quote = new Quote { AuthorId = 2, Type = Quote.Types.Type.Normal, Text = new Text { Body = "quoted text" } },
+            Quote = MakeQuote(),
         };
         switch (scenario)
         {
@@ -379,20 +442,99 @@ public sealed partial class BackupUpdatePayloadTests
             case "no attachments": message.Attachments.Clear(); break;
             case "extra attachment": message.Attachments.Add(new MessageAttachment()); break;
         }
-        Check(() => new MessageRules(Recipients()).Voice(message), error);
+        object Parse() => new MessageRules(Recipients()).Voice(message);
+        if (error is not null)
+        {
+            Check(Parse, error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(Parse()).GetProperty("Voice");
+        AssertReactions(result, message.Reactions.Count);
+        AssertAttachment(result.GetProperty("attachment"), "VOICE_MESSAGE");
+        if (message.Quote is null)
+            Assert.AreEqual(JsonValueKind.Null, result.GetProperty("quote").ValueKind);
+        else
+            AssertQuote(result.GetProperty("quote"));
     }
 
-    private static FilePointer MakePointer() => new()
+    private static Text MakeText() => new()
     {
-        LocatorInfo = new FilePointer.Types.LocatorInfo
+        Body = "test message text",
+        BodyRanges = { new BodyRange { Start = 2, Length = 5, Style = BodyRange.Types.Style.Monospace } },
+    };
+
+    private static Quote MakeQuote() => new()
+    {
+        AuthorId = 1, TargetSentTimestamp = ReferenceTimestamp, Type = Quote.Types.Type.Normal, Text = MakeText(),
+        Attachments =
         {
-            Key = ByteString.CopyFromUtf8("key"), PlaintextHash = ByteString.CopyFromUtf8("hash"), Size = 123,
+            new Quote.Types.QuotedAttachment { ContentType = "video/mpeg", FileName = "test.mpg", Thumbnail = MakeAttachment() },
         },
     };
 
-    private static MessageAttachment MakeAttachment() => new() { Pointer = MakePointer() };
+    private static MessageAttachment MakeAttachment() => new()
+    {
+        ClientUuid = ByteString.CopyFrom(Convert.FromHexString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")),
+        Pointer = new FilePointer { LocatorInfo = new() },
+    };
 
-    private static Reaction MakeReaction() => new() { AuthorId = 2, Emoji = "👍", SentTimestamp = Recorded };
+    private static Reaction MakeReaction() => new() { AuthorId = 1, Emoji = "📲", SortOrder = 3, SentTimestamp = ReferenceTimestamp };
+
+    private static void AssertText(JsonElement value, string expectedText)
+    {
+        Assert.AreEqual(expectedText, value.GetProperty("text").GetString());
+        var ranges = value.GetProperty("ranges");
+        Assert.AreEqual(1, ranges.GetArrayLength());
+        Assert.AreEqual(2U, ranges[0].GetProperty("start").GetUInt32());
+        Assert.AreEqual(5U, ranges[0].GetProperty("length").GetUInt32());
+        Assert.AreEqual("MONOSPACE", ranges[0].GetProperty("effect").GetProperty("Style").GetString());
+    }
+
+    private static void AssertReactions(JsonElement value, int expectedCount)
+    {
+        var reactions = value.GetProperty("reactions").GetProperty("reactions");
+        Assert.AreEqual(expectedCount, reactions.GetArrayLength());
+        if (expectedCount == 0)
+            return;
+        var reaction = reactions[0];
+        Assert.AreEqual("📲", reaction.GetProperty("emoji").GetString());
+        Assert.AreEqual(ReferenceTimestamp, reaction.GetProperty("sent_timestamp").GetUInt64());
+        Assert.AreEqual(JsonValueKind.Null, reaction.GetProperty("author").GetProperty("Self_").GetProperty("avatar_color").ValueKind);
+    }
+
+    private static void AssertQuote(JsonElement value)
+    {
+        Assert.AreEqual("Normal", value.GetProperty("quote_type").GetString());
+        Assert.AreEqual(ReferenceTimestamp, value.GetProperty("target_sent_timestamp").GetUInt64());
+        Assert.AreEqual(JsonValueKind.Null, value.GetProperty("author").GetProperty("Self_").GetProperty("avatar_color").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, value.GetProperty("private_reply").ValueKind);
+        AssertText(value.GetProperty("text"), "test message text");
+        var attachments = value.GetProperty("attachments");
+        Assert.AreEqual(1, attachments.GetArrayLength());
+        Assert.AreEqual("video/mpeg", attachments[0].GetProperty("content_type").GetString());
+        Assert.AreEqual("test.mpg", attachments[0].GetProperty("file_name").GetString());
+        AssertAttachment(attachments[0].GetProperty("thumbnail"), "NONE");
+    }
+
+    private static void AssertAttachment(JsonElement value, string flag)
+    {
+        Assert.AreEqual(flag, value.GetProperty("flag").GetString());
+        Assert.AreEqual(new Guid("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), value.GetProperty("client_uuid").GetGuid());
+        AssertMinimalPointer(value.GetProperty("pointer"), true);
+    }
+
+    private static void AssertMinimalPointer(JsonElement value, bool present)
+    {
+        if (!present)
+        {
+            Assert.AreEqual(JsonValueKind.Null, value.ValueKind);
+            return;
+        }
+        Assert.AreEqual("Invalid", value.GetProperty("locator_info").GetString());
+        foreach (var field in value.EnumerateObject())
+            if (field.Name != "locator_info")
+                Assert.AreEqual(JsonValueKind.Null, field.Value.ValueKind, field.Name);
+    }
 
     private static object ParseGroupUpdate(GroupChangeChatUpdate.Types.Update update) =>
         GroupUpdateRules.Change(new GroupChangeChatUpdate { Updates = { update } });

@@ -1445,8 +1445,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_standard_message` | open | Body comparison pending. |
-| `standard_message` | open | Body comparison pending. |
+| `valid_standard_message` | ported | `BackupUpdatePayloadTests.StandardMessageFields` checks the original inline text range, quote, attachment, reaction, empty link previews and minimal long-text pointer. |
+| `standard_message` | ported | `BackupUpdatePayloadTests.StandardMessageFields` drives the original six mutations, including 2,048 and 2,049 bytes with a long-text pointer and an ordinary attachment. |
 
 ### `rust/message-backup/src/backup/chat/sticker_message.rs`
 
@@ -1458,8 +1458,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_story_reply_message` | open | Body comparison pending. |
-| `story_reply_message` | open | Body comparison pending. |
+| `valid_story_reply_message` | ported | `BackupUpdatePayloadTests.StoryReplyFields` checks original text and monospace range, absent long-text pointer and the populated reaction. |
+| `story_reply_message` | ported | `BackupUpdatePayloadTests.StoryReplyFields` checks all ten reply, long-text, emoji and reaction mutations with the original fixture data. |
 
 ### `rust/message-backup/src/backup/chat/text.rs`
 
@@ -1483,15 +1483,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_view_once_message` | open | Body comparison pending. |
-| `view_once_message` | open | Body comparison pending. |
+| `valid_view_once_message` | ported | `BackupUpdatePayloadTests.ViewOnceMessageFields` checks the original attachment UUID and minimal pointer, and the self reaction and timestamp. |
+| `view_once_message` | ported | `BackupUpdatePayloadTests.ViewOnceMessageFields` checks the four original reaction, viewed and invalid attachment permutations. |
 
 ### `rust/message-backup/src/backup/chat/voice_message.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_voice_message` | open | Body comparison pending. |
-| `voice_message` | open | Body comparison pending. |
+| `valid_voice_message` | ported | `BackupUpdatePayloadTests.VoiceMessageFields` checks original quote, reaction, and voice flag on the original attachment and UUID. |
+| `voice_message` | ported | `BackupUpdatePayloadTests.VoiceMessageFields` checks the two reaction changes, absent quote, and zero and two attachment counts. |
 
 ### `rust/message-backup/src/backup/chat.rs`
 
