@@ -23,7 +23,10 @@ internal static class RouteConnector
     private static readonly TimeSpan ResolutionDebounce = TimeSpan.FromSeconds(5);
 
     internal static TimeSpan TlsTimeout(TimeSpan transportDuration) =>
-        TimeSpan.FromSeconds(Math.Max(3, transportDuration.TotalSeconds * 5));
+        TlsTimeout(transportDuration, TimeSpan.FromSeconds(3));
+
+    internal static TimeSpan TlsTimeout(TimeSpan transportDuration, TimeSpan minimum) =>
+        TimeSpan.FromSeconds(Math.Max(minimum.TotalSeconds, transportDuration.TotalSeconds * 5));
 
     internal readonly record struct Candidate<T>(RouteHistory.RouteKey Key, Func<CancellationToken, Task<T>> Connect);
 
@@ -248,22 +251,31 @@ internal static class RouteConnector
         var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = noDelay };
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15), clock);
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
-            try
+            return await ConnectWithDeadlineAsync<Stream>(async stop =>
             {
-                await socket.ConnectAsync(address, port, stop.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException error) when (!token.IsCancellationRequested && timeout.IsCancellationRequested)
-            {
-                throw new TimeoutException("The TCP connection timed out.", error);
-            }
-            return new NetworkStream(socket, ownsSocket: true);
+                await socket.ConnectAsync(address, port, stop).ConfigureAwait(false);
+                return new NetworkStream(socket, ownsSocket: true);
+            }, TimeSpan.FromSeconds(15), clock, token, "The TCP connection timed out.").ConfigureAwait(false);
         }
         catch
         {
             socket.Dispose();
             throw;
+        }
+    }
+
+    internal static async ValueTask<T> ConnectWithDeadlineAsync<T>(Func<CancellationToken, ValueTask<T>> connect,
+        TimeSpan timeout, TimeProvider clock, CancellationToken token, string timeoutMessage)
+    {
+        using var deadline = new CancellationTokenSource(timeout, clock);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        try
+        {
+            return await connect(stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException(timeoutMessage, error);
         }
     }
 }

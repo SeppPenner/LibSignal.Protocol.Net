@@ -641,17 +641,17 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_success_returns_immediately` | open | Body comparison pending. |
-| `test_failure_returns_immediately` | open | Body comparison pending. |
-| `test_timeout_returns_tcp_connection_failed` | open | Body comparison pending. |
+| `test_success_returns_immediately` | ported | `RouteConnectorDeadlineTests.TcpSuccessReturnsImmediately` completes a 100 ms connection before the five-second deadline and checks elapsed fake time. |
+| `test_failure_returns_immediately` | ported | `RouteConnectorDeadlineTests.TcpFailureReturnsImmediately` preserves the socket failure and verifies no elapsed fake time. |
+| `test_timeout_returns_tcp_connection_failed` | ported | `RouteConnectorDeadlineTests.TcpDeadlineExpires` uses the real connection deadline helper to abort a 10-second TCP attempt after five seconds with a TCP timeout. |
 
 ### `rust/net/infra/src/route/connect/variable_timeout.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_success` | open | Body comparison pending. |
-| `test_min_timeout_failure` | open | Body comparison pending. |
-| `test_variable_timeout_failure` | open | Body comparison pending. |
+| `test_success` | ported | `RouteConnectorDeadlineTests.TlsDeadlineUsesTransportDuration` completes a 500 ms TLS attempt over a 300 ms transport with the deadline set to 1,500 ms. |
+| `test_min_timeout_failure` | ported | `RouteConnectorDeadlineTests.TlsDeadlineUsesTransportDuration` times out a 1,001 ms TLS attempt at the 1,000 ms minimum when the transport took 1 ms. |
+| `test_variable_timeout_failure` | ported | `RouteConnectorDeadlineTests.TlsDeadlineUsesTransportDuration` times out a 1,600 ms TLS attempt at 1,500 ms after a 300 ms transport. |
 
 ### `rust/net/infra/src/route/http.rs`
 

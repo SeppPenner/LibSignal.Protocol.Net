@@ -275,18 +275,11 @@ internal sealed class SignalDns
     {
         long start = clock.GetTimestamp();
         Stream connected = await RouteConnector.ConnectTcpAsync(ip, 443, clock, token).ConfigureAwait(false);
-        using var tlsDeadline = new CancellationTokenSource(RouteConnector.TlsTimeout(clock.GetElapsedTime(start)), clock);
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, tlsDeadline.Token);
-        try
-        {
-            var tls = await SignalSockets.AuthenticateTlsAsync(connected, SignalTlsPolicy.SystemTrust, ip.ToString(),
-                SslApplicationProtocol.Http2, stop.Token, requireAlpn: true).ConfigureAwait(false);
-            return new DohTransport(ip, tls);
-        }
-        catch (OperationCanceledException error) when (!token.IsCancellationRequested)
-        {
-            throw new TimeoutException("The DNS-over-HTTPS TLS handshake timed out.", error);
-        }
+        TimeSpan timeout = RouteConnector.TlsTimeout(clock.GetElapsedTime(start));
+        var tls = await RouteConnector.ConnectWithDeadlineAsync(stop => SignalSockets.AuthenticateTlsAsync(connected,
+            SignalTlsPolicy.SystemTrust, ip.ToString(), SslApplicationProtocol.Http2, stop, requireAlpn: true), timeout, clock,
+            token, "The DNS-over-HTTPS TLS handshake timed out.").ConfigureAwait(false);
+        return new DohTransport(ip, tls);
     }
 
     private sealed class DohTransport : IDisposable, IAsyncDisposable

@@ -269,20 +269,13 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         return new ProxyTunnel(tls);
     }
 
-    private async ValueTask<SslStream> AuthenticateWithTimeoutAsync(Stream transport, SignalTlsPolicy trust, string host,
+    private ValueTask<SslStream> AuthenticateWithTimeoutAsync(Stream transport, SignalTlsPolicy trust, string host,
         SslApplicationProtocol? protocol, long started, CancellationToken token, bool requireAlpn = false)
     {
-        TimeSpan timeout = RouteConnector.TlsTimeout(options.TimeProvider.GetElapsedTime(started));
-        using var deadline = new CancellationTokenSource(timeout, options.TimeProvider);
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-        try
-        {
-            return await AuthenticateTlsAsync(transport, trust, host, protocol, stop.Token, requireAlpn).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException error) when (!token.IsCancellationRequested && deadline.IsCancellationRequested)
-        {
-            throw new TimeoutException("The TLS handshake timed out.", error);
-        }
+        TimeProvider clock = options.TimeProvider;
+        TimeSpan timeout = RouteConnector.TlsTimeout(clock.GetElapsedTime(started));
+        return RouteConnector.ConnectWithDeadlineAsync(stop => AuthenticateTlsAsync(transport, trust, host, protocol, stop, requireAlpn),
+            timeout, clock, token, "The TLS handshake timed out.");
     }
 
     internal static async ValueTask<SslStream> AuthenticateTlsAsync(Stream transport, SignalTlsPolicy trust, string host,
