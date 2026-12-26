@@ -1402,12 +1402,12 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `pin_message_update` | open | Body comparison pending. |
-| `pin_message_update_success` | open | Body comparison pending. |
-| `pin_details` | open | Body comparison pending. |
-| `pin_details_success` | open | Body comparison pending. |
-| `pin_details_concrete_expiration` | open | Body comparison pending. |
-| `pin_details_never_expires` | open | Body comparison pending. |
+| `pin_message_update` | ported | `BackupUpdatePayloadTests.PinUpdate` checks both successful authors and all six invalid author or timestamp paths using the original timestamp and hard bound. |
+| `pin_message_update_success` | ported | `BackupUpdatePayloadTests.PinUpdate` compares the retained Self author and exact target timestamp through the comparable update. |
+| `pin_details` | ported | `BackupUpdatePayloadTests.PinExpiry` checks absent expiry, false never, invalid pin and expiry timestamps, and a one-millisecond reversal at the hard limit. |
+| `pin_details_success` | ported | `BackupUpdatePayloadTests.PinExpiry` checks the original pin time and its concrete expiry one millisecond later. |
+| `pin_details_concrete_expiration` | ported | `BackupUpdatePayloadTests.PinExpiry` checks that a default pin time and the original concrete expiry of 42 produce an At projection. |
+| `pin_details_never_expires` | ported | `BackupUpdatePayloadTests.PinExpiry` checks that a default pin time and the true flag produce exactly Never. |
 
 ### `rust/message-backup/src/backup/chat/poll.rs`
 

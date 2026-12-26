@@ -185,14 +185,28 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow(4, false, "author id is not self nor an existing contact")]
     [DataRow(5, false, "author id is not self nor an existing contact")]
     [DataRow(6, false, "author id is not self nor an existing contact")]
-    public void PinUpdate(int author, bool badTime, string? error) => Check(() => new UpdateRules(Recipients()).Parse(new ChatUpdateMessage
+    public void PinUpdate(int author, bool badTime, string? error)
     {
-        PinMessage = new PinMessageUpdate { AuthorId = (ulong)author, TargetSentTimestamp = badTime ? TooLate : Recorded },
-    }), error);
+        var recipients = Recipients();
+        var update = new ChatUpdateMessage
+        {
+            PinMessage = new PinMessageUpdate { AuthorId = (ulong)author, TargetSentTimestamp = badTime ? TooLate : ReferenceTimestamp },
+        };
+        var rules = new UpdateRules(recipients);
+        if (error is not null)
+        {
+            Check(() => rules.Parse(update), error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(rules.Parse(update)).GetProperty("Update").GetProperty("PinMessage");
+        Assert.AreEqual(ReferenceTimestamp, result.GetProperty("target_sent_timestamp").GetUInt64());
+        Assert.AreEqual(JsonSerializer.Serialize(recipients.Find((ulong)author)!.Comparable), result.GetProperty("author").GetRawText());
+    }
 
     /// <summary>Checks the allowed pin expiry and date range permutations.</summary>
     [TestMethod]
     [DataRow("expires", null)]
+    [DataRow("concrete expiry", null)]
     [DataRow("never expires", null)]
     [DataRow("missing expiry", "pin expiration is not set")]
     [DataRow("false never expires", "pin expiration is not set")]
@@ -201,17 +215,30 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("expiry precedes pin", "pin message expires before it is pinned")]
     public void PinExpiry(string scenario, string? error)
     {
-        var pin = new PinDetails { PinnedAtTimestamp = scenario == "invalid pin time" ? TooLate : Recorded };
+        var pin = new PinDetails { PinnedAtTimestamp = ReferenceTimestamp };
         switch (scenario)
         {
-            case "never expires": pin.PinNeverExpires = true; break;
+            case "never expires": pin.PinnedAtTimestamp = 0; pin.PinNeverExpires = true; break;
+            case "concrete expiry": pin.PinnedAtTimestamp = 0; pin.PinExpiresAtTimestamp = 42; break;
             case "false never expires": pin.PinNeverExpires = false; break;
             case "missing expiry": break;
+            case "invalid pin time": pin.PinnedAtTimestamp = TooLate; pin.PinExpiresAtTimestamp = ReferenceTimestamp + 1; break;
             case "invalid expiry time": pin.PinExpiresAtTimestamp = TooLate; break;
-            case "expiry precedes pin": pin.PinExpiresAtTimestamp = Recorded - 1; break;
-            default: pin.PinExpiresAtTimestamp = Recorded + 1000; break;
+            case "expiry precedes pin": pin.PinnedAtTimestamp = TooLate - 1; pin.PinExpiresAtTimestamp = TooLate - 2; break;
+            default: pin.PinExpiresAtTimestamp = ReferenceTimestamp + 1; break;
         }
-        Check(() => UpdateRules.PinDetails(pin), error);
+        if (error is not null)
+        {
+            Check(() => UpdateRules.PinDetails(pin), error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(UpdateRules.PinDetails(pin));
+        Assert.AreEqual(scenario == "expires" ? ReferenceTimestamp : 0UL, result.GetProperty("pinned_at").GetUInt64());
+        var expiry = result.GetProperty("expires");
+        if (scenario == "never expires")
+            Assert.AreEqual("Never", expiry.GetString());
+        else
+            Assert.AreEqual(scenario == "concrete expiry" ? 42UL : ReferenceTimestamp + 1, expiry.GetProperty("At").GetUInt64());
     }
 
     /// <summary>Accepts or rejects admin deletion according to the referenced recipient kind.</summary>

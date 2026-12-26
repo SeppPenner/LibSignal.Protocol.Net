@@ -1459,6 +1459,6 @@ reconciled under their declaring function.
 | `rust/net` | 599 | 86 | 32 | 18 | 463 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
-| `rust/message-backup` | 239 | 38 | 47 | 21 | 133 |
+| `rust/message-backup` | 239 | 44 | 47 | 21 | 127 |
 | `Android src/test` | 727 | 263 | 145 | 12 | 307 |
 <!-- /upstream-test-totals -->
