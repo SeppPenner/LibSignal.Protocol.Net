@@ -129,6 +129,39 @@ public sealed class SignalWebSocket : IAsyncDisposable
         return await adapter.SendAsync(method, path, body, headers, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Sends a framed HTTP request with an explicit response deadline.</summary>
+    public async Task<ChatResponse> RequestWithTimeoutAsync(HttpMethod method, string path, TimeSpan timeout,
+        ReadOnlyMemory<byte>? body = null, IReadOnlyDictionary<string, string>? headers = null,
+        CancellationToken cancellationToken = default)
+    {
+        LibSignalChatConnection adapter = await GetConnectionAsync(cancellationToken).ConfigureAwait(false);
+        return await adapter.SendAsync(method, path, body, headers, cancellationToken, timeout).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs a callback on an open chat connection or waits for an existing connection attempt.</summary>
+    public async Task<TResult> RunWithChatConnectionAsync<TResult>(Func<ChatConnection, TResult> callback,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        cancellationToken.ThrowIfCancellationRequested();
+        ChatConnection? connection = current?.Connection;
+        if (connection?.IsConnected != true)
+        {
+            Task<LibSignalChatConnection>? connecting;
+            lock (connectionAttemptLock)
+            {
+                connection = current?.Connection;
+                connecting = pendingConnection?.Task;
+            }
+            if (connection?.IsConnected != true && connecting is not null)
+                connection = (await connecting.WaitAsync(cancellationToken).ConfigureAwait(false)).Connection;
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (connection?.IsConnected != true)
+            throw new IOException("No open connection.");
+        return callback(connection);
+    }
+
     internal async Task<T> PollJsonAsync<T>(HttpMethod method, string path, TimeSpan? timeout, CancellationToken token)
     {
         LibSignalChatConnection adapter = await GetConnectionAsync(token).ConfigureAwait(false);
