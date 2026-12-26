@@ -19,6 +19,7 @@ using LibSignal.Service.GroupsV2;
 using LibSignal.Service.Keys;
 using LibSignal.Service.Message;
 using LibSignal.Service.Messages;
+using LibSignal.Service.Messages.Multidevice;
 using LibSignal.Service.Proto;
 using LibSignal.Service.Proto.Groups.Local;
 using LibSignal.Service.Registration;
@@ -79,6 +80,66 @@ public sealed class ServiceMessagingPipelineTests
         Assert.AreEqual(bob.Id, ServiceId.ParseBinary(received.Content.SyncMessage.Sent.DestinationServiceIdBinary.Span));
         Assert.IsTrue(received.Content.SyncMessage.HasPadding);
         Assert.IsEmpty(alice.Inbox);
+    }
+
+    /// <summary>Uses the upstream urgency for the payload while allowing the caller to override it.</summary>
+    [TestMethod]
+    [DataRow(SyncMessage.Types.Request.Types.Type.Contacts, true)]
+    [DataRow(SyncMessage.Types.Request.Types.Type.Keys, true)]
+    [DataRow(SyncMessage.Types.Request.Types.Type.Blocked, false)]
+    [DataRow(SyncMessage.Types.Request.Types.Type.Configuration, false)]
+    public async Task SyncDeliveryUrgency(SyncMessage.Types.Request.Types.Type type, bool urgent)
+    {
+        var network = new Network();
+        var primary = network.Add();
+        primary.Store.IsMultiDevice = true;
+        var linked = network.Add(primary.Identity, device: 2);
+        var request = new RequestMessage(type);
+        Assert.AreEqual(urgent, request.IsUrgent);
+        var sync = SignalServiceSyncMessage.ForRequest(request);
+        Assert.IsInstanceOfType<SendMessageResult.Success>(await primary.Sender.SendSyncAsync(sync, Timestamp));
+        Assert.AreEqual(urgent, network.LastUrgency);
+        Assert.AreEqual(type, Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox.Single()).Content.SyncMessage.Request.Type);
+
+        Assert.IsInstanceOfType<SendMessageResult.Success>(await primary.Sender.SendSyncAsync(sync, Timestamp + 1, urgent: !urgent));
+        Assert.AreEqual(!urgent, network.LastUrgency);
+    }
+
+    /// <summary>Marks read and attachment backfill requests urgent and keeps ordinary syncs at normal priority.</summary>
+    [TestMethod]
+    public void SyncPayloadUrgency()
+    {
+        var reference = new SyncedMessageReference(new Aci(Guid.Parse("60b6f576-c960-4ae3-9051-45f1f83e0d1b")), Timestamp);
+        Assert.IsTrue(SignalServiceSyncMessage.ForRead([reference]).IsUrgent);
+        Assert.IsTrue(SignalServiceSyncMessage.FromProto(new SyncMessage { AttachmentBackfillRequest = new() }).IsUrgent);
+        Assert.IsFalse(SignalServiceSyncMessage.ForViewed([reference]).IsUrgent);
+        Assert.IsFalse(SignalServiceSyncMessage.ForViewOnceOpen(reference).IsUrgent);
+        Assert.IsFalse(SignalServiceSyncMessage.ForConfiguration(new(false, false, false, false)).IsUrgent);
+        Assert.IsFalse(SignalServiceSyncMessage.FromProto(new SyncMessage { AttachmentBackfillResponse = new() }).IsUrgent);
+    }
+
+    /// <summary>Round-trips the two call offer codes and five hangup codes and rejects other values.</summary>
+    [TestMethod]
+    public void LegacyCallTypeCodes()
+    {
+        string[] offers = ["audio_call", "video_call"];
+        string[] hangups = ["normal", "accepted", "declined", "busy", "need_permission"];
+        for (int index = 0; index < offers.Length; index++)
+        {
+            var type = (CallMessage.Types.Offer.Types.Type)index;
+            Assert.AreEqual(type, OfferMessage.ParseTypeCode(offers[index]));
+            Assert.AreEqual(offers[index], OfferMessage.GetTypeCode(type));
+        }
+        for (int index = 0; index < hangups.Length; index++)
+        {
+            var type = (CallMessage.Types.Hangup.Types.Type)index;
+            Assert.AreEqual(type, HangupMessage.ParseTypeCode(hangups[index]));
+            Assert.AreEqual(hangups[index], HangupMessage.GetTypeCode(type));
+        }
+        Assert.ThrowsExactly<ArgumentException>(() => OfferMessage.ParseTypeCode("AUDIO_CALL"));
+        Assert.ThrowsExactly<ArgumentException>(() => HangupMessage.ParseTypeCode("NORMAL"));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => OfferMessage.GetTypeCode((CallMessage.Types.Offer.Types.Type)2));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => HangupMessage.GetTypeCode((CallMessage.Types.Hangup.Types.Type)5));
     }
 
     /// <summary>Installs a primary-generated PNI sync after authenticated session delivery to a linked device.</summary>
@@ -419,6 +480,7 @@ public sealed class ServiceMessagingPipelineTests
         internal int? RejectedStatus { get; init; }
         internal int RejectAnonymousSends { get; init; }
         internal int RejectedAnonymousSends { get; set; }
+        internal bool LastUrgency { get; set; }
 
         internal Client Add(ClientIdentity? identity = null, int device = 1, uint registration = 113)
         {
@@ -462,6 +524,7 @@ public sealed class ServiceMessagingPipelineTests
             IReadOnlyList<ChatDeviceMessage>? authenticatedFallback = null, bool online = false, bool urgent = true,
             CancellationToken cancellationToken = default)
         {
+            network.LastUrgency = urgent;
             if (network.RejectedStatus is { } rejection)
                 throw Status(destination, rejection, """{"token":"challenge","options":["captcha"]}""");
             if (authorization is not null && network.RejectedAnonymousSends < network.RejectAnonymousSends)

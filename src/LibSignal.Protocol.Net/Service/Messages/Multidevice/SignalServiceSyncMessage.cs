@@ -177,6 +177,9 @@ public sealed class SignalServiceSyncMessage
     /// <summary>The selected singular sync payload.</summary>
     public SyncMessage.ContentOneofCase ContentCase => message.ContentCase;
 
+    /// <summary>Whether the synchronized payload requests urgent delivery.</summary>
+    public bool IsUrgent => message.Read.Count != 0 || message.AttachmentBackfillRequest is not null || Request?.IsUrgent == true;
+
     /// <summary>The sent transcript payload, if present.</summary>
     public SentTranscriptMessage? SentTranscript => message.Sent is null ? null : SentTranscriptMessage.FromProto(message.Sent);
 

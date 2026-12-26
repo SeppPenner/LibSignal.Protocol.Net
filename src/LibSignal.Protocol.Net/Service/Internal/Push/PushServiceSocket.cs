@@ -254,6 +254,10 @@ public sealed class PushServiceSocket
         {
             return new CallingResponse.Error(requestId, error);
         }
+        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new CallingResponse.Error(requestId, new IOException("The calling request timed out.", error));
+        }
 
         return new CallingResponse.Error(requestId, new IOException("The calling request exceeded its redirect limit."));
     }

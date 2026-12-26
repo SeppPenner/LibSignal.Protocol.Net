@@ -207,8 +207,12 @@ public sealed class SignalServiceMessageSender
         };
     }
 
-    /// <summary>Sends a padded sync message to the local account's other devices.</summary>
-    public Task<SendMessageResult> SendSyncAsync(SignalServiceSyncMessage sync, ulong timestamp, bool urgent = true,
+    /// <summary>Sends a padded sync message with the priority of its payload.</summary>
+    public Task<SendMessageResult> SendSyncAsync(SignalServiceSyncMessage sync, ulong timestamp,
+        CancellationToken cancellationToken = default) => SendSyncAsync(sync, timestamp, sync.IsUrgent, cancellationToken);
+
+    /// <summary>Sends a padded sync message to the local account's other devices with explicit priority.</summary>
+    public Task<SendMessageResult> SendSyncAsync(SignalServiceSyncMessage sync, ulong timestamp, bool urgent,
         CancellationToken cancellationToken = default) => account.IsMultiDevice
         ? SendSyncAsync(sync.ToProto(), timestamp, urgent, cancellationToken)
         : Task.FromResult<SendMessageResult>(new SendMessageResult.Success(local, [], false, false, TimeSpan.Zero, null));

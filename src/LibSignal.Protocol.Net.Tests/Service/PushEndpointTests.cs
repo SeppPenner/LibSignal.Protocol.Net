@@ -250,6 +250,51 @@ public sealed class PushEndpointTests
         }
     }
 
+    /// <summary>Returns a calling failure on a network timeout and propagates explicit caller cancellation.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CallingTimeoutAndCancellation(bool cancel)
+    {
+        using var remote = new LocalSignalWebSocket();
+        using var client = ServiceApiTests.CreateHttpClient(remote);
+        if (!cancel)
+            client.Timeout = TimeSpan.FromSeconds(2);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(remote.Token);
+        var socket = new PushServiceSocket(client, client, new Dictionary<uint, HttpClient>());
+        var request = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var address = new UriBuilder(remote.Uri) { Scheme = "https", Path = "/calling" }.Uri;
+        Task server = remote.RunAsync(async (_, header, token) =>
+        {
+            Assert.StartsWith("GET /calling HTTP/1.1", header);
+            request.TrySetResult();
+            await finish.Task.WaitAsync(token);
+        });
+        var pending = socket.MakeCallingRequestAsync(33, address, HttpMethod.Get, cancellationToken: stop.Token);
+        try
+        {
+            await request.Task.WaitAsync(remote.Token);
+            if (cancel)
+            {
+                stop.Cancel();
+                await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
+            }
+            else
+            {
+                var result = Assert.IsInstanceOfType<CallingResponse.Error>(await pending);
+                Assert.AreEqual(33UL, result.RequestId);
+                Assert.AreEqual("The calling request timed out.", Assert.IsInstanceOfType<IOException>(result.Exception).Message);
+                Assert.IsFalse(stop.IsCancellationRequested);
+            }
+        }
+        finally
+        {
+            finish.TrySetResult();
+        }
+        await server;
+    }
+
     private static async Task CheckRestMessageAsync(LocalSignalWebSocket fake, PushServiceSocket socket)
     {
         const string account = "12345678-1234-1234-1234-123456789012";

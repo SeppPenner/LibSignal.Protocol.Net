@@ -44,6 +44,9 @@ public sealed record ConfigurationMessage(bool? ReadReceipts, bool? Unidentified
 /// <param name="Type">The kind of state requested.</param>
 public sealed record RequestMessage(SyncMessage.Types.Request.Types.Type? Type)
 {
+    /// <summary>Whether to deliver the contacts or key request urgently.</summary>
+    public bool IsUrgent => Type is SyncMessage.Types.Request.Types.Type.Contacts or SyncMessage.Types.Request.Types.Type.Keys;
+
     internal static RequestMessage FromProto(SyncMessage.Types.Request value) => new(
         value.HasType ? value.Type : null);
 

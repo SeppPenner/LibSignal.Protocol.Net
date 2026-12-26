@@ -367,6 +367,8 @@ Set `SignalNetworkOptions.WebSocketIdle` when you need separate deadlines for cl
 
 For legacy profile requests, `ProfileAndCredential.CredentialRequested` records the requested mode even when the response has no usable credential. An invalid proof in a decoded credential returns an error. On a send with HTTP 428, use `ProofRequiredResponse.RecognizedOptions` to choose among the supported proof challenges.
 
+`SignalServiceMessageSender.SendSyncAsync` uses urgent delivery for reads, contacts and keys requests, and attachment backfill requests by default. Pass `urgent` explicitly when you need to override the payload's priority.
+
 Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check.
 
 Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.

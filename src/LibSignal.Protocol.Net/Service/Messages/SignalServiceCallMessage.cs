@@ -5,6 +5,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Google.Protobuf;
@@ -18,6 +19,22 @@ namespace LibSignal.Service.Messages;
 /// <param name="Opaque">The offer from the calling subsystem.</param>
 public sealed record OfferMessage(ulong? Id, Wire.Types.Offer.Types.Type? Type, ByteString? Opaque)
 {
+    /// <summary>Parses an audio or video offer type from its legacy code.</summary>
+    public static Wire.Types.Offer.Types.Type ParseTypeCode(string code) => code switch
+    {
+        "audio_call" => Wire.Types.Offer.Types.Type.OfferAudioCall,
+        "video_call" => Wire.Types.Offer.Types.Type.OfferVideoCall,
+        _ => throw new ArgumentException("Unknown call offer code.", nameof(code)),
+    };
+
+    /// <summary>Formats the offer type using its legacy code.</summary>
+    public static string GetTypeCode(Wire.Types.Offer.Types.Type type) => type switch
+    {
+        Wire.Types.Offer.Types.Type.OfferAudioCall => "audio_call",
+        Wire.Types.Offer.Types.Type.OfferVideoCall => "video_call",
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
+
     internal static OfferMessage FromProto(Wire.Types.Offer value) => new(
         value.HasId ? value.Id : null,
         value.HasType ? value.Type : null,
@@ -90,6 +107,28 @@ public sealed record BusyMessage(ulong? Id)
 /// <param name="DeviceId">The device that hung up.</param>
 public sealed record HangupMessage(ulong? Id, Wire.Types.Hangup.Types.Type? Type, uint? DeviceId)
 {
+    /// <summary>Parses a hangup reason from its legacy code.</summary>
+    public static Wire.Types.Hangup.Types.Type ParseTypeCode(string code) => code switch
+    {
+        "normal" => Wire.Types.Hangup.Types.Type.HangupNormal,
+        "accepted" => Wire.Types.Hangup.Types.Type.HangupAccepted,
+        "declined" => Wire.Types.Hangup.Types.Type.HangupDeclined,
+        "busy" => Wire.Types.Hangup.Types.Type.HangupBusy,
+        "need_permission" => Wire.Types.Hangup.Types.Type.HangupNeedPermission,
+        _ => throw new ArgumentException("Unknown call hangup code.", nameof(code)),
+    };
+
+    /// <summary>Formats the hangup reason using its legacy code.</summary>
+    public static string GetTypeCode(Wire.Types.Hangup.Types.Type type) => type switch
+    {
+        Wire.Types.Hangup.Types.Type.HangupNormal => "normal",
+        Wire.Types.Hangup.Types.Type.HangupAccepted => "accepted",
+        Wire.Types.Hangup.Types.Type.HangupDeclined => "declined",
+        Wire.Types.Hangup.Types.Type.HangupBusy => "busy",
+        Wire.Types.Hangup.Types.Type.HangupNeedPermission => "need_permission",
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
+
     internal static HangupMessage FromProto(Wire.Types.Hangup value) => new(
         value.HasId ? value.Id : null,
         value.HasType ? value.Type : null,
