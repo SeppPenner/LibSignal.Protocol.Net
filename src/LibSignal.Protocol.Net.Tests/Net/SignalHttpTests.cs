@@ -145,7 +145,7 @@ public sealed class SignalHttpTests
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static async Task<WebApplication> StartServerAsync(LocalSignalWebSocket tls, RequestDelegate respond)
+    internal static async Task<WebApplication> StartServerAsync(LocalSignalWebSocket tls, RequestDelegate respond, bool webSockets = false)
     {
         var builder = WebApplication.CreateSlimBuilder([]);
         builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0, listen =>
@@ -156,6 +156,8 @@ public sealed class SignalHttpTests
         var app = builder.Build();
         try
         {
+            if (webSockets)
+                app.UseWebSockets();
             app.Run(respond);
             await app.StartAsync(tls.Token);
             return app;

@@ -146,6 +146,10 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         var invoker = new HttpMessageInvoker(handler);
         try
         {
+            const string extensionHeader = "Sec-WebSocket-Extensions";
+            if (useHttp2 && headers.Keys.Any(name => name.Equals(extensionHeader, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException("WebSocket extensions cannot be configured on HTTP/2 upgrade requests.", nameof(headers));
+
             socket.Options.CollectHttpResponseDetails = true;
             socket.Options.KeepAliveInterval = keepAlive ? network.KeepAliveInterval : TimeSpan.Zero;
             if (keepAlive)
@@ -159,6 +163,9 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
                 socket.Options.SetRequestHeader(header.Key, header.Value);
 
             await socket.ConnectAsync(uri, invoker, token).ConfigureAwait(false);
+            if (useHttp2 && socket.HttpResponseHeaders is { } response &&
+                response.Keys.Any(name => name.Equals(extensionHeader, StringComparison.OrdinalIgnoreCase)))
+                throw new WebSocketException(WebSocketError.HeaderError, "The peer returned an unsolicited WebSocket extension.");
             return new SignalWebSocket(socket, invoker, network.MaxWebSocketMessageBytes);
         }
         catch (Exception error)

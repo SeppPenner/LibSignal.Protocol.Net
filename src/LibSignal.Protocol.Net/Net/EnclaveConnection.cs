@@ -15,8 +15,8 @@ namespace LibSignal.Net;
 /// <summary>A complete WebSocket message or a close event from an enclave transport.</summary>
 /// <param name="Type">The WebSocket message type.</param>
 /// <param name="Payload">The message bytes.</param>
-/// <param name="CloseCode">The server's close code, if supplied.</param>
-/// <param name="CloseReason">The server's close reason, if supplied.</param>
+/// <param name="CloseCode">The close code reported by the transport. The platform WebSocket reports 1000 for an empty close frame.</param>
+/// <param name="CloseReason">The close reason reported by the transport, if available.</param>
 public sealed record EnclaveFrame(WebSocketMessageType Type, ReadOnlyMemory<byte> Payload = default,
     ushort? CloseCode = null, string? CloseReason = null);
 

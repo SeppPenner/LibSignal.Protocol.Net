@@ -812,13 +812,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `websocket_client_sends_pong_on_server_ping` | open | Body comparison pending. |
-| `ws_over_h2` | open | Body comparison pending. |
-| `ws_over_h2_handles_rejected_by_server` | open | Body comparison pending. |
-| `ws_over_h2_handles_io_error` | open | Body comparison pending. |
-| `ws_over_h2_handles_unexpected_ws_extensions` | open | Body comparison pending. |
-| `ws_over_h2_applies_path_prefix_correctly` | open | Body comparison pending. |
-| `ws_over_h2_with_graceful_shutdown` | open | Body comparison pending. |
+| `websocket_client_sends_pong_on_server_ping` | ported | `SignalWebSocketTests.RepliesToServerPing` checks a zero-length masked pong at the loopback server while the client only receives. |
+| `ws_over_h2` | ported | `SignalWebSocketTests.Http2UpgradeAndPeerClose` checks extended CONNECT, the request header, the retained HTTP/2 transport and receipt of a peer close with no payload. `ClientWebSocket` reports that close as status 1000 with an empty reason. |
+| `ws_over_h2_handles_rejected_by_server` | ported | `SignalWebSocketTests.Http2UpgradeRejection` induces the original 400 response with a bad test header and checks the preserved upgrade status. |
+| `ws_over_h2_handles_io_error` | ported | `SignalWebSocketTests.Http2UpgradeConnectionLoss` aborts extended CONNECT before a reply and checks the resulting transport exception. |
+| `ws_over_h2_handles_unexpected_ws_extensions` | ported | `SignalWebSocketTests.Http2UnexpectedExtension` checks the original unsolicited extension is rejected as a header error. |
+| `ws_over_h2_applies_path_prefix_correctly` | ported | `SignalWebSocketTests.Http2UpgradeAndPeerClose` checks the front authority, original `/service/chat` path and peer close. |
+| `ws_over_h2_with_graceful_shutdown` | open | `SignalWebSocketTests.Http2UpgradeSurvivesGracefulShutdown` checks a request on the shared HTTP/2 transport and that the WebSocket still exchanges frames after drain starts. The original new-stream rejection and client-initiated close assertions are still missing. |
 
 ### `rust/net/src/cdsi.rs`
 

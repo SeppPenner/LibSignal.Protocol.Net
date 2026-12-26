@@ -49,6 +49,8 @@ Change history
 
   Reject backup frame lengths that overflow a 32-bit varint. Check the original container layouts, padding, authentication and short-read cases.
 
+  Reject unsolicited WebSocket extensions on HTTP/2 connects. Exercise upgrade, ping, route prefix and graceful drain behavior locally.
+
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.
 
   Add v1 and post-quantum v2 provisioning ciphers and the provisioning envelope protobuf. Add device transfer RSA keys and self-signed certificates.
