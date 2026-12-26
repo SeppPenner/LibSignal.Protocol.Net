@@ -691,7 +691,7 @@ The script retains the existing review entries by source path and function.
 | `connection_outcomes_delays_distinguish_short_and_long_term` | ported | `SignalRouteTests.CooldownDecayAndPromotion` verifies short-term expiry at five minutes and a remaining long-term delay. |
 | `connection_outcomes_prefers_long_term` | ported | `SignalRouteTests.CooldownDecayAndPromotion` compares each delay for short-then-long and long-then-short failure sequences. |
 | `connection_outcomes_resets_after_sleep` | ported | `SignalRouteTests.CooldownExpiresAcrossSystemSleep` moves wall time independently of monotonic time and verifies the halfway and expiration outcomes. |
-| `min_kvq_stream_debounce` | open | `SignalRouteTests.OutOfOrderResolutionDebounce` checks the first timeout while higher-priority resolution is pending. Repeated out-of-order emissions and resumed debounce need comparison. |
+| `min_kvq_stream_debounce` | ported | `SignalRouteTests.RepeatedOutOfOrderResolution` checks the ten groups in the upstream arrival order. It verifies immediate in-order results, preserving an in-progress deadline after a timed-out observation, restarting a deadline after the next in-order group, sorted late completions and final termination. |
 | `schedule_waits_for_first` | ported | `SignalRouteTests.ScheduleWaitsForResolvedInput` verifies the pending race completes only after the first resolved group arrives. |
 | `schedule_respects_order_of_routes_in_groups` | ported | `SignalRouteTests.ScheduleResolvedRouteGroups` checks the three-group order of the immediate and delayed address waves. |
 

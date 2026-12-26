@@ -14,6 +14,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using LibSignal.Net;
 using Microsoft.Extensions.Time.Testing;
@@ -252,6 +253,84 @@ public sealed class SignalRouteTests
         Assert.IsFalse(connection.IsCompleted);
         clock.Advance(TimeSpan.FromMilliseconds(1));
         using Stream winner = await connection.WaitAsync(stop.Token);
+    }
+
+    /// <summary>Preserves the active debounce deadline and restarts it after an in-order group arrives.</summary>
+    [TestMethod]
+    public async Task RepeatedOutOfOrderResolution()
+    {
+        var clock = new ObservedClock(TimeSpan.FromSeconds(5));
+        var history = new RouteHistory(clock);
+        var providers = Enumerable.Range(0, 10).Select(_ => new TaskCompletionSource<RouteConnector.Candidate<Stream>[]>(
+            TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var starts = Channel.CreateUnbounded<(int Group, TimeSpan Time)>();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var expected = new MemoryStream();
+        Task<Stream> race = RouteConnector.RaceAsync<Stream>(providers.Select(provider =>
+            new Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>(token => provider.Task.WaitAsync(token))).ToArray(),
+            clock, history, stop.Token);
+
+        Assert.IsFalse(race.IsCompleted);
+        Assert.IsFalse(starts.Reader.TryRead(out _));
+        Resolve(0);
+        Resolve(5);
+        await Started(0, 0);
+        await DebounceRegistered();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        await Started(5, 5);
+
+        Resolve(1);
+        await Started(1, 5);
+        Resolve(3);
+        Resolve(9);
+        await DebounceRegistered();
+        Task<Stream> observation = race.WaitAsync(TimeSpan.FromSeconds(2.5), clock, stop.Token);
+        clock.Advance(TimeSpan.FromSeconds(2.5));
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => observation);
+        Assert.IsFalse(starts.Reader.TryRead(out _));
+        clock.Advance(TimeSpan.FromSeconds(2.5));
+        await Started(3, 10);
+
+        await DebounceRegistered();
+        clock.Advance(TimeSpan.FromSeconds(2.5));
+        Resolve(2);
+        await Started(2, 12.5);
+        await DebounceRegistered();
+        clock.Advance(TimeSpan.FromSeconds(4.999));
+        Assert.IsFalse(starts.Reader.TryRead(out _));
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await Started(9, 17.5);
+
+        Resolve(4);
+        Resolve(6);
+        await Started(4, 17.5);
+        await Started(6, 17.5);
+        Resolve(8);
+        await DebounceRegistered();
+        Resolve(7);
+        await Started(7, 17.5);
+        await Started(8, 17.5);
+        Assert.AreSame(expected, await race.WaitAsync(stop.Token));
+        Assert.IsFalse(starts.Reader.TryRead(out _));
+
+        void Resolve(int group) => providers[group].SetResult([new(new("host", 443, $"192.0.2.{group + 1}"), _ =>
+        {
+            Assert.IsTrue(starts.Writer.TryWrite((group, history.Now)));
+            return group == 8 ? Task.FromResult<Stream>(expected) : Task.FromException<Stream>(new IOException("Try the next route."));
+        })]);
+
+        async Task Started(int group, double seconds) =>
+            Assert.AreEqual((group, TimeSpan.FromSeconds(seconds)), await starts.Reader.ReadAsync(stop.Token));
+
+        async Task DebounceRegistered()
+        {
+            long now = clock.GetTimestamp();
+            long registered;
+            do
+                registered = await clock.TimerRegistrations.Reader.ReadAsync(stop.Token);
+            while (registered < now);
+            Assert.AreEqual(now, registered);
+        }
     }
 
     /// <summary>Gives the pending connection one second to finish after detecting an interface change.</summary>
@@ -907,6 +986,7 @@ public sealed class SignalRouteTests
         private readonly TaskCompletionSource registered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal Task TimerRegistered => registered.Task;
+        internal Channel<long> TimerRegistrations { get; } = Channel.CreateUnbounded<long>();
 
         internal void Advance(TimeSpan amount) => clock.Advance(amount);
 
@@ -924,7 +1004,10 @@ public sealed class SignalRouteTests
         {
             ITimer timer = clock.CreateTimer(callback, state, dueTime, period);
             if (dueTime == observedDelay)
+            {
                 registered.TrySetResult();
+                TimerRegistrations.Writer.TryWrite(clock.GetTimestamp());
+            }
             return timer;
         }
     }
