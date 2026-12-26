@@ -172,7 +172,7 @@ The script retains the existing review entries by source path and function.
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
 | `test_check_svr_credentials` | ported | `SignalGrpcServiceTests.ChecksSvrCredentialMap` checks the exact four candidate credentials and all three labeled match outcomes in the original response map. |
-| `test_get_sender_certificates` | open | Body comparison pending. |
+| `test_get_sender_certificates` | ported | `SignalGrpcServiceTests.OriginalSenderCertificates` checks the sixteen original scenarios with their historical time, account ID, device, phone values and expiry boundaries. It compares both exact certificate byte arrays on success and distinguishes phone mismatch, trust and malformed replies. |
 
 ### `rust/net/chat/src/grpc/devices.rs`
 
