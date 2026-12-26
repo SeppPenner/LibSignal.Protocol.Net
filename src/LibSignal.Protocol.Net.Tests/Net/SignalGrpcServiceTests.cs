@@ -34,6 +34,7 @@ using Donations = LibSignal.Net.Grpc.Donations;
 using Errors = LibSignal.Net.Grpc.Errors;
 using Keys = LibSignal.Net.Grpc.Keys;
 using Messages = LibSignal.Net.Grpc.Messages;
+using Payments = LibSignal.Net.Grpc.Payments;
 using ProvisioningRpc = LibSignal.Net.Grpc.Provisioning;
 using Purchase = LibSignal.Net.Grpc.Purchase;
 using Remote = LibSignal.Net.Grpc.RemoteConfiguration;
@@ -182,6 +183,58 @@ public sealed partial class SignalGrpcServiceTests
         }
     }
 
+    /// <summary>Fetches a complete badge catalog without an entity tag and handles a conditional match.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task BadgeCatalog(bool matched)
+    {
+        var request = new Remote.GetBadgesRequest();
+        var response = new Remote.GetBadgesResponse();
+        var badges = new Dictionary<string, Common.Badge>();
+        if (matched)
+        {
+            request.Etag = ByteString.CopyFromUtf8("Hello! Etag here.");
+            response.EtagMatched = true;
+        }
+        else
+        {
+            for (int index = 0; index < 2; index++)
+            {
+                string suffix = index == 0 ? "" : "1";
+                string id = $"badge{index}";
+                var badge = new Common.Badge
+                {
+                    Id = id, Category = $"other{suffix}", Name = $"Badgey McBadgeface{suffix}", Description = $"Mushroom! Mushroom!{suffix}",
+                    Svg = $"badge{suffix}.eps",
+                    Sprites6 = { Enumerable.Range(1, 6).Select(sprite => $"sprite{sprite}{suffix}") },
+                    Svgs =
+                    {
+                        new Common.BadgeSvg { Light = $"light-0{suffix}.ps.gz", Dark = $"dark-0{suffix}.ai" },
+                        new Common.BadgeSvg { Light = $"light-1{suffix}.pdf", Dark = $"dark-1{suffix}.hvif" },
+                    },
+                };
+                badges.Add(id, badge);
+            }
+            var catalog = new Remote.Badges();
+            catalog.Badges_.Add(badges);
+            response.TaggedBadges = new Remote.TaggedBadges { Etag = ByteString.CopyFromUtf8("I'm a happy etag!"), Badges = catalog };
+        }
+        using var fake = new Reply("/org.signal.chat.remoteconfiguration.RemoteConfiguration/GetBadges", request, response);
+        using var client = fake.CreateClient();
+        var result = await client.GetBadgesAsync(request.Etag.Memory);
+        if (matched)
+            Assert.IsNull(result);
+        else
+        {
+            Assert.IsNotNull(result);
+            Assert.AreEqual("I'm a happy etag!", result.ETag.ToStringUtf8());
+            Assert.HasCount(2, result.Entries);
+            foreach (var (id, badge) in badges)
+                Assert.AreEqual(badge, result.Entries[id]);
+        }
+    }
+
     /// <summary>Converts known credential match outcomes and rejects unspecified and unknown values.</summary>
     [TestMethod]
     [DataRow(0)]
@@ -203,6 +256,49 @@ public sealed partial class SignalGrpcServiceTests
         else
             Assert.AreEqual((Credentials.AuthCheckResult)outcome,
                 (await client.CheckSvrCredentialsAsync(request.Number, request.Passwords))["user:password"]);
+    }
+
+    /// <summary>Sends all four candidate credentials and preserves the three independent match results.</summary>
+    [TestMethod]
+    public async Task ChecksSvrCredentialMap()
+    {
+        var request = new Credentials.CheckSvrCredentialsRequest { Number = "+15555551234", Passwords = { "a:b", "c:d", "e:f", "g:h" } };
+        var response = new Credentials.CheckSvrCredentialsResponse
+        {
+            Matches = { { "match", Credentials.AuthCheckResult.Match }, { "no_match", Credentials.AuthCheckResult.NoMatch },
+                { "invalid", Credentials.AuthCheckResult.Invalid } },
+        };
+        using var fake = new Reply("/org.signal.chat.credentials.CredentialsAnonymous/CheckSvrCredentials", request, response);
+        using var client = fake.CreateClient();
+        var matches = await client.CheckSvrCredentialsAsync(request.Number, request.Passwords);
+        Assert.HasCount(3, matches);
+        foreach (var (credential, verdict) in response.Matches)
+            Assert.AreEqual(verdict, matches[credential]);
+    }
+
+    /// <summary>Preserves the timestamp, currency order and all conversion values returned by the payments service.</summary>
+    [TestMethod]
+    public async Task CurrencyConversionsCatalog()
+    {
+        const ulong timestamp = 1_782_835_609_203;
+        var response = new Payments.GetCurrencyConversionsResponse { Timestamp = timestamp };
+        foreach (string currency in new[] { "base1", "base2" })
+            response.Currencies.Add(new Payments.GetCurrencyConversionsResponse.Types.CurrencyConversionEntity
+            {
+                Base = currency,
+                Conversions = { { $"{currency}.one", $"{currency}.one_value" }, { $"{currency}.two", $"{currency}.two_value" } },
+            });
+        using var fake = new Reply("/org.signal.chat.payments.Payments/GetCurrencyConversions", new Payments.GetCurrencyConversionsRequest(), response);
+        using var client = fake.CreateClient();
+        var result = await client.GetCurrencyConversionsAsync();
+        Assert.AreEqual(new Timestamp(timestamp), result.Timestamp);
+        CollectionAssert.AreEqual(new[] { "base1", "base2" }, result.Currencies.Select(value => value.Base).ToArray());
+        foreach (var currency in result.Currencies)
+        {
+            Assert.HasCount(2, currency.Conversions);
+            Assert.AreEqual($"{currency.Base}.one_value", currency.Conversions[$"{currency.Base}.one"]);
+            Assert.AreEqual($"{currency.Base}.two_value", currency.Conversions[$"{currency.Base}.two"]);
+        }
     }
 
     /// <summary>Encodes badge visibility and converts the service's donation receipt result.</summary>
@@ -403,9 +499,9 @@ public sealed partial class SignalGrpcServiceTests
     {
         var request = new Attachments.GetStickerUploadFormRequest { StickerCount = 3 };
         var response = new Attachments.GetStickerUploadFormResponse { PackId = "abcd" };
-        response.StickerUploadForms.AddRange(Enumerable.Range(0, formCount).Select(index => new Common.S3UploadForm { Key = $"k-{index}" }));
+        response.StickerUploadForms.AddRange(Enumerable.Range(0, formCount).Select(index => Form($"k-{index}")));
         if (manifestPresent)
-            response.ManifestUploadForm = new Common.S3UploadForm { Key = "k-manifest" };
+            response.ManifestUploadForm = Form("k-manifest");
         using var fake = new Reply("/org.signal.chat.attachments.Attachments/GetStickerUploadForm", request, response);
         using var client = fake.CreateClient();
         if (formCount != 3 || !manifestPresent)
@@ -414,9 +510,15 @@ public sealed partial class SignalGrpcServiceTests
         {
             var result = await client.GetStickerUploadFormsAsync(3);
             Assert.AreEqual("abcd", result.PackId);
-            Assert.AreEqual("k-manifest", result.Manifest.Key);
-            CollectionAssert.AreEqual(new[] { "k-0", "k-1", "k-2" }, result.Stickers.Select(form => form.Key).ToArray());
+            Assert.AreEqual(Form("k-manifest"), result.Manifest);
+            CollectionAssert.AreEqual(new[] { Form("k-0"), Form("k-1"), Form("k-2") }, result.Stickers.ToArray());
         }
+
+        static Common.S3UploadForm Form(string key) => new()
+        {
+            Key = key, Credential = "mellon", Acl = "644", Algorithm = "Sha5000", Date = "20260902T000000Z",
+            Policy = "base64==", Signature = "a0b1c2d3e4f50617",
+        };
     }
 
     /// <summary>Checks validated identifiers and encrypted metadata in the device listing.</summary>

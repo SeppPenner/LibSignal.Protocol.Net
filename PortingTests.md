@@ -103,7 +103,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `serialized_group_send_token_is_correct` | open | Body comparison pending. |
+| `serialized_group_send_token_is_correct` | ported | `SignalGrpcServiceTests.SerializedGroupSendToken` checks the bincode version, 16 zero bytes and expiration against the original base64 literal. |
 
 ### `rust/net/chat/src/grpc/accounts.rs`
 
@@ -171,7 +171,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_check_svr_credentials` | open | Body comparison pending. |
+| `test_check_svr_credentials` | ported | `SignalGrpcServiceTests.ChecksSvrCredentialMap` checks the exact four candidate credentials and all three labeled match outcomes in the original response map. |
 | `test_get_sender_certificates` | open | Body comparison pending. |
 
 ### `rust/net/chat/src/grpc/devices.rs`
@@ -265,7 +265,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_currency_conversions` | open | Body comparison pending. |
+| `test_get_currency_conversions` | ported | `SignalGrpcServiceTests.CurrencyConversionsCatalog` checks the original timestamp and both currencies in order with both exact conversion pairs for each currency. |
 
 ### `rust/net/chat/src/grpc/profiles/profile_utils.rs`
 
@@ -334,13 +334,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_badges` | open | Body comparison pending. |
+| `test_get_badges` | ported | `SignalGrpcServiceTests.BadgeCatalog` checks both the matching ETag request and the empty ETag request, with the original two complete badge protobufs and returned ETag. |
 
 ### `rust/net/chat/src/grpc/stickers.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_sticker_upload_forms` | open | Body comparison pending. |
+| `test_get_sticker_upload_forms` | ported | `SignalGrpcServiceTests.StickerUploadForms` checks the manifest, all fields on three ordered forms and both incorrect-count and absent-manifest errors. |
 
 ### `rust/net/chat/src/grpc/subscriptions.rs`
 

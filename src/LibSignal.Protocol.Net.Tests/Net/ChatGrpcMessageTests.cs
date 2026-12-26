@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/chat/src/grpc/messages.rs tests (libsignal v0.110.0).
+// Port of rust/net/chat/src/api.rs and rust/net/chat/src/grpc/messages.rs tests (libsignal v0.110.0).
 
 #nullable enable
 
@@ -24,6 +24,18 @@ public sealed partial class SignalGrpcServiceTests
     private const ulong MessageTimestamp = 1700000000000;
     private static readonly ServiceId MessageAci = new Aci(new Guid("00000000-0000-0000-0000-000000000033")).ToServiceId();
     private static readonly ServiceId MessagePni = new Pni(new Guid("00000000-0000-0000-0000-000000000044")).ToServiceId();
+
+    /// <summary>Checks the full serialized group send token used in upstream chat fixtures.</summary>
+    [TestMethod]
+    public void SerializedGroupSendToken()
+    {
+        var wire = new byte[33];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(wire.AsSpan(1), 16);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(wire.AsSpan(25), MessageTimestamp);
+        var token = GroupSendFullToken.Deserialize(wire);
+        Assert.AreEqual(MessageTimestamp, token.Expiration);
+        CollectionAssert.AreEqual(Convert.FromBase64String("ABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABo5c+LAQAA"), token.Serialize());
+    }
 
     /// <summary>Ports the authenticated single and sync send response matrices.</summary>
     [TestMethod]
