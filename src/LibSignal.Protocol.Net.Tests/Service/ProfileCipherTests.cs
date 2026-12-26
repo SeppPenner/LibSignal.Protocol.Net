@@ -49,7 +49,8 @@ public sealed class ProfileCipherTests
     [DataRow(54, 257)]
     public void NameBucket(int size, int expected)
     {
-        Assert.AreEqual(expected, ProfileCipher.GetTargetNameLength(new string('x', size)));
+        const string lettersAndDigits = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ12";
+        Assert.AreEqual(expected, ProfileCipher.GetTargetNameLength(lettersAndDigits[..size]));
         Assert.AreEqual(expected, ProfileCipher.GetTargetNameLength(new string('é', size / 2) + new string('x', size % 2)));
     }
 

@@ -1392,7 +1392,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/crypto/AttachmentCipherTestHelper.kt` | intentionally replaced | `AttachmentCipherTests` assembles an independent .NET ciphertext reference and uses memory streams in place of temporary Java files. |
 | `api/crypto/DigestValidatingInputStreamTest.kt` | ported | `ValidatingStreamTests.Digest` checks single-byte, offset and array reads, empty input, an alternate digest, failure and repeated EOF. |
 | `api/crypto/MacValidatingInputStreamTest.kt` | ported | `ValidatingStreamTests` checks rolling trailer handling, the 1 through 100 sweep, empty and exact trailer-length payloads, repeated EOF, bad MAC and short trailers. |
-| `api/crypto/ProfileCipherTest.java` | ported | `ProfileCipherTests` checks encrypted name buckets and encoded lengths, the three avatar read sizes and authentication failure. Source cursor assertions apply to the Java incremental reader. |
+| `api/crypto/ProfileCipherTest.java` | ported | `ProfileCipherTests` checks encrypted name buckets and encoded lengths, the three avatar read sizes and authentication failure. The source cursor assertion remains open. The managed stream authenticates and snapshots the complete ciphertext during construction. |
 | `api/crypto/SkippingOutputStreamTest.java` | ported | `ValidatingStreamTests.SkippingWrites` covers all nine single-byte, array, range and repeated prefix cases. |
 | `api/donations/DonationsApiTest.kt` | ported | `DonationsApiTests.Endpoint` checks the three create-only permit headers and no permit on refresh over the anonymous WebSocket. |
 | `api/groupsv2/DecryptedGroupUtil_apply_Test.java` | ported | Tests revision handling, attribute and membership actions, compound access and role changes, redundant actions, invalid roles and input isolation. |
@@ -1460,5 +1460,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 49 | 49 | 21 | 120 |
-| `Android src/test` | 727 | 285 | 180 | 12 | 250 |
+| `Android src/test` | 727 | 286 | 185 | 12 | 244 |
 <!-- /upstream-test-totals -->

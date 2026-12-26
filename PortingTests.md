@@ -1888,13 +1888,13 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `testEncryptDecrypt` | open | Body comparison pending. |
-| `testEmpty` | open | Body comparison pending. |
-| `testStreams` | open | Body comparison pending. |
-| `testStreamBadAuthentication` | open | Body comparison pending. |
-| `testEncryptLengthBucket1` | open | Body comparison pending. |
-| `testEncryptLengthBucket2` | open | Body comparison pending. |
-| `testTargetNameLength` | open | Body comparison pending. |
+| `testEncryptDecrypt` | covered | `ProfileCipherTests.EncryptedName` encrypts and decrypts the original embedded NUL at the 53-byte target size. |
+| `testEmpty` | covered | `ProfileCipherTests.EncryptedName` round-trips the empty string with the original 26-byte target size. |
+| `testStreams` | open | `ProfileCipherTests.AvatarStream` checks the same avatar plaintext across reader sizes 2048, 16 and 5. The Java body also checks the underlying cursor at 28 bytes on construction and after each read. The managed stream authenticates and snapshots the ciphertext before exposing plaintext, so those cursor observations differ. |
+| `testStreamBadAuthentication` | covered | `ProfileCipherTests.BadAvatarAuthentication` flips the same last byte and checks IOException before any plaintext is exposed. |
+| `testEncryptLengthBucket1` | covered | `ProfileCipherTests.EncodedBuckets` uses Peter-NUL-Parker at padding 53 and checks exactly 108 Base64 characters. |
+| `testEncryptLengthBucket2` | covered | `ProfileCipherTests.EncodedBuckets` uses Peter-NUL-Parker at padding 257 and checks exactly 380 Base64 characters. |
+| `testTargetNameLength` | ported | `ProfileCipherTests.NameBucket` checks the exact 52-, 53- and 54-byte letter-and-digit inputs, and adds matching UTF-8 byte lengths with multibyte names. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/crypto/SkippingOutputStreamTest.java`
 
