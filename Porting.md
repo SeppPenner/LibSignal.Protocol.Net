@@ -41,7 +41,7 @@ interop tests against the official library green, then commit and push to master
 | 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | 2,649 unit cases and 84 interop cases per configuration against local fakes and the native oracle | done |
 | 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Production body review, function-level test reconciliation and the full local suite | done |
 | 10 | Verify complete client workflows against a local Signal service and run the console client | Signal-Android service contracts and libsignal wire formats | Public API scenarios over loopback HTTPS, HTTP/2 and WebSocket | done |
-| 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
+| 11 | Review each area against the official sources, check that the tests prove what they claim, and fix all confirmed findings | all | Eleven area reviews, regression tests for the findings and the full local suite | done |
 
 ## Stage 11 service review
 
@@ -70,8 +70,29 @@ provisioning deadline closes the provisional socket and completes pending reads.
 
 `ServiceMessagingPipelineTests`, `GroupsV2OperationsTests`, `SignalStorageTests`,
 `NumberChangeWorkflowTests`, `LinkedDeviceTransferTests` and `CdnEndpointTests` include
-targeted regressions for the checks exercised by the review mutations. Keep Stage 11 open
-for the remaining review reports.
+targeted regressions for the checks exercised by the review mutations.
+
+## Stage 11 verification
+
+Eleven reviews covered every library area and reported 68 findings, three of them high. The
+confirmed behavior differences and coverage gaps are fixed. An invalid sealed sender
+certificate route from the service review was already rejected during certificate parsing.
+
+X25519 and XEdDSA use the managed curve25519-dalek port in place of `curve25519-dotnet`.
+Before removal, 20,000 seeded cases per operation matched the package. The RFC 7748
+vectors pass, including one manual run of the million-iteration vector.
+
+Twelve full unit runs in groups of four exposed a timing failure in
+`Http2UpgradeSurvivesGracefulShutdown`. The library now publishes HTTP/2 shutdown after the
+handler has processed GOAWAY. The original code fails the test with an added delay and the
+corrected code passes it.
+
+Debug and Release each build with zero warnings and pass 4,634 unit and loopback cases and
+90 interop cases with zero skips. The console example and the upstream audit pass.
+
+The reviews did not fully compare the SOCKS5 greeting with `tokio-socks`, some gRPC call
+bodies, or the Android app's `RegistrationRepository.kt` and `IncomingMessageObserver.kt`.
+Acceptance of CDN 0 multipart forms by the deployed service is untested.
 
 ## Android network production inventory
 
