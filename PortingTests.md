@@ -1391,12 +1391,12 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_payment_notification` | open | Body comparison pending. |
-| `payment_notification` | open | Body comparison pending. |
-| `valid_transaction` | open | Body comparison pending. |
-| `transaction` | open | Body comparison pending. |
-| `invalid_transaction_identification` | open | Body comparison pending. |
-| `parse_mob_amount` | open | Body comparison pending. |
+| `valid_payment_notification` | covered | `BackupPollPaymentCallTests.PaymentNotificationFields` compares the complete 123 MOB, zero fee and note projection with no details. |
+| `payment_notification` | covered | `BackupPollPaymentCallTests.PaymentNotificationFields` checks the exact invalid amount and fee strings and preserves independent absence of each. |
+| `valid_transaction` | ported | `BackupPollPaymentCallTests.PaymentTransaction` checks the initial status, exact original timestamp and block, block index 123, one key image and absent receipt and raw transaction. |
+| `transaction` | ported | `BackupPollPaymentCallTests.PaymentTransaction` checks the exact oversized timestamp for both fields independently. |
+| `invalid_transaction_identification` | ported | `BackupPollPaymentCallTests.PaymentTransaction` checks the empty identification and exact three-byte input for both fields, expecting the specific validation failures. |
+| `parse_mob_amount` | covered | `BackupPollPaymentCallTests.MobileCoinAmount` checks all eight literal forms, preserves their spelling and reports invalid values. |
 
 ### `rust/message-backup/src/backup/chat/pinned.rs`
 
@@ -1413,16 +1413,16 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `poll_vote_success` | open | Body comparison pending. |
-| `poll_vote` | open | Body comparison pending. |
-| `length_check` | open | Body comparison pending. |
-| `poll_option_success` | open | Body comparison pending. |
-| `poll_option` | open | Body comparison pending. |
-| `poll_option_non_unique_voters` | open | Body comparison pending. |
-| `poll_success` | open | Body comparison pending. |
-| `poll` | open | Body comparison pending. |
-| `poll_terminate_success` | open | Body comparison pending. |
-| `poll_terminate` | open | Body comparison pending. |
+| `poll_vote_success` | ported | `BackupPollPaymentCallTests.FullPollProjection` checks the original self voter identity and vote count 42. |
+| `poll_vote` | ported | `BackupPollPaymentCallTests.PollVote` uses the original default vote count and checks all seven combinations of self, contact, invalid recipient kinds and absent ID. |
+| `length_check` | ported | `BackupPollPaymentCallTests.PollGraphemeLength` checks the helper at limit ten with both bounds and all five original strings, including the repeated family emoji. |
+| `poll_option_success` | ported | `BackupPollPaymentCallTests.FullPollProjection` checks the original test label, self voter and vote count 42. |
+| `poll_option` | ported | `BackupPollPaymentCallTests.PollTextBounds` checks empty input and the original 1, 100 and 101-character boundaries through poll conversion. `FullPollProjection` checks a populated option. |
+| `poll_option_non_unique_voters` | ported | `BackupPollPaymentCallTests.PollVariants` duplicates both self and contact in one option and checks both identifiers in the typed validation failure. The managed message lists them in input order. |
+| `poll_success` | ported | `BackupPollPaymentCallTests.FullPollProjection` checks the exact question, multiple-answer flag, all four ordered options and votes, unfinished state and the original self reaction. |
+| `poll` | ported | `BackupPollPaymentCallTests.PollVariants` checks every option count and reaction permutation and the cross-option self duplicate when multiple votes are disabled. `PollTextBounds` checks the four exact question boundaries. |
+| `poll_terminate_success` | ported | `BackupPollPaymentCallTests.PollTerminationTimestamp` compares the complete original question and the timestamp verbatim. |
+| `poll_terminate` | ported | `BackupPollPaymentCallTests.PollTerminationTimestamp` checks the valid result and first out-of-range timestamp. `PollTextBounds` checks all four exact question limits. |
 
 ### `rust/message-backup/src/backup/chat/quote.rs`
 

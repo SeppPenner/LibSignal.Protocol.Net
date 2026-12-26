@@ -66,7 +66,7 @@ internal sealed class PollRules(RecipientRules recipients, MessageRules messages
         };
     }
 
-    private static void CheckLength(string text, int limit, string field)
+    internal static void CheckLength(string text, int limit, string field)
     {
         int size = new StringInfo(text).LengthInTextElements;
         if (size == 0 || size > limit)

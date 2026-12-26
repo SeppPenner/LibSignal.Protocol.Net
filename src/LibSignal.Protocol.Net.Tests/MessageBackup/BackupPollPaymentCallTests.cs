@@ -83,10 +83,11 @@ public sealed class BackupPollPaymentCallTests
     public void PaymentTransaction(bool keyImages, bool publicKeys, int invalidTime, string? error)
     {
         var txo = new Details.Types.MobileCoinTxoIdentification();
+        var identificationBytes = keyImages && publicKeys ? ByteString.CopyFrom(new byte[] { 1, 2, 3 }) : ByteString.CopyFromUtf8("key");
         if (keyImages)
-            txo.KeyImages.Add(ByteString.CopyFromUtf8("key"));
+            txo.KeyImages.Add(identificationBytes);
         if (publicKeys)
-            txo.PublicKey.Add(ByteString.CopyFromUtf8("key"));
+            txo.PublicKey.Add(identificationBytes);
         var proto = new PaymentNotification
         {
             TransactionDetails = new Details
@@ -94,8 +95,8 @@ public sealed class BackupPollPaymentCallTests
                 Transaction = new Details.Types.Transaction
                 {
                     MobileCoinIdentification = txo,
-                    Timestamp = invalidTime == 1 ? FarFuture : Recorded,
-                    BlockTimestamp = invalidTime == 2 ? FarFuture : Recorded,
+                    Timestamp = invalidTime == 1 ? FarFuture : CallRecorded,
+                    BlockTimestamp = invalidTime == 2 ? FarFuture : CallRecorded,
                     BlockIndex = 123,
                 },
             },
@@ -108,11 +109,15 @@ public sealed class BackupPollPaymentCallTests
         var tx = ParseJson(() => PaymentRules.Parse(proto)).GetProperty("PaymentNotification")
             .GetProperty("details").GetProperty("Transaction");
         Assert.AreEqual("INITIAL", tx.GetProperty("status").GetString());
-        Assert.AreEqual(Recorded, tx.GetProperty("timestamp").GetUInt64());
-        Assert.AreEqual(Recorded, tx.GetProperty("block_timestamp").GetUInt64());
+        Assert.AreEqual(CallRecorded, tx.GetProperty("timestamp").GetUInt64());
+        Assert.AreEqual(CallRecorded, tx.GetProperty("block_timestamp").GetUInt64());
         Assert.AreEqual(123UL, tx.GetProperty("block_index").GetUInt64());
+        Assert.AreEqual(JsonValueKind.Null, tx.GetProperty("transaction").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, tx.GetProperty("receipt").ValueKind);
         var identification = tx.GetProperty("identification").GetProperty(keyImages ? "Sent" : "Received");
-        Assert.AreEqual("6b6579", identification.GetProperty(keyImages ? "key_images" : "public_keys")[0].GetString());
+        var keys = identification.GetProperty(keyImages ? "key_images" : "public_keys");
+        Assert.AreEqual(1, keys.GetArrayLength());
+        Assert.AreEqual("6b6579", keys[0].GetString());
     }
 
     /// <summary>Accepts self and contact votes and rejects all other recipient types or missing recipients.</summary>
@@ -127,7 +132,7 @@ public sealed class BackupPollPaymentCallTests
     public void PollVote(int voter, string? error)
     {
         Poll proto = MakePoll();
-        proto.Options[0].Votes[0].VoterId = (ulong)voter;
+        proto.Options[0].Votes[0] = new Option.Types.PollVote { VoterId = (ulong)voter };
         PollRules rules = MakePollRules();
         if (error is not null)
         {
@@ -135,9 +140,57 @@ public sealed class BackupPollPaymentCallTests
             return;
         }
         var parsed = ParseJson(() => rules.Parse(proto)).GetProperty("Poll");
-        Assert.AreEqual(42U, parsed.GetProperty("options")[0].GetProperty("votes")[0].GetProperty("vote_count").GetUInt32());
-        Assert.AreEqual(proto.Question, parsed.GetProperty("question").GetString());
-        Assert.AreEqual(proto.Options[0].Option, parsed.GetProperty("options")[0].GetProperty("option").GetString());
+        var vote = parsed.GetProperty("options")[0].GetProperty("votes")[0];
+        Assert.AreEqual(0U, vote.GetProperty("vote_count").GetUInt32());
+        Assert.AreEqual(JsonSerializer.Serialize(Recipients().Find((ulong)voter)!.Comparable), vote.GetProperty("voter").GetRawText());
+    }
+
+    /// <summary>Keeps the original poll attributes, four ordered options, self vote and reaction.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FullPollProjection(bool standaloneOption)
+    {
+        var proto = MakePoll();
+        if (standaloneOption)
+            proto.Options[0].Option = "test";
+        var result = ParseJson(() => MakePollRules().Parse(proto)).GetProperty("Poll");
+        Assert.AreEqual("To be or not to be?", result.GetProperty("question").GetString());
+        Assert.IsTrue(result.GetProperty("allow_multiple").GetBoolean());
+        Assert.IsFalse(result.GetProperty("has_ended").GetBoolean());
+        JsonElement[] options = result.GetProperty("options").EnumerateArray().ToArray();
+        CollectionAssert.AreEqual(new[] { standaloneOption ? "test" : "that", "is", "the", "question" },
+            options.Select(option => option.GetProperty("option").GetString()).ToArray());
+        string self = JsonSerializer.Serialize(Recipients().Find(1)!.Comparable);
+        foreach (var option in options)
+        {
+            var vote = option.GetProperty("votes").EnumerateArray().Single();
+            Assert.AreEqual(42U, vote.GetProperty("vote_count").GetUInt32());
+            Assert.AreEqual(self, vote.GetProperty("voter").GetRawText());
+        }
+        var reaction = result.GetProperty("reactions").GetProperty("reactions").EnumerateArray().Single();
+        Assert.AreEqual("📲", reaction.GetProperty("emoji").GetString());
+        Assert.AreEqual(CallRecorded, reaction.GetProperty("sent_timestamp").GetUInt64());
+        Assert.AreEqual(self, reaction.GetProperty("author").GetRawText());
+    }
+
+    /// <summary>Validates the five original grapheme cases at the ten-character helper boundary.</summary>
+    [TestMethod]
+    [DataRow("a", null)]
+    [DataRow("0000000000", null)]
+    [DataRow("", "test string size (0) is out of bounds")]
+    [DataRow("00000000000", "test string size (11) is out of bounds")]
+    [DataRow("🧑‍🧑‍🧒‍🧒🧑‍🧑‍🧒‍🧒🧑‍🧑‍🧒‍🧒🧑‍🧑‍🧒‍🧒🧑‍🧑‍🧒‍🧒", null)]
+    public void PollGraphemeLength(string value, string? error)
+    {
+        if (error is null)
+            PollRules.CheckLength(value, 10, "test string");
+        else
+        {
+            var failure = Assert.ThrowsExactly<BackupException>(() => PollRules.CheckLength(value, 10, "test string"));
+            Assert.AreEqual(BackupError.BackupValidation, failure.Error);
+            Assert.AreEqual(error, failure.Message);
+        }
     }
 
     /// <summary>Uses grapheme counts and checks both bounds for poll questions, options and termination updates.</summary>
@@ -156,13 +209,14 @@ public sealed class BackupPollPaymentCallTests
     [DataRow("terminate", 201, false)]
     public void PollTextBounds(string field, int length, bool valid)
     {
-        string value = string.Concat(Enumerable.Repeat("🧑‍🧑‍🧒‍🧒", length));
+        string value = length == 1 ? "a" : new string('0', length);
         Poll proto = MakePoll();
         if (field == "option")
             proto.Options[0].Option = value;
         else if (field == "question")
             proto.Question = value;
-        var terminate = new PollTerminateUpdate { TargetSentTimestamp = Recorded, Question = value };
+        ulong timestamp = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var terminate = new PollTerminateUpdate { TargetSentTimestamp = timestamp, Question = value };
         JsonElement Convert() => ParseJson(() => field == "terminate" ? PollRules.Terminate(terminate) : MakePollRules().Parse(proto));
         if (!valid)
         {
@@ -178,7 +232,7 @@ public sealed class BackupPollPaymentCallTests
         };
         Assert.AreEqual(value, actual);
         if (field == "terminate")
-            Assert.AreEqual(Recorded, result.GetProperty("target_sent_timestamp").GetUInt64());
+            Assert.AreEqual(timestamp, result.GetProperty("target_sent_timestamp").GetUInt64());
     }
 
     /// <summary>Checks minimum option count, per-option and per-poll duplicate voters, and reaction validation.</summary>
@@ -237,10 +291,24 @@ public sealed class BackupPollPaymentCallTests
         }
     }
 
-    /// <summary>Rejects a poll termination referring to an unrepresentable timestamp.</summary>
+    /// <summary>Checks the full original termination update and rejects the first timestamp beyond the supported range.</summary>
     [TestMethod]
-    public void PollTerminationTimestamp() => AssertInvalid(() => PollRules.Terminate(
-        new PollTerminateUpdate { Question = "Question", TargetSentTimestamp = FarFuture }), "'PollTerminateUpdate.targetSentTimestamp' was too far");
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PollTerminationTimestamp(bool valid)
+    {
+        const string question = "To be or not to be";
+        ulong timestamp = valid ? (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : FarFuture;
+        var update = new PollTerminateUpdate { Question = question, TargetSentTimestamp = timestamp };
+        if (valid)
+        {
+            var result = ParseJson(() => PollRules.Terminate(update));
+            Assert.AreEqual(question, result.GetProperty("question").GetString());
+            Assert.AreEqual(timestamp, result.GetProperty("target_sent_timestamp").GetUInt64());
+        }
+        else
+            AssertInvalid(() => PollRules.Terminate(update), $"Timestamp {FarFuture} for 'PollTerminateUpdate.targetSentTimestamp' was too far in the future");
+    }
 
     /// <summary>Checks individual call type, state, direction and start time validation.</summary>
     [TestMethod]
@@ -426,7 +494,7 @@ public sealed class BackupPollPaymentCallTests
         var poll = new Poll { Question = "To be or not to be?", AllowMultiple = true };
         foreach (string option in new[] { "that", "is", "the", "question" })
             poll.Options.Add(new Option { Option = option, Votes = { new Option.Types.PollVote { VoterId = 1, VoteCount = 42 } } });
-        poll.Reactions.Add(new Reaction { AuthorId = 1, Emoji = "👍", SentTimestamp = Recorded });
+        poll.Reactions.Add(new Reaction { AuthorId = 1, Emoji = "📲", SentTimestamp = CallRecorded, SortOrder = 3 });
         return poll;
     }
 
