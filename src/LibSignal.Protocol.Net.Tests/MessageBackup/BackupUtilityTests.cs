@@ -151,25 +151,29 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow(true, 2)]
     public void AllChatsFolderCompletion(bool keepComparable, int allCount)
     {
-        var state = new BackupState(new BackupInfo { Version = 1, BackupTimeMs = Recorded,
-            MediaRootBackupKey = ByteString.CopyFrom(new byte[32]) }, BackupPurpose.RemoteBackup, keepComparable);
-        using var source = BackupFixtures.ReadJsonProto(Path.Combine(BackupFixtures.TestCases, "valid", "account-data.jsonproto"));
-        _ = BackupFrames.ReadHeader(source);
-        state.Add(BackupFrames.ReadFrames(source).Single(frame => frame.Account is not null));
-        state.Add(new Frame { Recipient = new Recipient { Id = 1, Self = new Self() } });
+        var state = new BackupState(new BackupInfo { MediaRootBackupKey = ByteString.CopyFrom(new byte[32]) },
+            BackupPurpose.RemoteBackup, keepComparable);
+        state.Add(new Frame { Account = BackupAccountPermutationTests.MakeAccount() });
         if (allCount == 0)
         {
+            state.Add(new Frame { Recipient = new Recipient { Id = 123_456_789, Contact = new Contact
+            { Aci = ByteString.CopyFrom(Enumerable.Repeat((byte)0xaa, 16).ToArray()), Registered = new() } } });
             state.Add(new Frame { ChatFolder = new ChatFolder
             {
-                FolderType = ChatFolder.Types.FolderType.Custom, Name = "test folder", Id = ByteString.CopyFrom(new byte[16]),
+                FolderType = ChatFolder.Types.FolderType.Custom, Name = "Test",
+                Id = ByteString.CopyFrom(Enumerable.Repeat((byte)0xa1, 16).ToArray()),
+                ShowMutedChats = true, IncludeAllIndividualChats = true, IncludeAllGroupChats = true,
+                ExcludedRecipientIds = { 123_456_789 },
             } });
         }
+        if (allCount == 1)
+            state.Add(new Frame { Recipient = new Recipient { Id = 1_111_111_111, Self = new Self() } });
         for (int i = 0; i < allCount; i++)
         {
             state.Add(new Frame { ChatFolder = new ChatFolder
             {
                 FolderType = ChatFolder.Types.FolderType.All, ShowMutedChats = true, IncludeAllIndividualChats = true,
-                IncludeAllGroupChats = true, Id = ByteString.CopyFrom(new byte[16]),
+                IncludeAllGroupChats = true, Id = ByteString.CopyFrom(Enumerable.Repeat((byte)0xa2, 16).ToArray()),
             } });
         }
         if (allCount == 1)
@@ -193,13 +197,19 @@ public sealed partial class BackupUpdatePayloadTests
     public void StickerPackConflicts(bool firstHidden, bool secondHidden, bool badKey)
     {
         var rules = new StickerRules();
-        var pack = new StickerPack { PackId = ByteString.CopyFrom(new byte[16]), PackKey = ByteString.CopyFrom(new byte[32]) };
+        var pack = new StickerPack
+        {
+            PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)0x22, 16).ToArray()),
+            PackKey = ByteString.CopyFrom(Enumerable.Repeat((byte)0x11, 32).ToArray()),
+        };
         rules.Add(pack, firstHidden);
         var second = pack.Clone();
         if (badKey)
             second.PackKey = ByteString.Empty;
         var error = Assert.ThrowsExactly<BackupException>(() => rules.Add(second, secondHidden));
-        StringAssert.Contains(error.Message, firstHidden == secondHidden ? "multiple sticker packs" : "is both installed and hidden");
+        const string id = "PackId([34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34])";
+        Assert.AreEqual(BackupError.BackupValidation, error.Error);
+        Assert.AreEqual(firstHidden == secondHidden ? $"multiple sticker packs for ID {id}" : $"pack {id} is both installed and hidden", error.Message);
     }
 
     /// <summary>Checks notification profile identifiers, times, weekdays and allowed members.</summary>

@@ -232,7 +232,7 @@ public sealed class BackupAccountPermutationTests
             StringAssert.Contains(Assert.ThrowsExactly<BackupException>(() => AccountDataRules.CheckAvatarUrl(input)).Message, expected);
     }
 
-    private static AccountData MakeAccount() => new()
+    internal static AccountData MakeAccount() => new()
     {
         ProfileKey = Bytes(0xaa, 32),
         Username = "abc.123",

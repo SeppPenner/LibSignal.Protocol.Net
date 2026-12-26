@@ -75,6 +75,7 @@ internal sealed class RecipientRules
     internal void CheckDuplicates()
     {
         var identifiers = new Dictionary<(string Field, string Value), ulong>();
+        bool hasSelf = false;
         foreach (var (id, entry) in recipients)
         {
             switch (entry.Kind)
@@ -90,6 +91,7 @@ internal sealed class RecipientRules
                     break;
                 case Kind.Self:
                     Check(id, "both represent the Self recipient", "");
+                    hasSelf = true;
                     break;
                 case Kind.ReleaseNotes:
                     Check(id, "both represent the release notes channel", "");
@@ -105,6 +107,8 @@ internal sealed class RecipientRules
                     break;
             }
         }
+        if (!hasSelf)
+            throw new BackupException(BackupError.BackupCompletion, "no Self recipient found");
 
         void Check(ulong id, string description, string? value)
         {
