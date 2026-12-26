@@ -127,7 +127,7 @@ internal readonly struct FieldElement(ulong a, ulong b, ulong c, ulong d, ulong 
     public static FieldElement operator -(FieldElement x) => Zero - x;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static UInt128 Product(ulong x, ulong y) => (UInt128)x * y;
+    private static UInt128 Product(ulong x, ulong y) => new(Math.BigMul(x, y, out ulong low), low);
 
     /// <summary>Multiplies two field elements.</summary>
     public static FieldElement operator *(FieldElement x, FieldElement y)
@@ -139,6 +139,12 @@ internal readonly struct FieldElement(ulong a, ulong b, ulong c, ulong d, ulong 
         UInt128 h3 = Product(x.d, y.a) + Product(x.c, y.b) + Product(x.b, y.c) + Product(x.a, y.d) + Product(x.e, e19);
         UInt128 h4 = Product(x.e, y.a) + Product(x.d, y.b) + Product(x.c, y.c) + Product(x.b, y.d) + Product(x.a, y.e);
 
+        return ReduceProduct(h0, h1, h2, h3, h4);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static FieldElement ReduceProduct(UInt128 h0, UInt128 h1, UInt128 h2, UInt128 h3, UInt128 h4)
+    {
         h1 += (ulong)(h0 >> 51);
         h2 += (ulong)(h1 >> 51);
         h3 += (ulong)(h2 >> 51);
@@ -148,7 +154,20 @@ internal readonly struct FieldElement(ulong a, ulong b, ulong c, ulong d, ulong 
             (ulong)h3 & Mask, (ulong)h4 & Mask);
     }
 
-    internal FieldElement Square() => this * this;
+    internal FieldElement Square()
+    {
+        // Pair symmetric terms before multiplying.
+        ulong a2 = 2 * a, b2 = 2 * b, c2 = 2 * c, c19 = 19 * c, d19 = 19 * d, e19 = 19 * e;
+        return ReduceProduct(
+            Product(a, a) + Product(b2, e19) + Product(c2, d19),
+            Product(a2, b) + Product(c2, e19) + Product(d, d19),
+            Product(a2, c) + Product(b, b) + Product(2 * d, e19),
+            Product(a2, d) + Product(b2, c) + Product(e, e19),
+            Product(a2, e) + Product(b2, d) + Product(c, c));
+    }
+
+    internal FieldElement MultiplySmall(uint factor) =>
+        ReduceProduct(Product(a, factor), Product(b, factor), Product(c, factor), Product(d, factor), Product(e, factor));
 
     private FieldElement SquareRepeatedly(int count)
     {
@@ -158,7 +177,7 @@ internal readonly struct FieldElement(ulong a, ulong b, ulong c, ulong d, ulong 
         return result;
     }
 
-    private FieldElement PowP58()
+    private (FieldElement Pow250, FieldElement Pow11) Pow22501()
     {
         var x2 = Square();
         var x9 = this * x2.SquareRepeatedly(2);
@@ -171,7 +190,16 @@ internal readonly struct FieldElement(ulong a, ulong b, ulong c, ulong d, ulong 
         var x100Bits = x50Bits.SquareRepeatedly(50) * x50Bits;
         var x200Bits = x100Bits.SquareRepeatedly(100) * x100Bits;
         var x250Bits = x200Bits.SquareRepeatedly(50) * x50Bits;
-        return x250Bits.SquareRepeatedly(2) * this;
+        return (x250Bits, x11);
+    }
+
+    private FieldElement PowP58() => Pow22501().Pow250.SquareRepeatedly(2) * this;
+
+    // The addition chain raises the input to p - 2, mapping zero to zero.
+    internal FieldElement Invert()
+    {
+        var (pow250, pow11) = Pow22501();
+        return pow250.SquareRepeatedly(5) * pow11;
     }
 
     internal static (ulong WasSquare, FieldElement Root) SqrtRatio(FieldElement u, FieldElement v)

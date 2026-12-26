@@ -35,7 +35,6 @@
 
   <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
-    <PackageReference Include="curve25519-dotnet" Version="1.3.2" />
     <PackageReference Include="Google.Protobuf" Version="3.37.1" />
     <PackageReference Include="System.Formats.Cbor" Version="9.0.24" />
     <PackageReference Include="GitVersion.MsBuild" Version="7.0.2">

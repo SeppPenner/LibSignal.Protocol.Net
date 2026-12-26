@@ -1,5 +1,7 @@
 curve25519-dalek 5.1.0 (BSD-3-Clause)
 
+Applies to the managed Curve25519 and Ristretto255 arithmetic and Lizard implementation.
+
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
 Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.

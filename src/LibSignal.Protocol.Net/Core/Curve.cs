@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using LibSignal.Crypto;
+using LibSignal.Crypto.Ristretto;
 
 namespace LibSignal.Core;
 
@@ -116,9 +117,7 @@ public sealed class PrivateKey
 
     private PrivateKey(byte[] key)
     {
-        key[0] &= 248;
-        key[31] &= 127;
-        key[31] |= 64;
+        Scalar.ClampInteger(key);
         this.key = key;
     }
 

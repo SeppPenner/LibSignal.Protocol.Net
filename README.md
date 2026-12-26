@@ -71,10 +71,10 @@ dotnet build src/LibSignal.Protocol.Net.sln -c Release
 dotnet test src/LibSignal.Protocol.Net.sln
 ```
 
-The interop suite uses official `@signalapp/libsignal-client` 0.110.0. The unit suite also checks the managed Ristretto255 implementation against libsodium. Both run locally without a Signal account or connections to Signal services.
+The interop suite uses official `@signalapp/libsignal-client` 0.110.0. The unit suite also checks the managed Curve25519 and Ristretto255 implementations against libsodium. Both run locally without a Signal account or connections to Signal services.
 
 ## License and credits
 
-The port follows Signal Messenger's Rust libsignal and Signal-Android service sources under AGPL-3.0-only. See [License.txt](License.txt) for the license text. The Curve25519 key implementation uses [curve25519-dotnet](https://www.nuget.org/packages/curve25519-dotnet/). The BSD-3-Clause notice for curve25519-dalek and the MIT notice for mp4san and webpsan are included in [ThirdPartyNotices.txt](ThirdPartyNotices.txt).
+The port follows Signal Messenger's Rust libsignal and Signal-Android service sources under AGPL-3.0-only. See [License.txt](License.txt) for the license text. X25519, XEdDSA and Ristretto255 share managed curve arithmetic ported from curve25519-dalek. The BSD-3-Clause notice for curve25519-dalek and the MIT notice for mp4san and webpsan are included in [ThirdPartyNotices.txt](ThirdPartyNotices.txt).
 
 See [Changelog.md](Changelog.md) for the release history.

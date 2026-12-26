@@ -110,6 +110,53 @@ public readonly struct Scalar : IEquatable<Scalar>
         BinaryPrimitives.WriteUInt64LittleEndian(bytes[24..], high);
     }
 
+    internal static void ClampInteger(Span<byte> bytes)
+    {
+        bytes[0] &= 248;
+        bytes[31] &= 127;
+        bytes[31] |= 64;
+    }
+
+    internal void WriteRadix16(Span<sbyte> digits)
+    {
+        int carry = 0;
+        for (int i = 0; i < digits.Length - 1; i++)
+        {
+            int digit = (int)(Word(i >> 4) >> ((i & 15) * 4) & 15) + carry;
+            carry = (digit + 8) >> 4;
+            digits[i] = (sbyte)(digit - (carry << 4));
+        }
+        digits[63] = (sbyte)((high >> 60) + (ulong)carry);
+    }
+
+    internal static void WriteOrderNonAdjacentFormVartime(Span<sbyte> digits) =>
+        Order.WriteNonAdjacentFormVartime(5, digits);
+
+    // Only public scalars are recoded into sparse signed digits.
+    internal void WriteNonAdjacentFormVartime(int width, Span<sbyte> digits)
+    {
+        digits.Clear();
+        int radix = 1 << width;
+        int carry = 0;
+        for (int bit = 0; bit < digits.Length;)
+        {
+            int word = bit >> 6;
+            int shift = bit & 63;
+            ulong bits = Word(word) >> shift;
+            if (shift > 64 - width && word < 3)
+                bits |= Word(word + 1) << (64 - shift);
+            int window = (int)(bits & (uint)(radix - 1)) + carry;
+            if ((window & 1) == 0)
+            {
+                bit++;
+                continue;
+            }
+            carry = (window + radix / 2) >> width;
+            digits[bit] = (sbyte)(window - (carry << width));
+            bit += width;
+        }
+    }
+
     /// <summary>Computes the multiplicative inverse of a nonzero scalar.</summary>
     /// <exception cref="InvalidOperationException">The scalar is zero.</exception>
     public Scalar Invert()
@@ -177,17 +224,15 @@ public readonly struct Scalar : IEquatable<Scalar>
     /// <summary>Tests whether two scalars differ.</summary>
     public static bool operator !=(Scalar x, Scalar y) => !x.Equals(y);
 
-    internal ulong Bit(int bit)
+    internal ulong Bit(int bit) => (Word(bit >> 6) >> (bit & 63)) & 1;
+
+    private ulong Word(int index) => index switch
     {
-        ulong word = (bit >> 6) switch
-        {
-            0 => low,
-            1 => middleLow,
-            2 => middleHigh,
-            _ => high,
-        };
-        return (word >> (bit & 63)) & 1;
-    }
+        0 => low,
+        1 => middleLow,
+        2 => middleHigh,
+        _ => high,
+    };
 
     private static Scalar Reduce(ReadOnlySpan<byte> bytes)
     {

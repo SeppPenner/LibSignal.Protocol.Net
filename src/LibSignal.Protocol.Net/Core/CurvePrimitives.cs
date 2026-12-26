@@ -7,27 +7,31 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
-using curve25519.donna;
-using org.whispersystems.curve25519.csharp;
+using LibSignal.Crypto.Ristretto;
 
 namespace LibSignal.Core;
 
 internal static class CurvePrimitives
 {
-    private static readonly byte[] BasePoint = [9, .. new byte[31]];
     private static readonly byte[] SignaturePrefix = Convert.FromHexString(
         "FEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF");
-    private static readonly byte[] GroupOrder = Convert.FromHexString(
-        "EDD3F55C1A631258D69CF7A2DEF9DE1400000000000000000000000000000010");
 
-    internal static byte[] DerivePublicKey(byte[] privateKey) => Agree(privateKey, BasePoint);
+    internal static byte[] DerivePublicKey(byte[] privateKey)
+    {
+        Span<byte> clamped = stackalloc byte[32];
+        privateKey.CopyTo(clamped);
+        Scalar.ClampInteger(clamped);
+        var scalar = Scalar.FromBytesModOrder(clamped);
+        CryptographicOperations.ZeroMemory(clamped);
+        byte[] publicKey = new byte[32];
+        EdwardsPoint.MultiplyBase(scalar).WriteMontgomery(publicKey);
+        return publicKey;
+    }
 
     internal static byte[] Agree(byte[] privateKey, byte[] publicKey)
     {
-        byte[] coordinate = (byte[])publicKey.Clone();
-        coordinate[31] &= 0x7F;
         byte[] shared = new byte[32];
-        Curve25519Donna.curve25519_donna(shared, privateKey, coordinate);
+        MontgomeryPoint.MultiplyClamped(privateKey, publicKey, shared);
         return shared;
     }
 
@@ -35,58 +39,56 @@ internal static class CurvePrimitives
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
         Span<byte> randomness = stackalloc byte[64];
-        if (random is null)
-            RandomNumberGenerator.Fill(randomness);
-        else
-            random.GetBytes(randomness);
-
-        byte[] nonce = [];
+        Span<byte> digest = stackalloc byte[64];
         try
         {
+            if (random is null)
+                RandomNumberGenerator.Fill(randomness);
+            else
+                random.GetBytes(randomness);
+
             hash.AppendData(SignaturePrefix);
             hash.AppendData(key);
             AppendMessage(hash, message);
             hash.AppendData(randomness);
-            nonce = hash.GetHashAndReset();
-            Sc_reduce.sc_reduce(nonce);
+            hash.GetHashAndReset(digest);
 
-            byte[] commitment = MultiplyBasePoint(nonce);
-            byte[] edwardsKey = MultiplyBasePoint(key);
-            byte[] challenge = GetChallenge(hash, commitment, edwardsKey, message);
+            var nonce = Scalar.FromBytesModOrderWide(digest);
+            var secret = Scalar.FromBytesModOrder(key);
             byte[] signature = new byte[64];
-            commitment.CopyTo(signature, 0);
-            byte[] scalar = new byte[32];
-            Sc_muladd.sc_muladd(scalar, challenge, key, nonce);
-            scalar[31] |= (byte)(edwardsKey[31] & 0x80);
-            scalar.CopyTo(signature, 32);
+            EdwardsPoint.MultiplyBase(nonce).Compress(signature.AsSpan(0, 32));
+            Span<byte> edwardsKey = stackalloc byte[32];
+            EdwardsPoint.MultiplyBase(secret).Compress(edwardsKey);
+            var challenge = GetChallenge(hash, signature.AsSpan(0, 32), edwardsKey, message);
+            (challenge * secret + nonce).WriteBytes(signature.AsSpan(32));
+            signature[63] |= (byte)(edwardsKey[31] & 0x80);
             return signature;
         }
         finally
         {
             CryptographicOperations.ZeroMemory(randomness);
-            CryptographicOperations.ZeroMemory(nonce);
+            CryptographicOperations.ZeroMemory(digest);
         }
     }
 
     internal static bool Verify(byte[] key, IEnumerable<ReadOnlyMemory<byte>> message, ReadOnlySpan<byte> signature)
     {
-        if (signature.Length != 64 || (signature[63] & 0x60) != 0)
+        if (signature.Length != 64 || (signature[63] & 0x60) != 0 ||
+            !MontgomeryPoint.TryToEdwardsVartime(key, signature[63] >> 7, out var point))
             return false;
 
-        if (!TryDecodeNegatedEdwards(key, (byte)(signature[63] & 0x80), out var minusKey, out byte[] edwardsKey))
-            return false;
-
-        byte[] scalar = new byte[64];
+        Span<byte> edwardsKey = stackalloc byte[32];
+        point.CompressAffine(edwardsKey);
+        Span<byte> scalar = stackalloc byte[32];
         signature[32..].CopyTo(scalar);
         scalar[31] &= 0x7F;
-        Sc_reduce.sc_reduce(scalar);
+        var response = Scalar.FromBytesModOrder(scalar);
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
-        byte[] challenge = GetChallenge(hash, signature[..32], edwardsKey, message);
-        var commitment = new Ge_p2();
-        Ge_double_scalarmult.ge_double_scalarmult_vartime(commitment, challenge, minusKey, scalar);
-        byte[] encoded = new byte[32];
-        Ge_tobytes.ge_tobytes(encoded, commitment);
+        var challenge = GetChallenge(hash, signature[..32], edwardsKey, message);
+        var commitment = EdwardsPoint.DoubleScalarMultiplyBaseVartime(challenge, point.Negate(), response);
+        Span<byte> encoded = stackalloc byte[32];
+        commitment.Compress(encoded);
         return CryptographicOperations.FixedTimeEquals(encoded, signature[..32]);
     }
 
@@ -96,61 +98,18 @@ internal static class CurvePrimitives
             (key[31] == 0x7F && key[0] >= 0xED && !key.AsSpan(1, 30).ContainsAnyExcept((byte)0xFF)))
             return false;
 
-        if (!TryDecodeNegatedEdwards(key, 0, out var minusKey, out _))
-            return false;
-
-        var product = new Ge_p2();
-        Ge_double_scalarmult.ge_double_scalarmult_vartime(product, GroupOrder, minusKey, new byte[32]);
-        byte[] encoded = new byte[32];
-        Ge_tobytes.ge_tobytes(encoded, product);
-        return encoded[0] == 1 && !encoded.AsSpan(1).ContainsAnyExcept((byte)0);
+        return MontgomeryPoint.TryToEdwardsVartime(key, 0, out var point) && point.IsTorsionFreeVartime();
     }
 
-    private static bool TryDecodeNegatedEdwards(byte[] key, byte sign, out Ge_p3 minusKey, out byte[] edwardsKey)
-    {
-        minusKey = new Ge_p3();
-        edwardsKey = new byte[32];
-        byte[] coordinate = (byte[])key.Clone();
-        coordinate[31] &= 0x7F;
-        int[] montgomeryX = new int[10];
-        Fe_frombytes.fe_frombytes(montgomeryX, coordinate);
-        int[] one = new int[10];
-        Fe_1.fe_1(one);
-        int[] denominator = new int[10];
-        Fe_add.fe_add(denominator, montgomeryX, one);
-        if (Fe_isnonzero.fe_isnonzero(denominator) == 0)
-            return false;
-
-        int[] edwardsY = new int[10];
-        Fe_montx_to_edy.fe_montx_to_edy(edwardsY, montgomeryX);
-        Fe_tobytes.fe_tobytes(edwardsKey, edwardsY);
-        edwardsKey[31] |= sign;
-        if (Ge_frombytes.ge_frombytes_negate_vartime(minusKey, edwardsKey) != 0)
-            return false;
-
-        if (Fe_isnonzero.fe_isnonzero(minusKey.X) == 0)
-            edwardsKey[31] &= 0x7F;
-        return true;
-    }
-
-    private static byte[] MultiplyBasePoint(byte[] scalar)
-    {
-        var point = new Ge_p3();
-        Ge_scalarmult_base.ge_scalarmult_base(point, scalar);
-        byte[] encoded = new byte[32];
-        Ge_p3_tobytes.ge_p3_tobytes(encoded, point);
-        return encoded;
-    }
-
-    private static byte[] GetChallenge(IncrementalHash hash, ReadOnlySpan<byte> commitment, byte[] key,
+    private static Scalar GetChallenge(IncrementalHash hash, ReadOnlySpan<byte> commitment, ReadOnlySpan<byte> key,
         IEnumerable<ReadOnlyMemory<byte>> message)
     {
         hash.AppendData(commitment);
         hash.AppendData(key);
         AppendMessage(hash, message);
-        byte[] challenge = hash.GetHashAndReset();
-        Sc_reduce.sc_reduce(challenge);
-        return challenge;
+        Span<byte> challenge = stackalloc byte[64];
+        hash.GetHashAndReset(challenge);
+        return Scalar.FromBytesModOrderWide(challenge);
     }
 
     private static void AppendMessage(IncrementalHash hash, IEnumerable<ReadOnlyMemory<byte>> message)

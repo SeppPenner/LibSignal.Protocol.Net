@@ -3,6 +3,8 @@ Change history
 
 * **Unreleased** - Replace the signal-csharp API with the port of official libsignal v0.110.0. Add PQXDH, the Double Ratchet with SPQR, Tahini session management, current sender-key groups, safety numbers, and incremental MACs. Add sealed sender v1 and v2, sender and server certificates, and multi-recipient SentMessage parsing. The current API is under `LibSignal.*` and uses asynchronous stores. Remove the legacy sources, schemas, tests, and May-dotnet dependency.
 
+  Replace the curve25519-dotnet dependency with managed X25519 and XEdDSA arithmetic shared with Ristretto255.
+
   Add encrypted storage manifests and record batches, typed record wrappers, legacy and current item key derivation, and preservation of unknown storage identifiers and fields.
 
   Add replaceable service account stores, session and sender-key message pipelines, linked-device transcripts, sealed sender, device reconciliation, and retry receipts. Exercise the pipelines with in-process clients.

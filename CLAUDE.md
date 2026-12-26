@@ -7,7 +7,7 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `src/LibSignal.Protocol.Net/LibSignal.Protocol.Net.csproj` targets `net10.0;net11.0`. The package ID and assembly name are `LibSignal.Protocol.Net`. `GeneratePackageOnBuild` is enabled.
 - `LibSignal.Core` contains curve keys, signatures, addresses, service IDs and E164 numbers.
 - `LibSignal.Crypto` contains symmetric helpers and the `LibSignal.Crypto.MlKem` implementation. `LibSignal.Spqr` implements the Sparse Post Quantum Ratchet.
-- `LibSignal.Crypto.Ristretto` contains the managed Ristretto255, scalar and SHA-256 Lizard implementations. `LibSignal.Poksho` contains the SHO and proof primitives. `LibSignal.ZkCredential` implements issuance, presentation, attribute encryption and endorsements.
+- `LibSignal.Crypto.Ristretto` contains the managed Curve25519 arithmetic shared by X25519, XEdDSA and Ristretto255, and the SHA-256 Lizard implementation. `LibSignal.Poksho` contains the SHO and proof primitives. `LibSignal.ZkCredential` implements issuance, presentation, attribute encryption and endorsements.
 - `LibSignal.ZkGroup` contains the group, profile, receipt, backup, call link, avatar and donation credential APIs. `LibSignal.AccountKeys` contains account and backup key derivations, PIN hashing and MFA metadata. `LibSignal.Usernames` implements username hashes, proofs and links.
 - `LibSignal.Protocol` contains PQXDH, session management, the triple ratchet, wire messages, sender keys, safety numbers, incremental MACs and sealed sender v1 and v2. Stores are Task-returning interfaces with in-memory implementations.
 - `LibSignal.Provisioning` contains the v1 and hybrid HPKE v2 provisioning ciphers and envelope protobuf. `LibSignal.DeviceTransfer` generates RSA keys and self-signed DER certificates.
@@ -19,7 +19,7 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
 - `src/LibSignal.Service.MockServer` is the non-packable loopback service used by the Stage 10 tests and `examples/SignalConsoleClient`. The console app builds its clients using the public library API.
 
-The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, `BouncyCastle.Cryptography` for AES-256-GCM-SIV, Argon2, BLAKE2b, DEFLATE and offline CRL verification, and `System.Formats.Cbor` for Nitro evidence. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
+The runtime dependencies are `Google.Protobuf` for wire and storage serialization, `BouncyCastle.Cryptography` for AES-256-GCM-SIV, Argon2, BLAKE2b, DEFLATE and offline CRL verification, and `System.Formats.Cbor` for Nitro evidence. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
 
 ## Build and test
 

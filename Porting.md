@@ -216,8 +216,9 @@ vectors with 256-bit keys, 96-bit nonces and 128-bit tags, including associated 
 `HpkeInteropTests.BaseModeInBothDirections` exchanges base-mode X25519 HPKE ciphertexts with
 the native library using nonempty context and associated data. Protocol failures use exceptions
 with error codes. The port omits Rust's tracing infrastructure. Generated Google.Protobuf storage classes
-retain unknown fields on reserialization. The stage retains `curve25519-dotnet` for arithmetic
-used by the core X25519 and XEdDSA implementation.
+retain unknown fields on reserialization. Core X25519 and XEdDSA use managed curve25519-dalek
+arithmetic shared with Ristretto255. Verification covers RFC 7748 and RFC 8032 vectors,
+upstream XEdDSA fixtures, libsodium comparisons and bidirectional official libsignal interop.
 
 ## Stage 4 verification
 
