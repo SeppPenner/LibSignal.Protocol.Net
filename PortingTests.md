@@ -704,15 +704,15 @@ The script retains the existing review entries by source path and function.
 | `socks_proxy_route` | open | Body comparison pending. |
 | `direct_then_proxy_preserves_global_ordering` | open | Body comparison pending. |
 | `reflector_proxy_expands_in_provider_order` | open | Body comparison pending. |
-| `connection_proxy_on_top_of_websocket_route_is_provider` | open | Body comparison pending. |
-| `connect_slows_down_after_starting_a_connection` | open | Body comparison pending. |
-| `connect_takes_first_successful` | open | Body comparison pending. |
-| `connect_interleaves_resolved_routes` | open | Body comparison pending. |
-| `connect_succeeds_if_some_routes_hang_indefinitely` | open | Body comparison pending. |
-| `start_connections_sooner_if_previous_ones_finish` | open | Body comparison pending. |
-| `fallback_error_chosen_if_no_successes` | open | Body comparison pending. |
-| `fatal_error_wins_over_fallback_error` | open | Body comparison pending. |
-| `success_wins_over_fallback_error` | open | Body comparison pending. |
+| `connection_proxy_on_top_of_websocket_route_is_provider` | not applicable | Checks a nested Rust RouteProvider generic satisfies a compile-time trait bound and never establishes a connection. Managed route providers use concrete route records and delegates. |
+| `connect_slows_down_after_starting_a_connection` | covered | `SignalRouteTests.ConnectionStartsStaggerWithPendingCount` verifies only the first attempt starts immediately, the second is still pending at 499 ms and begins at 500 ms, and the third gets a longer delay. |
+| `connect_takes_first_successful` | ported | `SignalRouteRaceTests.OriginalFirstSuccessfulRoute` tries the original IPv6 sequence, returns route E and retains the four preceding failures while canceling an unfinished route without penalizing it. |
+| `connect_interleaves_resolved_routes` | ported | `SignalRouteRaceTests.OriginalResolvedRouteInterleave` checks the exact six-candidate IPv6 connection order across the original 3, 2 and 1 address groups. |
+| `connect_succeeds_if_some_routes_hang_indefinitely` | ported | `SignalRouteRaceTests.OriginalRoutesCanRemainPending` allows A and B to wait indefinitely for fixture responses while C succeeds and verifies both losing waits cancel. |
+| `start_connections_sooner_if_previous_ones_finish` | ported | `SignalRouteRaceTests.OriginalStaggerAdaptsToCompletion` starts B at 500 ms, fails A at 750 ms and starts C exactly at 1,000 ms. |
+| `fallback_error_chosen_if_no_successes` | ported | `SignalRouteRaceTests.OriginalFallbackAfterAllFailures` completes all six later-route failures before A, retains all seven penalties and returns A's failure. |
+| `fatal_error_wins_over_fallback_error` | ported | `SignalRouteRaceTests.OriginalFallbackPrecedence` returns the exact fatal error despite an earlier fallback and checks the remaining route was never reached. |
+| `success_wins_over_fallback_error` | ported | `SignalRouteRaceTests.OriginalFallbackPrecedence` returns the successful connection despite an earlier fallback and verifies the race does not try the remaining route. |
 
 ### `rust/net/infra/src/stream.rs`
 
