@@ -186,4 +186,34 @@ public sealed partial class DigestingUploadStreamTests
         await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => uploads.WriteAsync(3, location, router, -1, 1, length));
         Assert.AreEqual(0L, router.Position);
     }
+
+    /// <summary>Cancels after one complete 100,000-byte body and leaves the digest unavailable.</summary>
+    [TestMethod]
+    public async Task OriginalCancellationBetweenChunks()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var router = new DigestingUploadStream(stop.Token);
+        using var cipher = new AttachmentCipherOutputStream(router, GetInput(64), GetInput(16), leaveOpen: true);
+        Task producer = Task.Run(() =>
+        {
+            try
+            {
+                using (cipher)
+                    cipher.Write(GetInput(ReferenceLength));
+            }
+            finally
+            {
+                router.Complete();
+            }
+        });
+        using var first = new CdnUploads.UploadChunk(router, 100_000, MediaType);
+        await first.CopyToAsync(Stream.Null, stop.Token);
+        Assert.AreEqual(100_000L, router.Position);
+        using var second = new CdnUploads.UploadChunk(router, 100_000, MediaType, 100_000);
+        await stop.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => second.CopyToAsync(Stream.Null, stop.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => producer);
+        Assert.IsNull(cipher.TransmittedDigest);
+        Assert.AreEqual(100_000L, router.Position);
+    }
 }
