@@ -1555,36 +1555,36 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_member` | open | Body comparison pending. |
-| `member` | open | Body comparison pending. |
-| `valid_member_pending_profile_key` | open | Body comparison pending. |
-| `member_pending_profile_key` | open | Body comparison pending. |
-| `valid_member_pending_admin_approval` | open | Body comparison pending. |
-| `member_pending_admin_approval` | open | Body comparison pending. |
-| `valid_member_banned` | open | Body comparison pending. |
-| `member_banned` | open | Body comparison pending. |
+| `valid_member` | ported | `BackupGroupDistributionTests.GroupVariants` checks the original complete member fields and typed administrator role. |
+| `member` | ported | `BackupGroupDistributionTests.GroupVariants` checks all seven original mutations of member ID, role and joined-at-version. |
+| `valid_member_pending_profile_key` | ported | `BackupGroupDistributionTests.GroupVariants` checks all fields of the original invitee and inviter record. |
+| `member_pending_profile_key` | ported | `BackupGroupDistributionTests.GroupVariants` checks all eleven original invitee, inviter, role and timestamp mutations. |
+| `valid_member_pending_admin_approval` | ported | `BackupGroupDistributionTests.GroupVariants` checks the original requester ACI and timestamp. |
+| `member_pending_admin_approval` | ported | `BackupGroupDistributionTests.GroupVariants` checks all three original requester and timestamp failures. |
+| `valid_member_banned` | ported | `BackupGroupDistributionTests.GroupVariants` checks the original banned ACI and timestamp. |
+| `member_banned` | ported | `BackupGroupDistributionTests.GroupVariants` checks all three original banned user and timestamp failures. |
 
 ### `rust/message-backup/src/backup/recipient/group.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_group` | open | Body comparison pending. |
-| `group_data` | open | Body comparison pending. |
-| `group_snapshot` | open | Body comparison pending. |
-| `group_member_lists_sorted_when_serializing` | open | Body comparison pending. |
+| `valid_group` | ported | `BackupGroupDistributionTests.GroupVariants` checks the original fully populated group and all four member lists. |
+| `group_data` | ported | `BackupGroupDistributionTests.GroupVariants` checks the original master key, story send mode and required snapshot permutations. |
+| `group_snapshot` | ported | `BackupGroupDistributionTests.GroupVariants` checks the original title and description attribute variants, avatar URL, access control, disappearing timer and version. |
+| `group_member_lists_sorted_when_serializing` | ported | `BackupGroupDistributionTests.OriginalGroupMemberOrdering` reverses each of four distinct member lists and compares the canonical string, including the sorted keys. |
 
 ### `rust/message-backup/src/backup/recipient.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `requires_destination` | open | Body comparison pending. |
-| `valid_destination_self` | open | Body comparison pending. |
-| `valid_destination_contact` | open | Body comparison pending. |
-| `destination_contact` | open | Body comparison pending. |
-| `valid_destination_group` | open | Body comparison pending. |
-| `destination_group` | open | Body comparison pending. |
-| `valid_distribution_list` | open | Body comparison pending. |
-| `destination_distribution_list` | open | Body comparison pending. |
+| `requires_destination` | ported | `BackupRecipientPermutationTests.OriginalMissingDestination` checks both an unset oneof and an unknown wire field 999. |
+| `valid_destination_self` | ported | `BackupRecipientPermutationTests.OriginalSelfDestination` checks the original Self destination survives validation and storage. |
+| `valid_destination_contact` | ported | `BackupRecipientPermutationTests.ContactFrame` checks every field and both public identity key components of the original populated contact. |
+| `destination_contact` | ported | `BackupRecipientPermutationTests.ContactFrame` checks the original contact mutations across identifiers, timestamps, visibility and names, registration, and identity state. |
+| `valid_destination_group` | ported | `BackupGroupDistributionTests.OriginalGroupDestination` compares the original root and group fields with populated snapshot. |
+| `destination_group` | ported | `BackupGroupDistributionTests.OriginalGroupDestination` checks the missing snapshot and both original timestamp mutations. |
+| `valid_distribution_list` | ported | `BackupGroupDistributionTests.DistributionVariants` checks every original retained list field and resolves both contact members. |
+| `destination_distribution_list` | ported | `BackupGroupDistributionTests.DistributionVariants` checks all fifteen original variants of IDs, timestamps, oneof, privacy mode and member resolution. |
 
 ### `rust/message-backup/src/backup/serialize.rs`
 
