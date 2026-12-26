@@ -947,8 +947,8 @@ public sealed class SignalRouteTests
                 Assert.AreEqual(target, request.RequestUri);
                 Assert.IsNull(request.Headers.Host);
             }
+            await Task.WhenAll(server, relay);
         }
-        await Task.WhenAll(server, relay);
 
         async Task RunExplicitProxyAsync()
         {
