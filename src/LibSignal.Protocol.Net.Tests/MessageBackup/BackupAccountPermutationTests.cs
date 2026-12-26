@@ -43,7 +43,7 @@ public sealed class BackupAccountPermutationTests
             SubscriberId = Bytes(55, 32),
         }, "subscriber ID was present but not the currency code");
         yield return ("missing custom color", account => account.AccountSettings.CustomChatColors.Clear(),
-            "referenced unknown custom color ID");
+            "referenced unknown custom color ID 333");
         yield return ("unknown tier", account => account.AccountSettings.BackupTier = 999, "unknown backup tier value: 999");
         yield return ("no tier or subscription", account =>
         {
@@ -79,6 +79,68 @@ public sealed class BackupAccountPermutationTests
         yield return ("Android settings present", account => account.AndroidSpecificSettings = MakeAndroidSettings(), null);
         yield return ("empty avatar URL", account => account.AvatarUrl = "", null);
         yield return ("relative avatar URL", account => account.AvatarUrl = "profiles/avatarUrl", "does not start with http:// or https://");
+    }
+
+    /// <summary>Compares the valid account fixture's retained fields and default values.</summary>
+    [TestMethod]
+    public void ValidAccountProjection()
+    {
+        JsonElement account = JsonSerializer.SerializeToElement(AccountDataRules.Parse(MakeAccount()).Comparable);
+        Assert.AreEqual(new string('a', 64), account.GetProperty("profile_key").GetString());
+        Assert.AreEqual("profiles/avatarUrlPath", account.GetProperty("avatar_url_path").GetString());
+        Assert.AreEqual("https://cdn.signal.org/profiles/avatarUrl", account.GetProperty("avatar_url").GetString());
+        foreach (string field in new[] { "given_name", "family_name", "svr_pin", "bio_text", "bio_emoji" })
+            Assert.AreEqual("", account.GetProperty(field).GetString(), field);
+        Assert.AreEqual(JsonValueKind.Null, account.GetProperty("donation_subscription").ValueKind);
+
+        JsonElement username = account.GetProperty("username");
+        Assert.AreEqual("abc.123", username.GetProperty("username").GetString());
+        JsonElement link = username.GetProperty("link");
+        Assert.AreEqual("BLUE", link.GetProperty("color").GetString());
+        Assert.AreEqual(string.Concat(Enumerable.Repeat("0c", 32)), link.GetProperty("entropy").GetString());
+        Assert.AreEqual("0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a", link.GetProperty("server_id").GetString());
+        JsonElement backup = account.GetProperty("backup_subscription");
+        Assert.AreEqual(string.Concat(Enumerable.Repeat("37", 32)), backup.GetProperty("subscriber_id").GetString());
+        Assert.AreEqual(5UL, backup.GetProperty("subscription_id").GetProperty("IosAppStoreOriginalTransactionId").GetUInt64());
+
+        var settings = account.GetProperty("account_settings");
+        Assert.AreEqual("WithEverybody", settings.GetProperty("phone_number_sharing").GetString());
+        Assert.AreEqual("Paid", settings.GetProperty("backup_level").GetString());
+        Assert.AreEqual("System", settings.GetProperty("app_theme").GetString());
+        Assert.AreEqual("Standard", settings.GetProperty("default_sent_media_quality").GetString());
+        Assert.AreEqual("MobileDataOnly", settings.GetProperty("calls_use_less_data_setting").GetString());
+        Assert.AreEqual("UnreadMessages", settings.GetProperty("unread_badge_type").GetString());
+        Assert.AreEqual(2_520_000UL, settings.GetProperty("screen_lock_timeout").GetUInt64());
+        Assert.AreEqual(0, settings.GetProperty("preferred_reaction_emoji").GetArrayLength());
+        foreach (string field in new[] { "read_receipts", "sealed_sender_indicators", "typing_indicators", "link_previews",
+            "not_discoverable_by_phone_number", "prefer_contact_avatars", "display_badges_on_profile", "keep_muted_chats_archived",
+            "has_set_my_stories_privacy", "has_viewed_onboarding_story", "stories_disabled", "has_seen_group_story_education_sheet",
+            "has_completed_username_onboarding", "optimize_on_device_storage", "allow_sealed_sender_from_anyone",
+            "allow_automatic_key_verification", "has_seen_admin_delete_education_dialog" })
+            Assert.IsFalse(settings.GetProperty(field).GetBoolean(), field);
+        foreach (string field in new[] { "story_view_receipts_enabled", "universal_expire_timer", "pin_reminders",
+            "include_muted_chats_in_badge", "reaction_notifications", "notify_for_calls_if_muted", "notify_for_mentions_if_muted",
+            "notify_for_replies_if_muted", "show_unread_reminders", "notify_when_contact_joins" })
+            Assert.AreEqual(JsonValueKind.Null, settings.GetProperty(field).ValueKind, field);
+
+        JsonElement custom = settings.GetProperty("custom_chat_colors").GetProperty("333");
+        Assert.AreEqual(0xff123456U, custom.GetProperty("Solid").GetProperty("color").GetUInt32());
+        JsonElement style = settings.GetProperty("default_chat_style");
+        Assert.AreEqual(JsonValueKind.Null, style.GetProperty("wallpaper").ValueKind);
+        Assert.AreEqual(custom.GetRawText(), style.GetProperty("bubble_color").GetProperty("Custom").GetRawText());
+        Assert.IsTrue(style.GetProperty("dim_wallpaper_in_dark_mode").GetBoolean());
+
+        JsonElement download = settings.GetProperty("auto_download_settings");
+        Assert.AreEqual("Never", download.GetProperty("images").GetString());
+        Assert.AreEqual("Never", download.GetProperty("audio").GetString());
+        Assert.AreEqual("Wifi", download.GetProperty("video").GetString());
+        Assert.AreEqual("WifiAndCellular", download.GetProperty("documents").GetString());
+        Assert.IsTrue(download.GetProperty("auto_download_large_files").GetBoolean());
+        JsonElement android = account.GetProperty("android_specific_settings");
+        Assert.IsTrue(android.GetProperty("use_system_emoji").GetBoolean());
+        Assert.IsFalse(android.GetProperty("screenshot_security").GetBoolean());
+        Assert.AreEqual("Compact", android.GetProperty("navigation_bar_size").GetString());
+        Assert.IsTrue(account.GetProperty("ios_specific_settings").GetProperty("is_system_call_log_enabled").GetBoolean());
     }
 
     /// <summary>Checks account validation using the corresponding upstream mutation.</summary>
@@ -124,7 +186,7 @@ public sealed class BackupAccountPermutationTests
         Assert.AreEqual("WithEverybody", settings.GetProperty("phone_number_sharing").GetString());
         Assert.AreEqual("Paid", settings.GetProperty("backup_level").GetString());
         Assert.AreEqual(42UL * 60000, settings.GetProperty("screen_lock_timeout").GetUInt64());
-        CollectionAssert.AreEqual(new[] { "42", "12345" }, settings.GetProperty("custom_chat_colors").EnumerateObject()
+        CollectionAssert.AreEqual(new[] { "333", "12345" }, settings.GetProperty("custom_chat_colors").EnumerateObject()
             .Select(property => property.Name).ToArray());
         Assert.AreEqual(5UL, first.GetProperty("backup_subscription").GetProperty("subscription_id")
             .GetProperty("IosAppStoreOriginalTransactionId").GetUInt64());
@@ -179,8 +241,8 @@ public sealed class BackupAccountPermutationTests
         AccountSettings = new Data.AccountSettings
         {
             PhoneNumberSharingMode = Data.PhoneNumberSharingMode.Everybody,
-            CustomChatColors = { new ChatStyle.Types.CustomChatColor { Id = 42, Solid = 0xff225588 } },
-            DefaultChatStyle = new ChatStyle { CustomColorId = 42, DimWallpaperInDarkMode = true },
+            CustomChatColors = { new ChatStyle.Types.CustomChatColor { Id = 333, Solid = 0xff123456 } },
+            DefaultChatStyle = new ChatStyle { CustomColorId = 333, DimWallpaperInDarkMode = true },
             BackupTier = (ulong)BackupLevel.Paid,
             AutoDownloadSettings = new Data.AutoDownloadSettings
             {

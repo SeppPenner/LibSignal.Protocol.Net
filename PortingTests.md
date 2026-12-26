@@ -1320,10 +1320,10 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `account_data_custom_colors_ordering` | open | Body comparison pending. |
-| `valid_account_data` | open | Body comparison pending. |
-| `with` | open | Body comparison pending. |
-| `avatar_url` | open | Body comparison pending. |
+| `account_data_custom_colors_ordering` | not applicable | Compares input-order-sensitive Rust Store vector equality through a test-only PartialEq implementation. Managed account comparisons expose canonical JSON. `BackupAccountPermutationTests.ComparableAccountData` checks that the same color entries serialize equally after reversal. |
+| `valid_account_data` | ported | `BackupAccountPermutationTests.ValidAccountProjection` checks the retained account fields, username link, subscriber data, color and style, download settings, and platform-specific settings. |
+| `with` | covered | `BackupAccountPermutationTests.AccountDataVariants` checks the upstream field mutations, including error reasons, absent optional settings, profile and username keys, platform settings, and username validation. |
+| `avatar_url` | covered | `BackupAccountPermutationTests.AvatarUrl` checks the original ASCII, scheme, authority, user information, dot-segment and encoded path permutations. |
 
 ### `rust/message-backup/src/backup/call.rs`
 
