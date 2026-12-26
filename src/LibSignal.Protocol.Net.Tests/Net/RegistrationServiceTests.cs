@@ -20,7 +20,7 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 
 /// <summary>Exercises session ID validation and registration requests over localhost.</summary>
 [TestClass]
-public sealed class RegistrationServiceTests
+public sealed partial class RegistrationServiceTests
 {
     /// <summary>Preserves the upstream URL path character set for session IDs.</summary>
     [TestMethod]

@@ -475,31 +475,31 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `error_type_status_mapping` | open | Body comparison pending. |
-| `error_type_from_status` | open | Body comparison pending. |
-| `register_account_423_without_svr2_credentials_is_registration_lock` | open | Body comparison pending. |
-| `register_account_error_from_status_per_method` | open | Body comparison pending. |
+| `error_type_status_mapping` | ported | `RegistrationServiceTests.OriginalRegistrationStatusMappings` checks the original operation-specific, generic and retry classifications. |
+| `error_type_from_status` | ported | `RegistrationServiceTests.OriginalRegistrationStatusMappings` checks the original error matrix for all six operations including the 30-second retry and structured provider rejection. |
+| `register_account_423_without_svr2_credentials_is_registration_lock` | ported | `RegistrationServiceTests.OriginalRegistrationLockWithoutCredentials` preserves 423 as registration lock when the reply omits optional SVR2 credentials. |
+| `register_account_error_from_status_per_method` | ported | `RegistrationServiceTests.OriginalAccountStatusMappings` checks four registration methods through the original status matrix, including method-specific 401s and lock details. |
 
 ### `rust/net/chat/src/ws/registration/request.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `registration_create_session_request_as_chat_request` | open | Body comparison pending. |
-| `registration_get_session_request_as_chat_request` | open | Body comparison pending. |
-| `registration_update_session_request_as_chat_request` | open | Body comparison pending. |
-| `registration_request_verification_as_chat_request` | open | Body comparison pending. |
-| `registration_response_deserialize` | open | Body comparison pending. |
-| `check_svr2_credentials_request` | open | Body comparison pending. |
-| `check_svr2_credentials_response_parse` | open | Body comparison pending. |
-| `register_account_request` | open | Body comparison pending. |
-| `register_account_request_fetches_messages_no_push_tokens` | open | Body comparison pending. |
-| `register_account_request_without_pni` | open | Body comparison pending. |
-| `register_account_request_with_recovery_password` | open | Body comparison pending. |
-| `register_account_request_with_one_time_password` | open | Body comparison pending. |
-| `register_account_request_without_number` | open | Body comparison pending. |
-| `reregister_account_without_number_request` | open | Body comparison pending. |
-| `register_account_response_parse` | open | Body comparison pending. |
-| `register_account_response_parse_without_phone_number` | open | Body comparison pending. |
+| `registration_create_session_request_as_chat_request` | ported | `RegistrationServiceTests.OriginalRegistrationSessionRequests` checks the exact create-session JSON, APN credentials and mobile network fields. |
+| `registration_get_session_request_as_chat_request` | ported | `RegistrationServiceTests.OriginalRegistrationSessionRequests` checks the exact GET request, path, empty headers and absent body. |
+| `registration_update_session_request_as_chat_request` | ported | `RegistrationServiceTests.OriginalRegistrationSessionRequests` checks the three exact PATCH bodies for captcha, push token and push challenge. |
+| `registration_request_verification_as_chat_request` | ported | `RegistrationServiceTests.OriginalRegistrationSessionRequests` checks the original SMS request and Accept-Language plus the submitted code. |
+| `registration_response_deserialize` | ported | `RegistrationServiceTests.OriginalRegistrationSessionRequests` checks all original session-state booleans, timers and requested information. |
+| `check_svr2_credentials_request` | ported | `RegistrationServiceTests.OriginalRegistrationSvr2Credentials` checks the exact POST path and JSON for the original token candidates. |
+| `check_svr2_credentials_response_parse` | ported | `RegistrationServiceTests.OriginalRegistrationSvr2Credentials` checks both original token keys and their exact match statuses. |
+| `register_account_request` | ported | `RegistrationServiceTests.OriginalAccountRegistration` compares the complete original request fixture, including the signed EC and KEM material and numeric unidentified access key bytes. |
+| `register_account_request_fetches_messages_no_push_tokens` | ported | `RegistrationServiceTests.OriginalAccountRegistration` checks fetchesMessages true and omission of the notification field in the original polling case. |
+| `register_account_request_without_pni` | ported | `RegistrationServiceTests.OriginalAccountRegistration` checks the original omitted identity, registration ID and signed prekeys. |
+| `register_account_request_with_recovery_password` | ported | `RegistrationServiceTests.OriginalAccountRegistration` checks the original recovery password encoding and authorization. |
+| `register_account_request_with_one_time_password` | ported | `RegistrationServiceTests.OriginalAccountRegistration` checks the original ACI authorization and exact one-time password. |
+| `register_account_request_without_number` | ported | `RegistrationServiceTests.OriginalAccountRegistration` checks the receipt presentation, numberless authorization and omitted PNI data. |
+| `reregister_account_without_number_request` | ported | `RegistrationServiceTests.OriginalAccountRegistration` checks original ACI recovery authorization, recovery password body and PNI fields. |
+| `register_account_response_parse` | ported | `RegistrationServiceTests.OriginalAccountRegistration` checks the original account ID, PNI, number, username, storage and entitlement reply data. |
+| `register_account_response_parse_without_phone_number` | ported | `RegistrationServiceTests.OriginalAccountRegistration` checks both original numberless replies with absent or null optionals. |
 
 ### `rust/net/chat/src/ws/usernames.rs`
 
@@ -515,9 +515,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `try_parse_empty` | open | Body comparison pending. |
-| `try_parse_empty_without_rate_limit_challenges` | open | Body comparison pending. |
-| `try_parse_json` | open | Body comparison pending. |
+| `try_parse_empty` | ported | `ChatResponseReferenceTests.OriginalEmptyResponse` checks the original codes, missing body and headers, presence of empty bytes, malformed content type and optional proof challenge. |
+| `try_parse_empty_without_rate_limit_challenges` | ported | `ChatResponseReferenceTests.OriginalEmptyResponse` checks the original no-challenge cases and returns 428 as an ordinary error with its body preserved. |
+| `try_parse_json` | ported | `ChatResponseReferenceTests.OriginalJsonResponse` checks the original content type, absent and malformed bodies, typed JSON values and failing statuses. |
 
 ### `rust/net/infra/src/certs.rs`
 

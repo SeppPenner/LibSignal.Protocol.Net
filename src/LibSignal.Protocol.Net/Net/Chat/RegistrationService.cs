@@ -11,6 +11,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -58,7 +59,10 @@ public sealed class RegistrationService : IAsyncDisposable
 {
     private const string SessionPath = "/v1/verification/session";
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(90);
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
     private readonly Func<CancellationToken, Task<ChatConnection>> connect;
     private readonly SemaphoreSlim operations = new(1, 1);
     private readonly CancellationTokenSource stop = new();
@@ -158,8 +162,7 @@ public sealed class RegistrationService : IAsyncDisposable
             ChatResponse response = await SendJsonAsync(chat, HttpMethod.Post, "/v2/svr/auth/check",
                 new { number = number.ToString(), tokens }, null, token).ConfigureAwait(false);
             if (response.StatusCode is < 200 or >= 300)
-                throw new RegistrationException(response, null,
-                    response.StatusCode == 422 ? RegistrationError.CredentialsCouldNotBeParsed : null);
+                throw RegistrationErrors.ForSvr2Credentials(response);
             using JsonDocument document = ChatConnection.ParseJson(response);
             var results = new Dictionary<string, Svr2CredentialMatch>();
             foreach (JsonProperty property in document.RootElement.GetProperty("matches").EnumerateObject())
@@ -189,7 +192,7 @@ public sealed class RegistrationService : IAsyncDisposable
             ["fetchesMessages"] = notifications is null,
             ["recoveryPassword"] = attributes.RecoveryPassword.ToArray(),
             ["registrationId"] = attributes.RegistrationId,
-            ["unidentifiedAccessKey"] = attributes.UnidentifiedAccessKey.ToArray(),
+            ["unidentifiedAccessKey"] = Array.ConvertAll(attributes.UnidentifiedAccessKey.ToArray(), value => (int)value),
             ["unrestrictedUnidentifiedAccess"] = attributes.UnrestrictedUnidentifiedAccess,
             ["discoverableByPhoneNumber"] = attributes.DiscoverableByPhoneNumber,
             ["capabilities"] = attributes.Capabilities.Distinct().ToDictionary(value => value, _ => true),
@@ -236,8 +239,7 @@ public sealed class RegistrationService : IAsyncDisposable
                 .ConfigureAwait(false);
             if (response.StatusCode is < 200 or >= 300)
                 throw RegistrationErrors.ForAccount(response, method.Field);
-            using JsonDocument document = ChatConnection.ParseJson(response);
-            return document.Deserialize<RegistrationAccount>(Json) ?? throw new InvalidDataException("Missing account registration result.");
+            return response.ReadJson<RegistrationAccount>(Json, allowRateLimitChallenges: false);
         }, cancellationToken);
     }
 

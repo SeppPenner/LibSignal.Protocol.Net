@@ -54,6 +54,9 @@ public sealed record RegistrationLockInfo(ulong TimeRemainingMilliseconds, Encla
 
 internal static class RegistrationErrors
 {
+    internal static RegistrationException ForSvr2Credentials(ChatResponse response) =>
+        new(response, null, response.StatusCode == 422 ? RegistrationError.CredentialsCouldNotBeParsed : null);
+
     internal static RegistrationException ForSession(ChatResponse response, RegistrationSession? recovered, HttpMethod method,
         bool verificationCode)
     {

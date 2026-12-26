@@ -13,6 +13,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.WebSockets;
+using System.Text.Json;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Channels;
@@ -71,13 +72,47 @@ public sealed record ChatResponse(int StatusCode, string? Message, IReadOnlyList
         if (StatusCode is < 200 or >= 300)
             throw new ChatResponseException(this);
     }
+
+    /// <summary>Checks the status and requires a response without a content-type header or body.</summary>
+    public void EnsureEmpty(bool allowRateLimitChallenges = true)
+    {
+        EnsureResponseStatus(allowRateLimitChallenges);
+        if (Headers.Any(header => header.StartsWith("content-type:", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Unexpected content-type for an empty response.");
+        if (Body is not null)
+            throw new InvalidDataException("Unexpected body for an empty response.");
+    }
+
+    /// <summary>Checks the status and decodes the JSON response body to the specified type.</summary>
+    public T ReadJson<T>(JsonSerializerOptions? options = null, bool allowRateLimitChallenges = true)
+    {
+        EnsureResponseStatus(allowRateLimitChallenges);
+        using JsonDocument document = ChatConnection.ParseJsonBody(this);
+        try
+        {
+            return document.Deserialize<T>(options) ?? throw new InvalidDataException("Missing JSON response body value.");
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("Invalid JSON response body.", error);
+        }
+    }
+
+    private void EnsureResponseStatus(bool allowRateLimitChallenges)
+    {
+        if (allowRateLimitChallenges && StatusCode == 428 && ChatConnection.ReadRateLimitChallenge(this) is { } challenge)
+            throw challenge;
+        EnsureSuccess();
+    }
 }
 
 /// <summary>A service error returned by a chat API request.</summary>
 public sealed class ChatResponseException : IOException
 {
     internal ChatResponseException(ChatResponse response, ChatFailureKind? kind = null)
-        : base($"The chat request returned HTTP {response.StatusCode}.")
+        : base(response.StatusCode == 422
+            ? "The chat request did not pass server validation (HTTP 422)."
+            : $"The chat request returned HTTP {response.StatusCode}.")
     {
         Response = response;
         Kind = kind ?? Classify(response);

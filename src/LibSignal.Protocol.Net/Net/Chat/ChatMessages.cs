@@ -194,7 +194,7 @@ public sealed partial class ChatConnection
         string? contentType = response.Headers
             .FirstOrDefault(header => header.StartsWith("content-type:", StringComparison.OrdinalIgnoreCase));
         if (contentType is null || !contentType.AsSpan("content-type:".Length).Trim().SequenceEqual("application/json"))
-            throw new InvalidDataException("Expected an application/json response.");
+            throw new InvalidDataException("Expected application/json in the content-type header.");
         if (response.Body is not { } body)
             throw new InvalidDataException("Missing JSON response body.");
         try
