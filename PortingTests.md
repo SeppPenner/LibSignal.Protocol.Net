@@ -523,12 +523,12 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `distrusted_emudhra_spkis_match_hashes` | open | Body comparison pending. |
-| `recognizes_certificate_signed_by_distrusted_emudhra_key` | open | Body comparison pending. |
-| `x509_verify_mismatch_leaves_errors_in_boringssl_error_queue` | open | Body comparison pending. |
-| `rejects_certificate_signed_by_omitted_distrusted_intermediate` | open | Body comparison pending. |
-| `verify_certificate_via_rustls` | open | Body comparison pending. |
-| `verify_certificate_failure_via_rustls` | open | Body comparison pending. |
+| `distrusted_emudhra_spkis_match_hashes` | ported | `ServiceTrustTests.DistrustedKeysMatchHashes` checks the length and positional SHA-256 digest of every blocked SPKI. |
+| `recognizes_certificate_signed_by_distrusted_emudhra_key` | ported | `ServiceTrustTests.DistrustedSubjectAndSigner` exercises the shared subject and signer checks with disposable local keys, including a clean certificate using the same issuer name and an unrelated signing key. |
+| `x509_verify_mismatch_leaves_errors_in_boringssl_error_queue` | not applicable | Checks that Rust drains BoringSSL's thread-local verification error queue after a mismatch. The managed certificate predicate uses Bouncy Castle and the TLS layer uses SslStream, with no BoringSSL error stack. |
+| `rejects_certificate_signed_by_omitted_distrusted_intermediate` | open | `ServiceTrustTests.DistrustedSubjectAndSigner` checks the signature when only the leaf is supplied to the denylist predicate. The original loopback handshake with an omitted issuer and a verifier-invocation assertion remains unreconciled. |
+| `verify_certificate_via_rustls` | ported | `ServiceTrustTests.TlsRootVerification` sends an HTTP request over real loopback TLS and checks the response under the matching local trust root. The Rust synchronous and Tokio blocking verifier adapters both correspond to SslStream's certificate callback. |
+| `verify_certificate_failure_via_rustls` | ported | `ServiceTrustTests.TlsRootVerification` uses an unrelated local trust root, checks the secure-connection failure and absence of an HTTP request. The managed exception reports AuthenticationException instead of OpenSSL's verify result. |
 
 ### `rust/net/infra/src/dns/custom_resolver.rs`
 
@@ -838,7 +838,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `signal_root_certs_drops_only_expired_roots` | open | Body comparison pending. |
+| `signal_root_certs_drops_only_expired_roots` | ported | `ServiceTrustTests.SelectsSignalTrustRoots` checks each exact embedded DER and total anchor count across all four RSA and Ed25519 retirement settings, always retaining ML-DSA-87. |
 
 ### `rust/net/src/chat/server_requests.rs`
 
@@ -2736,12 +2736,12 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `default trust store is wrapped with the blacklist` | open | Body comparison pending. |
-| `blacklist matches the published eMudhra intermediates` | open | Body comparison pending. |
-| `every published eMudhra intermediate is rejected even when the delegate trusts it` | open | Body comparison pending. |
-| `a rejected intermediate cannot poison the delegate cache` | open | Body comparison pending. |
-| `a certificate that is not blacklisted is accepted and the delegate is consulted` | open | Body comparison pending. |
-| `a rejection from the delegate is propagated` | open | Body comparison pending. |
+| `default trust store is wrapped with the blacklist` | not applicable | Checks that JVM X509TrustManager.getAcceptedIssuers() returns a nonempty array. SslStream invokes platform trust directly without exposing an accepted-issuer list on the managed policy. |
+| `blacklist matches the published eMudhra intermediates` | covered | `ServiceTrustTests.DistrustedIntermediates` reads all sixteen original PEM fixture entries and checks the exact distinct SPKI hash set. |
+| `every published eMudhra intermediate is rejected even when the delegate trusts it` | covered | `ServiceTrustTests.DistrustedIntermediates` checks that each original certificate is blocked with an otherwise successful platform trust result. |
+| `a rejected intermediate cannot poison the delegate cache` | open | The current tests reject the published intermediates individually. The Android body separately checks a supplied chain followed by a leaf-only chain and observes the validating delegate's cache. |
+| `a certificate that is not blacklisted is accepted and the delegate is consulted` | covered | `ServiceTrustTests.PlatformTrustIsPreserved` builds a locally trusted unrelated chain and checks that the blacklist preserves the platform's acceptance. |
+| `a rejection from the delegate is propagated` | covered | `ServiceTrustTests.PlatformTrustIsPreserved` passes a platform chain error for the unrelated certificate and confirms the callback still rejects it. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/websocket/LibSignalChatConnectionTest.kt`
 

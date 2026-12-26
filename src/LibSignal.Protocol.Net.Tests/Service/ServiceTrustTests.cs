@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/test/java/org/whispersystems/signalservice/internal/util/BlacklistingTrustManagerTest.kt
 // and src/test/resources/emudhra-impacted-intermediates.json (Signal-Android v8.40.2).
+// Port of rust/net/infra/src/certs.rs and rust/net/src/certs.rs (libsignal v0.110.0).
 
 #nullable enable
 
 using System;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using System.Threading.Tasks;
 using LibSignal.Net;
 using LibSignal.Protocol.Net.Tests.Net;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Security;
 
 namespace LibSignal.Protocol.Net.Tests.Service;
 
@@ -42,6 +47,115 @@ public sealed class ServiceTrustTests
             _ = chain.Build(certificate);
             Assert.IsGreaterThan(0, chain.ChainElements.Count);
             Assert.IsFalse(check(this, certificate, chain, SslPolicyErrors.None), certificate.Subject);
+        }
+    }
+
+    /// <summary>Checks each published blocked public key against its expected SHA-256 digest.</summary>
+    [TestMethod]
+    public void DistrustedKeysMatchHashes()
+    {
+        Assert.AreEqual(SignalNativeTrust.DistrustedHashes.Length, SignalNativeTrust.DistrustedSpkis.Length);
+        for (int i = 0; i < SignalNativeTrust.DistrustedSpkis.Length; i++)
+            CollectionAssert.AreEqual(SignalNativeTrust.DistrustedHashes[i], SHA256.HashData(SignalNativeTrust.DistrustedSpkis[i]));
+    }
+
+    /// <summary>Recognizes a distrusted subject or signer by key and accepts an unrelated key with the same issuer name.</summary>
+    [TestMethod]
+    public void DistrustedSubjectAndSigner()
+    {
+        using ECDsa distrusted = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        byte[] spki = distrusted.ExportSubjectPublicKeyInfo();
+        byte[][] hashes = [SHA256.HashData(spki)];
+        var keys = new Lazy<AsymmetricKeyParameter[]>(() => [PublicKeyFactory.CreateKey(spki)]);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var blockedIssuer = new CertificateRequest("CN=Test Issuer", distrusted, HashAlgorithmName.SHA256);
+        var alternateIssuer = new CertificateRequest("CN=Test Issuer", other, HashAlgorithmName.SHA256);
+        foreach (var request in new[] { blockedIssuer, alternateIssuer })
+        {
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+        }
+        using var blockedRoot = blockedIssuer.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+        using var cleanRoot = alternateIssuer.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+        var leaf = new CertificateRequest("CN=localhost", other, HashAlgorithmName.SHA256);
+        using var blockedLeaf = leaf.Create(blockedRoot, now.AddMinutes(-1), now.AddMinutes(10), new byte[] { 1 });
+        using var cleanLeaf = leaf.Create(cleanRoot, now.AddMinutes(-1), now.AddMinutes(10), new byte[] { 2 });
+        Assert.AreEqual(blockedLeaf.Issuer, cleanLeaf.Issuer);
+        Assert.IsTrue(SignalNativeTrust.IsDistrusted(blockedLeaf, hashes, keys));
+        Assert.IsTrue(SignalNativeTrust.IsDistrusted(blockedRoot, hashes, keys));
+        Assert.IsFalse(SignalNativeTrust.IsDistrusted(cleanLeaf, hashes, keys));
+        Assert.IsFalse(SignalNativeTrust.IsDistrusted(cleanRoot, hashes, keys));
+    }
+
+    /// <summary>Checks that retiring each Signal root leaves the other roots available.</summary>
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void SelectsSignalTrustRoots(bool expireEd25519, bool expireRsa)
+    {
+        var store = SignalTlsPolicy.SignalRoots(expireEd25519, expireRsa).CreateOptions().CertificateChainPolicy!.CustomTrustStore;
+        try
+        {
+            var anchorNames = new[] { ("signal", !expireRsa), ("signal-ed25519", !expireEd25519), ("signal-mldsa-87", true) };
+            Assert.HasCount(anchorNames.Count(root => root.Item2), store);
+            foreach (var (name, included) in anchorNames)
+            {
+                using var root = typeof(SignalTlsPolicy).Assembly.GetManifestResourceStream($"Net.Certificates.{name}.cer")!;
+                var bytes = new byte[root.Length];
+                root.ReadExactly(bytes);
+                Assert.AreEqual(included, store.Cast<X509Certificate2>().Any(cert => cert.RawData.AsSpan().SequenceEqual(bytes)), name);
+            }
+        }
+        finally
+        {
+            foreach (var certificate in store)
+                certificate.Dispose();
+        }
+    }
+
+    /// <summary>Performs an HTTP exchange only when the localhost TLS server has the configured root.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task TlsRootVerification(bool trusted)
+    {
+        using var server = new LocalSignalWebSocket();
+        using var otherRoot = new LocalSignalWebSocket();
+        var policy = trusted ? server.Trust : otherRoot.Trust;
+        using var client = new HttpClient(new SocketsHttpHandler { SslOptions = policy.CreateOptions(), UseProxy = false });
+        Uri endpoint = new UriBuilder(server.Uri) { Scheme = "https", Path = "/trust" }.Uri;
+        bool reachedHttp = false;
+        Task exchange = RunServerAsync();
+        if (trusted)
+            Assert.AreEqual("ready", await client.GetStringAsync(endpoint, server.Token));
+        else
+        {
+            var failure = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => client.GetStringAsync(endpoint, server.Token));
+            Assert.AreEqual(HttpRequestError.SecureConnectionError, failure.HttpRequestError);
+            Assert.IsInstanceOfType<System.Security.Authentication.AuthenticationException>(failure.InnerException);
+        }
+        await exchange;
+        Assert.AreEqual(trusted, reachedHttp);
+
+        async Task RunServerAsync()
+        {
+            try
+            {
+                await server.RunAsync(async (ssl, request, token) =>
+                {
+                    reachedHttp = true;
+                    StringAssert.StartsWith(request, "GET /trust HTTP/1.1\r\n");
+                    await ssl.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nready"u8.ToArray(), token);
+                });
+            }
+            catch (Exception error) when (!trusted && !reachedHttp &&
+                error is IOException or System.Security.Authentication.AuthenticationException)
+            {
+                // The client aborts during or immediately after the TLS handshake.
+            }
         }
     }
 

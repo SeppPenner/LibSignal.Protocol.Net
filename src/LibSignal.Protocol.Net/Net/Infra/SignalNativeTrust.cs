@@ -48,21 +48,21 @@ internal static class SignalNativeTrust
         if (errors != SslPolicyErrors.None || certificate is null || chain is null)
             return false;
         foreach (X509ChainElement element in chain.ChainElements)
-            if (IsDistrusted(element.Certificate))
+            if (IsDistrusted(element.Certificate, DistrustedHashes, DistrustedKeys))
                 return false;
         return true;
     }
 
-    private static bool IsDistrusted(X509Certificate2 certificate)
+    internal static bool IsDistrusted(X509Certificate2 certificate, byte[][] hashes, Lazy<AsymmetricKeyParameter[]> keys)
     {
         byte[] digest = SHA256.HashData(certificate.PublicKey.ExportSubjectPublicKeyInfo());
-        if (DistrustedHashes.Any(hash => hash.AsSpan().SequenceEqual(digest)))
+        if (hashes.Any(hash => hash.AsSpan().SequenceEqual(digest)))
             return true;
 
         // Only ECDSA certificates can have been signed by one of these EC keys.
         if (certificate.SignatureAlgorithm.Value?.StartsWith("1.2.840.10045.4.", StringComparison.Ordinal) != true)
             return false;
         var parsed = new X509CertificateParser().ReadCertificate(certificate.RawData);
-        return DistrustedKeys.Value.Any(parsed.IsSignatureValid);
+        return keys.Value.Any(parsed.IsSignatureValid);
     }
 }
