@@ -165,7 +165,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_submit_call_quality_survey` | open | Body comparison pending. |
+| `test_submit_call_quality_survey` | covered | `SignalGrpcServiceTests.SubmitCallQualitySurvey` checks the original populated and absent fields, the anonymous gRPC method and the HTTP/2 request. |
 
 ### `rust/net/chat/src/grpc/credentials.rs`
 
@@ -442,8 +442,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_upload_form` | open | Body comparison pending. |
-| `test_get_media_upload_form` | open | Body comparison pending. |
+| `test_get_upload_form` | covered | `LiveSignalTests.LegacyBackupUploadForm` checks the anonymous GET path, credential headers, absent body, returned form and error status cases. The fixture uses HTTPS to satisfy managed upload URI validation. |
+| `test_get_media_upload_form` | covered | `LiveSignalTests.LegacyBackupUploadForm` checks the media GET path with length 12345, credential headers, absent body, returned form and error status cases. The fixture uses HTTPS to satisfy managed upload URI validation. |
 
 ### `rust/net/chat/src/ws/keytrans.rs`
 
@@ -469,7 +469,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_it` | open | Body comparison pending. |
+| `test_it` | covered | `LiveSignalTests.LegacyAccountExistence` checks anonymous HEAD requests and all four ACI and PNI found and missing combinations. |
 
 ### `rust/net/chat/src/ws/registration/error.rs`
 
@@ -505,11 +505,11 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_hash_lookup` | open | Body comparison pending. |
-| `test_link_lookup` | open | Body comparison pending. |
-| `test_link_lookup_with_bad_entropy` | open | Body comparison pending. |
-| `test_link_lookup_with_bad_username` | open | Body comparison pending. |
-| `test_grpc_override` | open | Body comparison pending. |
+| `test_hash_lookup` | covered | `LiveSignalTests.LegacyUsernameHash` checks success, malformed ACI, missing and server error replies and URL-safe encoding. The managed entry point requires a 32-byte hash. |
+| `test_link_lookup` | covered | `LiveSignalTests.LegacyUsernameLink` checks success from the upstream encrypted fixture, malformed base64, missing and server error replies. |
+| `test_link_lookup_with_bad_entropy` | covered | `LiveSignalTests.LegacyUsernameLink` checks the synthetic bad entropy fixture and its HMAC error. |
+| `test_link_lookup_with_bad_username` | covered | `LiveSignalTests.LegacyUsernameLink` checks the authenticated invalid username fixture and its validation reason. |
+| `test_grpc_override` | covered | `SignalGrpcServiceTests.UsernameHashTransportSelection` checks the HTTP/2 upgrade, anonymous gRPC not-found reply, and configuration selection of the legacy frame. |
 
 ### `rust/net/chat/src/ws.rs`
 

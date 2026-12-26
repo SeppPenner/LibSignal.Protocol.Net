@@ -546,8 +546,6 @@ connect-state table above tracks individual cases.
 
 ### Coverage still open
 
-- The dedicated call-quality, legacy WebSocket reply and username gRPC override fixtures
-  are present. The backup reader and SGX session cases are reconciled above.
 - Case-by-case reconciliation is still open for the remaining backup and networking
   test modules. This includes the route, HTTP and WebSocket matrices, and backup
   validation and export permutations.
@@ -985,7 +983,7 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 2,833 unit and 84 interop
+Debug and Release each build with zero warnings and pass 3,059 unit and 84 interop
 cases with zero skips. The production inventory lists 232 ported files, 142 intentional replacements
 and eight inapplicable files. The test inventory lists 51 ported
 files, three intentional replacements and six inapplicable files. Ported rows identify
@@ -1458,7 +1456,7 @@ reconciled under their declaring function.
 <!-- upstream-test-totals -->
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
-| `rust/net` | 599 | 62 | 18 | 11 | 508 |
+| `rust/net` | 599 | 62 | 27 | 11 | 499 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 15 | 32 | 20 | 172 |
