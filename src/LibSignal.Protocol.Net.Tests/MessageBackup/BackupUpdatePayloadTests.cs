@@ -21,6 +21,10 @@ namespace LibSignal.MessageBackup.Tests;
 [TestClass]
 public sealed partial class BackupUpdatePayloadTests
 {
+    private static readonly ByteString GroupUpdateAci = ByteString.CopyFrom(Convert.FromHexString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    private static readonly ByteString GroupUpdatePni = ByteString.CopyFrom(Convert.FromHexString("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+    private static readonly ByteString GroupUpdatePniServiceId = ByteString.CopyFrom([1, .. GroupUpdatePni.Span]);
+    private const string GroupUpdateAciString = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     private const ulong Recorded = 1_715_636_551_000;
     private const ulong TooLate = 8_640_000_000_000_001;
 
@@ -102,10 +106,19 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow(true, false, "inviter ACI is present but hadOpenInvitation is false")]
     public void GroupUpdateInviter(bool inviter, bool openInvitation, string? error)
     {
-        var update = new GroupMemberAddedUpdate { NewMemberAci = ByteString.CopyFrom(new byte[16]), HadOpenInvitation = openInvitation };
+        var update = new GroupMemberAddedUpdate { NewMemberAci = GroupUpdateAci, HadOpenInvitation = openInvitation };
         if (inviter)
-            update.InviterAci = ByteString.CopyFrom(new byte[16]);
-        Check(() => ParseGroupUpdate(new() { GroupMemberAddedUpdate = update }), error);
+            update.InviterAci = GroupUpdateAci;
+        if (error is not null)
+        {
+            var failure = Assert.ThrowsExactly<BackupException>(() => GroupUpdateRules.ConvertUpdate(update));
+            Assert.AreEqual("group update: GroupMemberAddedUpdate.inviterAci: " + error, failure.Message);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(GroupUpdateRules.ConvertUpdate(update)).GetProperty(nameof(GroupMemberAddedUpdate));
+        Assert.AreEqual(GroupUpdateAciString, result.GetProperty("newMemberAci").GetString());
+        Assert.AreEqual(inviter ? GroupUpdateAciString : null, result.GetProperty("inviterAci").GetString());
+        Assert.AreEqual(openInvitation, result.GetProperty("hadOpenInvitation").GetBoolean());
     }
 
     /// <summary>Distinguishes an omitted updater from an empty or valid encoded updater.</summary>
@@ -118,62 +131,115 @@ public sealed partial class BackupUpdatePayloadTests
     {
         var update = new GroupTerminateChangeUpdate();
         if (length >= 0)
-            update.UpdaterAci = ByteString.CopyFrom(new byte[length]);
-        Check(() => ParseGroupUpdate(new() { GroupTerminateChangeUpdate = update }), error);
+            update.UpdaterAci = length == 16 ? GroupUpdateAci : ByteString.CopyFrom(new byte[length]);
+        if (error is not null)
+        {
+            var failure = Assert.ThrowsExactly<BackupException>(() => GroupUpdateRules.ConvertUpdate(update));
+            Assert.AreEqual("group update: " + error, failure.Message);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(GroupUpdateRules.ConvertUpdate(update)).GetProperty(nameof(GroupTerminateChangeUpdate));
+        Assert.AreEqual(length == 16 ? GroupUpdateAciString : null, result.GetProperty("updaterAci").GetString());
+        Assert.IsFalse(result.GetProperty("deleteData").GetBoolean());
     }
 
     /// <summary>Checks group update access levels, required counts and nested invitee identifiers.</summary>
     [TestMethod]
+    [DataRow("unrestricted value", null)]
     [DataRow("zero count", "count must be nonzero")]
     [DataRow("positive count", null)]
     [DataRow("unknown access", "accessLevel is UNKNOWN")]
     [DataRow("unsatisfiable access", "accessLevel is UNSATISFIABLE")]
     [DataRow("member access", null)]
     [DataRow("empty invitees", "count must be nonzero")]
-    [DataRow("invalid inviter", "GroupInvitationRevokedUpdate.invitees: invitee has invalid inviter ACI")]
-    [DataRow("invalid invitee ACI", "invalid ACI for invitee")]
-    [DataRow("invalid invitee PNI", "invalid PNI for invitee")]
+    [DataRow("invalid invitee ACI", "invitee has invalid ACI for invitee")]
+    [DataRow("invalid invitee PNI", "invitee has invalid PNI for invitee")]
     [DataRow("valid invitee", null)]
     [DataRow("valid service ID", null)]
     [DataRow("invalid service ID", "invalid binary service ID")]
+    [DataRow("required ACI", null)]
+    [DataRow("empty required ACI", "invalid ACI")]
+    [DataRow("required PNI", "invalid ACI")]
+    [DataRow("optional ACI", null)]
+    [DataRow("absent optional ACI", null)]
+    [DataRow("empty optional ACI", "invalid ACI")]
+    [DataRow("optional PNI", "invalid ACI")]
     public void GroupUpdateFields(string scenario, string? error)
     {
-        var aci = ByteString.CopyFrom(new byte[16]);
-        var update = new GroupChangeChatUpdate.Types.Update();
+        IMessage update = scenario switch
+        {
+            "unrestricted value" => new GroupExpirationTimerUpdate { ExpiresInMs = 123 },
+            "zero count" => new GroupUnknownInviteeUpdate(),
+            "positive count" => new GroupUnknownInviteeUpdate { InviteeCount = 123 },
+            "unknown access" => new GroupMembershipAccessLevelChangeUpdate(),
+            "unsatisfiable access" => new GroupMembershipAccessLevelChangeUpdate { AccessLevel = GroupV2AccessLevel.Unsatisfiable },
+            "member access" => new GroupMembershipAccessLevelChangeUpdate { AccessLevel = GroupV2AccessLevel.Member },
+            "valid service ID" => new SelfInvitedOtherUserToGroupUpdate { InviteeServiceId = GroupUpdateAci },
+            "invalid service ID" => new SelfInvitedOtherUserToGroupUpdate { InviteeServiceId = ByteString.Empty },
+            "required ACI" => new GroupMemberLeftUpdate { Aci = GroupUpdateAci },
+            "empty required ACI" => new GroupMemberLeftUpdate(),
+            "required PNI" => new GroupMemberLeftUpdate { Aci = GroupUpdatePniServiceId },
+            "optional ACI" => new SelfInvitedToGroupUpdate { InviterAci = GroupUpdateAci },
+            "absent optional ACI" => new SelfInvitedToGroupUpdate(),
+            "empty optional ACI" => new SelfInvitedToGroupUpdate { InviterAci = ByteString.Empty },
+            "optional PNI" => new SelfInvitedToGroupUpdate { InviterAci = GroupUpdatePniServiceId },
+            "empty invitees" => new GroupInvitationRevokedUpdate(),
+            "invalid invitee ACI" => new GroupInvitationRevokedUpdate
+            {
+                Invitees = { new GroupInvitationRevokedUpdate.Types.Invitee { InviteeAci = ByteString.Empty } },
+            },
+            "invalid invitee PNI" => new GroupInvitationRevokedUpdate
+            {
+                Invitees = { new GroupInvitationRevokedUpdate.Types.Invitee { InviteePni = GroupUpdatePniServiceId } },
+            },
+            "valid invitee" => new GroupInvitationRevokedUpdate
+            {
+                Invitees = { new GroupInvitationRevokedUpdate.Types.Invitee(), new GroupInvitationRevokedUpdate.Types.Invitee
+                    { InviterAci = GroupUpdateAci, InviteePni = GroupUpdatePni } },
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
+        };
+        if (error is not null)
+        {
+            var failure = Assert.ThrowsExactly<BackupException>(() => GroupUpdateRules.ConvertUpdate(update));
+            Assert.AreEqual(BackupError.BackupValidation, failure.Error);
+            StringAssert.EndsWith(failure.Message, ": " + error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(GroupUpdateRules.ConvertUpdate(update)).GetProperty(update.Descriptor.Name);
         switch (scenario)
         {
-            case "zero count":
-            case "positive count":
-                update.GroupUnknownInviteeUpdate = new GroupUnknownInviteeUpdate { InviteeCount = scenario == "zero count" ? 0u : 123u };
-                break;
-            case "unknown access":
-            case "unsatisfiable access":
-            case "member access":
-                update.GroupMembershipAccessLevelChangeUpdate = new GroupMembershipAccessLevelChangeUpdate
-                {
-                    AccessLevel = scenario == "unknown access" ? GroupV2AccessLevel.Unknown :
-                        scenario == "unsatisfiable access" ? GroupV2AccessLevel.Unsatisfiable : GroupV2AccessLevel.Member,
-                };
-                break;
-            case "valid service ID":
-            case "invalid service ID":
-                update.SelfInvitedOtherUserToGroupUpdate = new SelfInvitedOtherUserToGroupUpdate
-                {
-                    InviteeServiceId = scenario == "valid service ID" ? aci : ByteString.Empty,
-                };
-                break;
-            default:
-                update.GroupInvitationRevokedUpdate = new GroupInvitationRevokedUpdate();
-                if (scenario != "empty invitees")
-                    update.GroupInvitationRevokedUpdate.Invitees.Add(new GroupInvitationRevokedUpdate.Types.Invitee
-                    {
-                        InviterAci = scenario == "invalid inviter" ? ByteString.Empty : aci,
-                        InviteeAci = scenario == "invalid invitee ACI" ? ByteString.Empty : aci,
-                        InviteePni = scenario == "invalid invitee PNI" ? ByteString.CopyFrom(new byte[17]) : aci,
-                    });
+            case "unrestricted value": Assert.AreEqual(123UL, result.GetProperty("expiresInMs").GetUInt64()); break;
+            case "positive count": Assert.AreEqual(123u, result.GetProperty("inviteeCount").GetUInt32()); break;
+            case "member access": Assert.AreEqual("Member", result.GetProperty("accessLevel").GetString()); break;
+            case "valid service ID": Assert.AreEqual(GroupUpdateAciString, result.GetProperty("inviteeServiceId").GetString()); break;
+            case "required ACI": Assert.AreEqual(GroupUpdateAciString, result.GetProperty("aci").GetString()); break;
+            case "optional ACI": Assert.AreEqual(GroupUpdateAciString, result.GetProperty("inviterAci").GetString()); break;
+            case "absent optional ACI": Assert.AreEqual(JsonValueKind.Null, result.GetProperty("inviterAci").ValueKind); break;
+            case "valid invitee":
+                var invitees = result.GetProperty("invitees");
+                Assert.AreEqual(2, invitees.GetArrayLength());
+                Assert.AreEqual(JsonValueKind.Null, invitees[0].GetProperty("inviter").ValueKind);
+                Assert.AreEqual(JsonValueKind.Null, invitees[0].GetProperty("invitee_aci").ValueKind);
+                Assert.AreEqual(JsonValueKind.Null, invitees[0].GetProperty("invitee_pni").ValueKind);
+                Assert.AreEqual(GroupUpdateAciString, invitees[1].GetProperty("inviter").GetString());
+                Assert.AreEqual(JsonValueKind.Null, invitees[1].GetProperty("invitee_aci").ValueKind);
+                Assert.AreEqual("PNI:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", invitees[1].GetProperty("invitee_pni").GetString());
                 break;
         }
-        Check(() => ParseGroupUpdate(update), error);
+    }
+
+    /// <summary>Reports the exact group update field and reason for an empty inviter ACI.</summary>
+    [TestMethod]
+    public void OriginalGroupInvitationRevokedError()
+    {
+        var update = new GroupInvitationRevokedUpdate
+        {
+            Invitees = { new GroupInvitationRevokedUpdate.Types.Invitee { InviterAci = ByteString.Empty } },
+        };
+        var failure = Assert.ThrowsExactly<BackupException>(() => GroupUpdateRules.ConvertUpdate(update));
+        Assert.AreEqual(BackupError.BackupValidation, failure.Error);
+        Assert.AreEqual("group update: GroupInvitationRevokedUpdate.invitees: invitee has invalid inviter ACI", failure.Message);
     }
 
     /// <summary>Checks pin update authors and target timestamps.</summary>
@@ -535,9 +601,6 @@ public sealed partial class BackupUpdatePayloadTests
             if (field.Name != "locator_info")
                 Assert.AreEqual(JsonValueKind.Null, field.Value.ValueKind, field.Name);
     }
-
-    private static object ParseGroupUpdate(GroupChangeChatUpdate.Types.Update update) =>
-        GroupUpdateRules.Change(new GroupChangeChatUpdate { Updates = { update } });
 
     private static RecipientRules Recipients()
     {

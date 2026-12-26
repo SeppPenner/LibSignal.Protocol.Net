@@ -1376,10 +1376,10 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `validate_field_value` | open | Body comparison pending. |
-| `group_invitation_revoked_update_error_is_legible` | open | Body comparison pending. |
-| `group_member_added_inviter_table` | open | Body comparison pending. |
-| `group_terminate_change_update` | open | Body comparison pending. |
+| `validate_field_value` | ported | `BackupUpdatePayloadTests.GroupUpdateFields` checks original count, ACI, service ID, invitee and access-level inputs, including the 17-byte PNI rejection and retained invitee identities. It passes the original unrestricted value of 123 through the duration field. |
+| `group_invitation_revoked_update_error_is_legible` | ported | `BackupUpdatePayloadTests.OriginalGroupInvitationRevokedError` checks the exact standalone error with a present empty inviter ACI. |
+| `group_member_added_inviter_table` | ported | `BackupUpdatePayloadTests.GroupUpdateInviter` checks all four original inviter and invitation states with the 16-byte 0xaa ACI and the exact error. |
+| `group_terminate_change_update` | ported | `BackupUpdatePayloadTests.GroupUpdateAccountId` checks the original absent, 16-byte 0xaa and present-empty updater ACIs and the default delete flag. |
 
 ### `rust/message-backup/src/backup/chat/link.rs`
 

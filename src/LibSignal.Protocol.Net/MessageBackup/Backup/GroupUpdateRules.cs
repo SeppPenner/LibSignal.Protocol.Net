@@ -28,15 +28,20 @@ internal static class GroupUpdateRules
         var selected = GroupChangeChatUpdate.Types.Update.Descriptor.Oneofs[0].Accessor.GetCaseFieldDescriptor(input)
             ?? throw Error($"for GroupUpdate change {index}, Update.update is a oneof but is empty with {UnknownFieldsDescription(input)}");
         var update = (IMessage)selected.Accessor.GetValue(input);
+        return WithContext("group update: ", () => ConvertUpdate(update));
+    }
+
+    internal static object ConvertUpdate(IMessage update)
+    {
         string name = update.Descriptor.Name;
         var fields = new Dictionary<string, object?>();
         foreach (var field in update.Descriptor.Fields.InDeclarationOrder())
         {
-            string path = $"group update: group update: {name}.{field.Name}: ";
+            string path = $"group update: {name}.{field.Name}: ";
             fields.Add(field.Name, WithContext(path, () => ReadField(update, field)));
         }
         if (update is GroupMemberAddedUpdate { HasInviterAci: true, HadOpenInvitation: false })
-            throw Error("group update: group update: GroupMemberAddedUpdate.inviterAci: inviter ACI is present but hadOpenInvitation is false");
+            throw Error("group update: GroupMemberAddedUpdate.inviterAci: inviter ACI is present but hadOpenInvitation is false");
         return new Dictionary<string, object> { [name] = fields };
     }
 
