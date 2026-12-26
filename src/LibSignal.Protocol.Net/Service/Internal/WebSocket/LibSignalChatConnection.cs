@@ -150,6 +150,8 @@ internal sealed class LibSignalChatConnection : IAsyncDisposable
                         Volatile.Write(ref queueDrained, 1);
                         await deliveries.Writer.WriteAsync(item, token).ConfigureAwait(false);
                         break;
+                    case ChatServerRequest:
+                        break;
                     default:
                         await deliveries.Writer.WriteAsync(item, token).ConfigureAwait(false);
                         break;

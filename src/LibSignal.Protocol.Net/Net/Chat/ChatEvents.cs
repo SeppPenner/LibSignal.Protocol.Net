@@ -31,3 +31,13 @@ public sealed record ChatServerTimestamp(ulong Timestamp) : ChatEvent;
 /// <param name="AcknowledgeAsync">Acknowledges the delivery once with an HTTP status code.</param>
 public sealed record ChatIncomingMessage(ulong RequestId, ReadOnlyMemory<byte> Envelope, ulong Timestamp,
     Func<int, CancellationToken, Task> AcknowledgeAsync) : ChatEvent;
+
+/// <summary>A server-initiated chat request that has no built-in typed notification.</summary>
+/// <param name="RequestId">The ID to echo in the response.</param>
+/// <param name="Method">The HTTP method carried by the request.</param>
+/// <param name="Path">The request path and optional query.</param>
+/// <param name="Headers">The headers encoded as name and value lines.</param>
+/// <param name="Body">The raw request payload when present.</param>
+/// <param name="RespondAsync">Responds once with an HTTP status code on the delivering connection.</param>
+public sealed record ChatServerRequest(ulong RequestId, string Method, string Path, IReadOnlyList<string> Headers,
+    ReadOnlyMemory<byte>? Body, Func<int, CancellationToken, Task> RespondAsync) : ChatEvent;

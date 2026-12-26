@@ -852,32 +852,32 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `sends_requests_and_receives_responses` | open | Body comparison pending. |
-| `receives_incoming_server_requests_and_responds` | open | Body comparison pending. |
+| `sends_requests_and_receives_responses` | ported | `LiveSignalTests.OriginalChatRequestReplies` checks the three exact paths and request IDs, full request metadata, response headers, missing body and matching response routing. |
+| `receives_incoming_server_requests_and_responds` | ported | `LiveSignalTests.OriginalIncomingChatRequests` checks all three arbitrary server requests and their exact response envelopes, including IDs and canonical reasons. |
 | `send_error_if_server_disconnected_before_response` | open | Body comparison pending. |
-| `request_succeeds_even_if_followed_immediately_by_close` | open | Body comparison pending. |
+| `request_succeeds_even_if_followed_immediately_by_close` | ported | `LiveSignalTests.OriginalReplyBeforeClose` writes the original reply immediately before the close frame and verifies the request succeeds and the close is still recorded. |
 | `disconnects_server_on_client_disconnect` | open | Body comparison pending. |
 | `client_disconnect_twice` | open | Body comparison pending. |
 | `send_failure_causes_disconnect` | open | Body comparison pending. |
 | `sends_listener_close_on_remote_disconnect` | open | Body comparison pending. |
 | `is_not_connected_after_remote_close` | open | Body comparison pending. |
-| `websocket_close_code_maps_to_correct_error` | open | Body comparison pending. |
-| `continues_on_invalid_incoming_message` | open | Body comparison pending. |
-| `request_id_wraps_around` | open | Body comparison pending. |
-| `listener_panic_on_receive_incoming` | open | Body comparison pending. |
-| `listener_panic_during_task_panic_doesnt_abort` | open | Body comparison pending. |
+| `websocket_close_code_maps_to_correct_error` | ported | `LiveSignalTests.OriginalChatCloseCodes` checks codes 4401, 4409, 1000 and 4499 remain available in the original exception and map to the expected public failure kind. |
+| `continues_on_invalid_incoming_message` | ported | `LiveSignalTests.OriginalInvalidChatFrames` sends each of the five exact malformed messages and confirms the following GET / request with ID 555 arrives and can be acknowledged. |
+| `request_id_wraps_around` | ported | `LiveSignalTests.OriginalChatIdWrap` checks consecutive requests use ulong.MaxValue and present zero IDs and verifies both replies correlate even in reverse order. |
+| `listener_panic_on_receive_incoming` | not applicable | Panics inside the Rust worker-owned event callback. ChatConnection publishes events to a managed async enumerable. Application exceptions during consumption do not run inside the receive worker. |
+| `listener_panic_during_task_panic_doesnt_abort` | not applicable | Tests a Rust listener panic during task unwinding and verifies that a second panic does not abort. Managed async enumeration has no worker-owned Rust listener or panic unwinding. |
 | `reports_alerts_and_the_server_timestamp` | open | Body comparison pending. |
-| `send_after_ws_close_returns_proper_error` | open | Body comparison pending. |
-| `connection_close_with_in_flight_request` | open | Body comparison pending. |
+| `send_after_ws_close_returns_proper_error` | ported | `LiveSignalTests.OriginalChatCloseCodes` starts a later send after the connection closes and checks it throws the same classified disconnect cause. |
+| `connection_close_with_in_flight_request` | ported | `LiveSignalTests.OriginalChatCloseCodes` closes the peer with a request still pending, preserves the original close code and checks the same error is reported to the pending request and on Completion. |
 | `connection_close_if_no_response_for_x_seconds` | open | Body comparison pending. |
 | `connection_close_if_no_response_for_x_seconds_handles_max_timeout` | open | Body comparison pending. |
 | `connection_close_if_no_response_for_x_seconds_only_if_interface_actually_changed` | open | Body comparison pending. |
 | `connection_close_if_no_response_for_x_seconds_only_does_one_check_per_x_seconds` | open | Body comparison pending. |
 | `connection_close_if_no_response_for_x_seconds_only_waits_for_first_in_set` | open | Body comparison pending. |
 | `connection_close_if_no_response_for_x_seconds_only_checks_first_in_set` | open | Body comparison pending. |
-| `send_keepalive_on_network_change` | open | Body comparison pending. |
-| `network_change_sender_can_be_dropped` | open | Body comparison pending. |
-| `do_not_send_keepalive_on_network_change_if_there_is_already_an_outstanding_request` | open | Body comparison pending. |
+| `send_keepalive_on_network_change` | ported | `LiveSignalTests.OriginalNetworkChangeProbe` signals the explicit managed network change while idle and checks the exact GET /v1/keepalive path. |
+| `network_change_sender_can_be_dropped` | not applicable | Drops a Tokio watch producer and checks the stream performs no checks for 300 virtual seconds. Managed chat network changes are explicit calls without a separate producer or watch stream. |
+| `do_not_send_keepalive_on_network_change_if_there_is_already_an_outstanding_request` | open | `LiveSignalTests.OriginalNetworkChangeProbe` verifies that an outstanding request suppresses a probe. The upstream case also injects a changed interface and both interleaved event schedules and verifies the eventual timeout disconnect. |
 | `h2_shutdown_results_in_ws_shutdown` | open | Body comparison pending. |
 
 ### `rust/net/src/chat.rs`

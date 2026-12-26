@@ -257,7 +257,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
 
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsConnected)
-            throw new IOException("The chat connection is closed.");
+            throw await completion.ConfigureAwait(false) ?? new IOException("The chat connection is closed.");
 
         ulong id = unchecked((ulong)Interlocked.Increment(ref nextId));
         var request = new WebSocketRequestMessage { Id = id, Verb = method.Method, Path = path };
@@ -376,7 +376,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
                     else
                     {
                         waiter.TrySetResult(new ChatResponse((int)response.Status, response.HasMessage ? response.Message : null,
-                            Array.AsReadOnly(response.Headers.ToArray()), response.HasBody ? response.Body.Memory : null));
+                            Array.AsReadOnly(response.Headers.ToArray()), response.HasBody ? response.Body.Memory : (ReadOnlyMemory<byte>?)null));
                     }
                 }
                 else if (packet.Type == WebSocketMessage.Types.Type.Request && packet.Response is null &&
@@ -386,7 +386,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 }
             }
         }
-        catch (Exception error) when (error is IOException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception error) when (error is IOException or InvalidDataException or WebSocketException or OperationCanceledException or ObjectDisposedException)
         {
             if (!stoppedToken.IsCancellationRequested)
                 failure = error;
@@ -405,16 +405,17 @@ public sealed partial class ChatConnection : IAsyncDisposable
 
     private void PublishServerRequest(WebSocketRequestMessage request)
     {
-        if (request.Verb != "PUT")
+        if (request.Verb.Length == 0 || !request.Path.StartsWith('/'))
             return;
-        ChatEvent? delivery = request.Path switch
+        ChatEvent delivery = (request.Verb, request.Path) switch
         {
-            "/api/v1/queue/empty" => new ChatQueueEmpty(),
-            "/api/v1/message" => new ChatIncomingMessage(request.Id, request.Body.Memory,
+            ("PUT", "/api/v1/queue/empty") => new ChatQueueEmpty(),
+            ("PUT", "/api/v1/message") => new ChatIncomingMessage(request.Id, request.Body.Memory,
                 ReadNumericHeader(request.Headers, "x-signal-timestamp") ?? 0, MakeAcknowledgement(request.Id)),
-            _ => null,
+            _ => new ChatServerRequest(request.Id, request.Verb, request.Path, Array.AsReadOnly(request.Headers.ToArray()),
+                request.HasBody ? request.Body.Memory : (ReadOnlyMemory<byte>?)null, MakeAcknowledgement(request.Id)),
         };
-        if (delivery is not null && !events.Writer.TryWrite(delivery))
+        if (!events.Writer.TryWrite(delivery))
             throw new IOException("The chat event queue is full.");
     }
 
