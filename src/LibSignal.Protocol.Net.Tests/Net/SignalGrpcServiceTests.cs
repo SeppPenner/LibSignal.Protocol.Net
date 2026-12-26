@@ -8,6 +8,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -971,7 +972,8 @@ public sealed partial class SignalGrpcServiceTests
 
     private sealed class Reply(string path, IMessage expectedRequest, IMessage response, Action<IMessage>? validateRequest = null,
         bool? expectAuthorization = null, IReadOnlyList<IMessage>? streamReplies = null, string? streamClosure = null,
-        int grpcStatus = 0, Func<IMessage, IReadOnlyList<IMessage>>? createReplies = null, int? closureAtCall = null)
+        int grpcStatus = 0, Func<IMessage, IReadOnlyList<IMessage>>? createReplies = null, int? closureAtCall = null,
+        bool? expectGzip = null, bool gzip = false)
         : HttpMessageHandler
     {
         internal int Calls { get; private set; }
@@ -995,6 +997,13 @@ public sealed partial class SignalGrpcServiceTests
             Assert.AreEqual(HttpVersion.Version20, request.Version);
             if (expectAuthorization is { } sendAuthorization)
                 Assert.AreEqual(sendAuthorization, request.Headers.Authorization is not null);
+            if (expectGzip is { } offer)
+            {
+                bool offered = request.Headers.TryGetValues("grpc-accept-encoding", out var encodings);
+                Assert.AreEqual(offer, offered);
+                if (offered)
+                    Assert.Contains("gzip", encodings!);
+            }
             Assert.IsNotNull(request.Content);
             byte[] body = await request.Content.ReadAsByteArrayAsync(cancellationToken);
             Assert.AreEqual(0, body[0]);
@@ -1012,13 +1021,24 @@ public sealed partial class SignalGrpcServiceTests
             using var output = new MemoryStream();
             foreach (IMessage reply in generatedReplies ?? streamReplies ?? [response])
             {
-                byte[] frame = new byte[5 + reply.CalculateSize()];
-                BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(1), frame.Length - 5);
-                reply.WriteTo(frame.AsSpan(5));
-                output.Write(frame);
+                byte[] payload = reply.ToByteArray();
+                if (gzip)
+                {
+                    using var compressed = new MemoryStream();
+                    using (var encoder = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+                        encoder.Write(payload);
+                    payload = compressed.ToArray();
+                }
+                var header = new byte[5];
+                header[0] = gzip ? (byte)1 : (byte)0;
+                BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(1), payload.Length);
+                output.Write(header);
+                output.Write(payload);
             }
             var httpResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(output.ToArray()) };
             httpResponse.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
+            if (gzip)
+                httpResponse.Headers.Add("grpc-encoding", "gzip");
             string? closure = closureAtCall is null || closureAtCall == Calls ? streamClosure : null;
             httpResponse.TrailingHeaders.Add("grpc-status", (closure is null ? grpcStatus : 10).ToString(
                 System.Globalization.CultureInfo.InvariantCulture));

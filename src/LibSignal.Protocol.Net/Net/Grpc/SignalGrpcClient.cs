@@ -269,9 +269,11 @@ public sealed partial class SignalGrpcClient : IDisposable
     {
         if (compressed == 0)
             return payload;
-        if (compressed != 1 || !acceptGzip || !headers.TryGetValues("grpc-encoding", out var values) ||
-            values.SingleOrDefault() != "gzip")
+        if (compressed != 1 || !headers.TryGetValues("grpc-encoding", out var values) || values.SingleOrDefault() != "gzip")
             throw new InvalidDataException("Unexpected compression in a gRPC response.");
+        if (!acceptGzip)
+            throw new SignalGrpcException(12, ChatFailureKind.Transport,
+                description: "Unimplemented gRPC response compression. The client did not advertise gzip.");
 
         using var gzip = new GZipStream(new MemoryStream(payload), CompressionMode.Decompress);
         using var decompressed = new MemoryStream();

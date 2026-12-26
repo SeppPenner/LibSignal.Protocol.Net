@@ -104,6 +104,15 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
     /// <summary>Fetches the distinguished tree head used as a baseline for search and monitoring.</summary>
     public async Task<VerifiedTreeHead> GetDistinguishedAsync(VerifiedTreeHead? last = null, CancellationToken cancellationToken = default)
     {
+        DistinguishedResponse response = await FetchDistinguishedAsync(last, cancellationToken).ConfigureAwait(false);
+        return verifier.VerifySearch(KeyTransparency.DistinguishedKey,
+            response.Distinguished ?? throw new KeyTransparencyException("Missing distinguished search proof."),
+            response.TreeHead ?? throw new KeyTransparencyException("Missing distinguished tree head."),
+            clock.GetUtcNow(), distinguished: last).TreeHead;
+    }
+
+    internal async Task<DistinguishedResponse> FetchDistinguishedAsync(VerifiedTreeHead? last, CancellationToken cancellationToken)
+    {
         DistinguishedResponse response;
         if (chat.GrpcFor("grpc.KeyTransparencyQueryServiceSearchV2") is { } grpc)
         {
@@ -111,7 +120,7 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
             if (last is not null)
                 request.Last = last.Size;
             var grpcResponse = await grpc.CallCoreAsync(GrpcPath + "DistinguishedV2", request,
-                KtGrpc.DistinguishedResponse.Parser, acceptGzip, cancellationToken).ConfigureAwait(false);
+                KtGrpc.DistinguishedResponse.Parser, acceptGzip, cancellationToken, anonymous: true).ConfigureAwait(false);
             response = DistinguishedResponse.Parser.ParseFrom(grpcResponse.ToByteArray());
         }
         else
@@ -121,16 +130,21 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
                 null, DistinguishedResponse.Parser, cancellationToken).ConfigureAwait(false);
         }
 
-        return verifier.VerifySearch(KeyTransparency.DistinguishedKey,
-            response.Distinguished ?? throw new KeyTransparencyException("Missing distinguished search proof."),
-            response.TreeHead ?? throw new KeyTransparencyException("Missing distinguished tree head."),
-            clock.GetUtcNow(), distinguished: last).TreeHead;
+        return response;
     }
 
     /// <summary>Searches for the account identity key and any requested phone number or username hash mappings.</summary>
     public async Task<KeyTransparencySearchResult> SearchAsync(Aci aci, PublicKey identityKey,
         VerifiedTreeHead distinguished, KeyTransparencyPhone? phone = null, ReadOnlyMemory<byte>? usernameHash = null,
         KeyTransparencyAccount? previous = null, CancellationToken cancellationToken = default)
+    {
+        SearchResponse response = await FetchSearchAsync(aci, identityKey, distinguished, phone, usernameHash, previous, cancellationToken)
+            .ConfigureAwait(false);
+        return VerifySearch(aci, identityKey, distinguished, phone?.Number, usernameHash, previous, response);
+    }
+
+    internal async Task<SearchResponse> FetchSearchAsync(Aci aci, PublicKey identityKey, VerifiedTreeHead distinguished,
+        KeyTransparencyPhone? phone, ReadOnlyMemory<byte>? usernameHash, KeyTransparencyAccount? previous, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(identityKey);
         ArgumentNullException.ThrowIfNull(distinguished);
@@ -160,7 +174,7 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
             if (usernameHash is { } hash)
                 request.UsernameHash = ByteString.CopyFrom(hash.Span);
             var grpcResponse = await grpc.CallCoreAsync(GrpcPath + "SearchV2", request,
-                KtGrpc.SearchResponseV2.Parser, acceptGzip, cancellationToken).ConfigureAwait(false);
+                KtGrpc.SearchResponseV2.Parser, acceptGzip, cancellationToken, anonymous: true).ConfigureAwait(false);
             if (grpcResponse.PermissionDenied is not null)
                 throw new KeyTransparencyException("The key transparency service denied the search.");
             response = SearchResponse.Parser.ParseFrom((grpcResponse.SearchResponse ??
@@ -187,7 +201,7 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
                 JsonSerializer.SerializeToUtf8Bytes(request), SearchResponse.Parser, cancellationToken).ConfigureAwait(false);
         }
 
-        return VerifySearch(aci, identityKey, distinguished, phone?.Number, usernameHash, previous, response);
+        return response;
     }
 
     internal KeyTransparencySearchResult VerifySearch(Aci aci, PublicKey identityKey, VerifiedTreeHead distinguished,
@@ -228,11 +242,8 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
         VerifiedTreeHead distinguished, E164? phone = null, ReadOnlyMemory<byte>? usernameHash = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(account);
-        ArgumentNullException.ThrowIfNull(distinguished);
-        if ((phone is not null) != (account.Phone is not null) || usernameHash.HasValue != (account.UsernameHash is not null))
-            throw new ArgumentException("The supplied identifiers must match the stored account state.", nameof(account));
-
+        ChatMonitorResponse response = await FetchMonitorAsync(aci, account, distinguished, phone, usernameHash, cancellationToken)
+            .ConfigureAwait(false);
         ByteString aciKey = AciKey(aci);
         ByteString? phoneKey = phone is { } number ? PhoneKey(number) : null;
         ByteString? usernameKey = usernameHash is { } hash ? UsernameKey(hash.Span) : null;
@@ -243,6 +254,38 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
             AddKey(phoneKey, account.Phone!);
         if (usernameKey is not null)
             AddKey(usernameKey, account.UsernameHash!);
+
+        if (response.Aci is null || (phone is not null) != (response.E164 is not null) ||
+            usernameHash.HasValue != (response.UsernameHash is not null))
+            throw new KeyTransparencyException("The monitor proofs do not match the requested identifiers.");
+        var proof = new MonitorResponse { TreeHead = response.TreeHead, Proofs = { response.Aci } };
+        if (response.E164 is not null)
+            proof.Proofs.Add(response.E164);
+        if (response.UsernameHash is not null)
+            proof.Proofs.Add(response.UsernameHash);
+        proof.Inclusion.AddRange(response.Inclusion);
+        KeyMonitorResult verified = verifier.VerifyMonitor(request, proof, data, distinguished, clock.GetUtcNow(), account.TreeHead);
+        return new KeyTransparencyAccount(verified.Monitoring[aciKey], phoneKey is null ? null : verified.Monitoring[phoneKey],
+            usernameKey is null ? null : verified.Monitoring[usernameKey], verified.TreeHead);
+
+        void AddKey(ByteString key, KeyMonitoringState state)
+        {
+            request.Keys.Add(new MonitorKey { SearchKey = key, EntryPosition = state.LatestLogPosition, CommitmentIndex = state.Index });
+            data.Add(key, state);
+        }
+    }
+
+    internal async Task<ChatMonitorResponse> FetchMonitorAsync(Aci aci, KeyTransparencyAccount account, VerifiedTreeHead distinguished,
+        E164? phone, ReadOnlyMemory<byte>? usernameHash, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        ArgumentNullException.ThrowIfNull(distinguished);
+        if ((phone is not null) != (account.Phone is not null) || usernameHash.HasValue != (account.UsernameHash is not null))
+            throw new ArgumentException("The supplied identifiers must match the stored account state.", nameof(account));
+        if (!AciKey(aci).Equals(account.Aci.SearchKey) ||
+            phone is { } number && !PhoneKey(number).Equals(account.Phone!.SearchKey) ||
+            usernameHash is { } hash && !UsernameKey(hash.Span).Equals(account.UsernameHash!.SearchKey))
+            throw new ArgumentException("The identifier differs from the stored search key.", nameof(account));
 
         ChatMonitorResponse response;
         if (chat.GrpcFor("grpc.KeyTransparencyQueryServiceSearchV2") is { } grpc)
@@ -269,7 +312,7 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
                     CommitmentIndex = account.UsernameHash.Index,
                 };
             var grpcResponse = await grpc.CallCoreAsync(GrpcPath + "MonitorV2", grpcRequest,
-                KtGrpc.MonitorResponseV2.Parser, acceptGzip, cancellationToken).ConfigureAwait(false);
+                KtGrpc.MonitorResponseV2.Parser, acceptGzip, cancellationToken, anonymous: true).ConfigureAwait(false);
             if (grpcResponse.PermissionDenied is not null)
                 throw new KeyTransparencyException("The key transparency service denied the monitor request.");
             response = ChatMonitorResponse.Parser.ParseFrom((grpcResponse.MonitorResponse ??
@@ -291,26 +334,7 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
                 JsonSerializer.SerializeToUtf8Bytes(body), ChatMonitorResponse.Parser, cancellationToken).ConfigureAwait(false);
         }
 
-        if (response.Aci is null || (phone is not null) != (response.E164 is not null) ||
-            usernameHash.HasValue != (response.UsernameHash is not null))
-            throw new KeyTransparencyException("The monitor proofs do not match the requested identifiers.");
-        var proof = new MonitorResponse { TreeHead = response.TreeHead, Proofs = { response.Aci } };
-        if (response.E164 is not null)
-            proof.Proofs.Add(response.E164);
-        if (response.UsernameHash is not null)
-            proof.Proofs.Add(response.UsernameHash);
-        proof.Inclusion.AddRange(response.Inclusion);
-        KeyMonitorResult verified = verifier.VerifyMonitor(request, proof, data, distinguished, clock.GetUtcNow(), account.TreeHead);
-        return new KeyTransparencyAccount(verified.Monitoring[aciKey], phoneKey is null ? null : verified.Monitoring[phoneKey],
-            usernameKey is null ? null : verified.Monitoring[usernameKey], verified.TreeHead);
-
-        void AddKey(ByteString key, KeyMonitoringState state)
-        {
-            if (!key.Equals(state.SearchKey))
-                throw new ArgumentException("The identifier differs from the stored search key.", nameof(account));
-            request.Keys.Add(new MonitorKey { SearchKey = key, EntryPosition = state.LatestLogPosition, CommitmentIndex = state.Index });
-            data.Add(key, state);
-        }
+        return response;
     }
 
     /// <summary>Refreshes the distinguished head as needed, monitors familiar mappings, and searches for new or changed ones.</summary>

@@ -214,22 +214,22 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `search_builds_valid_request` | open | Body comparison pending. |
-| `distinguished_builds_valid_request` | open | Body comparison pending. |
-| `monitor_builds_valid_request` | open | Body comparison pending. |
-| `monitor_rejects_account_data_mismatch` | open | Body comparison pending. |
-| `search_returns_inner_response` | open | Body comparison pending. |
-| `monitor_returns_inner_response` | open | Body comparison pending. |
-| `search_dispatches_to_grpc` | open | Body comparison pending. |
-| `distinguished_dispatches_to_grpc` | open | Body comparison pending. |
-| `monitor_dispatches_to_grpc` | open | Body comparison pending. |
-| `search_permission_denied` | open | Body comparison pending. |
-| `search_missing_response_field` | open | Body comparison pending. |
-| `search_maps_transport_error` | open | Body comparison pending. |
-| `search_response_is_wire_compatible_with_keytrans` | open | Body comparison pending. |
-| `distinguished_response_is_wire_compatible_with_keytrans` | open | Body comparison pending. |
-| `monitor_response_is_wire_compatible_with_keytrans` | open | Body comparison pending. |
-| `compression_follows_connection_setting` | open | Body comparison pending. |
+| `search_builds_valid_request` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearch` checks all eight original combinations of E.164, username hash and previous tree presence. |
+| `distinguished_builds_valid_request` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyDistinguished` checks both original requests, including absence and presence of tree size 677. |
+| `monitor_builds_valid_request` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyMonitor` checks the four original combinations of stored mappings, indexed proof prefixes and both consistency tree sizes. |
+| `monitor_rejects_account_data_mismatch` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyMonitor` rejects the original two requests with an absent stored mapping before sending either request. |
+| `search_returns_inner_response` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchWire` checks the actual request unwraps only the inner SearchResponse and preserves its complete original bytes. |
+| `monitor_returns_inner_response` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyMonitorWire` checks the original MonitorResponse is extracted without its oneof wrapper. |
+| `search_dispatches_to_grpc` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearch` checks the shared remote configuration key selects the anonymous SearchV2 request with no WebSocket reply. |
+| `distinguished_dispatches_to_grpc` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyDistinguished` checks the same remote configuration key selects DistinguishedV2 and sends previous tree size 677. |
+| `monitor_dispatches_to_grpc` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyMonitor` checks the same key selects MonitorV2 with both optional identifiers. |
+| `search_permission_denied` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchErrors` receives the original permission-denied oneof and distinguishes its failure. |
+| `search_missing_response_field` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchErrors` checks the empty oneof fails specifically for the missing response. |
+| `search_maps_transport_error` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchErrors` checks received gRPC status 4 maps to a timeout. |
+| `search_response_is_wire_compatible_with_keytrans` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchWire` checks the tree, auditor and all three tag placements and exact verifier protobuf re-encoding with unknown fields discarded. |
+| `distinguished_response_is_wire_compatible_with_keytrans` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyDistinguishedWire` checks the tree, two original opening bytes and exact verifier protobuf re-encoding. |
+| `monitor_response_is_wire_compatible_with_keytrans` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyMonitorWire` checks the three tag placements, two inclusion entries and exact verifier protobuf re-encoding. |
+| `compression_follows_connection_setting` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyCompression` checks all four actual connection option and gzip reply combinations, offer header presence and bytes, and rejects unoffered compression as status 12. |
 
 ### `rust/net/chat/src/grpc/login_purchase.rs`
 
@@ -449,7 +449,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `distinguished_dispatches_to_ws` | open | Body comparison pending. |
+| `distinguished_dispatches_to_ws` | ported | `SignalGrpcServiceTests.OriginalWsTransparencyDistinguished` selects WebSocket via the shared override, checks the exact GET and decodes the original empty protobuf from JSON without gRPC traffic. |
 
 ### `rust/net/chat/src/ws/messages.rs`
 

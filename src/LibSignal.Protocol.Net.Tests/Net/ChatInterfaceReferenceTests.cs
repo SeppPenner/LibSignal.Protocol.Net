@@ -280,7 +280,7 @@ public sealed class ChatInterfaceReferenceTests
         }
     }
 
-    private sealed class ChatTransport : IChatTransport
+    internal sealed class ChatTransport : IChatTransport
     {
         private readonly Channel<EnclaveFrame> incoming = Channel.CreateUnbounded<EnclaveFrame>();
         private readonly Channel<WebSocketMessage> outgoing = Channel.CreateUnbounded<WebSocketMessage>();
