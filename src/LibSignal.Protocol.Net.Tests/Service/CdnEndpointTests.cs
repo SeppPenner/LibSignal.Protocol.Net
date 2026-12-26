@@ -42,7 +42,8 @@ public sealed class CdnEndpointTests
         using HttpClient client = ServiceApiTests.CreateHttpClient(fake);
         var socket = new PushServiceSocket(client, client, new Dictionary<uint, HttpClient> { [(uint)cdn] = client });
         var uploads = new CdnUploads(socket);
-        var location = new Uri("https://unused.invalid/signed?q=1");
+        bool tus = cdn == 3;
+        var location = new Uri(tus ? "http://unused.invalid/signed?q=1" : "https://unused.invalid/signed?q=1");
         var headers = new Dictionary<string, string> { ["Authorization"] = "Basic signed" };
         var form = new ChatUploadForm((uint)cdn, "object", headers, location);
         var avatar = new AvatarUploadAttributes
@@ -53,7 +54,6 @@ public sealed class CdnEndpointTests
         var token = fake.Token;
         byte[] ciphertext = "encrypted"u8.ToArray();
         using var stream = new MemoryStream(ciphertext);
-        bool tus = cdn == 3;
         Scenario scenario = endpoint switch
         {
             nameof(CdnUploads.CreateWithDataAsync) => new("POST", "/signed?q=1", true,
@@ -64,7 +64,7 @@ public sealed class CdnEndpointTests
                 tus ? ["Tus-Resumable: 1.0.0", "Upload-Defer-Length: 1", "x-signal-checksum-sha256: checksum"]
                     : ["Content-Type: application/octet-stream"],
                 [], 201, "Location: /resumable\r\n",
-                async () => Assert.AreEqual("https://unused.invalid/resumable", (await uploads.CreateAsync(form, "checksum", token)).AbsoluteUri)),
+                async () => Assert.AreEqual(new Uri(location, "/resumable"), await uploads.CreateAsync(form, "checksum", token))),
             nameof(CdnUploads.GetOffsetAsync) => new(tus ? "HEAD" : "PUT", "/signed?q=1", tus,
                 tus ? ["Tus-Resumable: 1.0.0"] : ["Content-Range: bytes */14"], [],
                 tus ? 200 : 308, tus ? "Upload-Offset: 5\r\n" : "Range: bytes=0-4\r\n",
@@ -126,6 +126,7 @@ public sealed class CdnEndpointTests
             Task server = ServiceApiTests.RunHttpAsync(fake, (head, bytes) =>
             {
                 StringAssert.StartsWith(head, $"{scenario.Verb} {scenario.Path} HTTP/1.1\r\n");
+                StringAssert.Contains(head, $"Host: localhost:{fake.Uri.Port}\r\n");
                 if (scenario.Authorize)
                     StringAssert.Contains(head, "Authorization: Basic signed");
                 else

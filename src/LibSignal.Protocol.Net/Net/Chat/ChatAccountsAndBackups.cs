@@ -27,7 +27,7 @@ namespace LibSignal.Net;
 /// <param name="Cdn">The CDN number.</param>
 /// <param name="Key">The uploaded object's key.</param>
 /// <param name="Headers">The headers for the signed upload.</param>
-/// <param name="UploadLocation">The location for the resumable upload.</param>
+/// <param name="UploadLocation">The signed location whose path and query are sent to the configured CDN authority.</param>
 public sealed record ChatUploadForm(uint Cdn, string Key, IReadOnlyDictionary<string, string> Headers, Uri UploadLocation);
 
 public sealed partial class ChatConnection
@@ -185,7 +185,8 @@ public sealed partial class ChatConnection
             ParseUploadUri(response.SignedUploadLocation));
     }
 
-    private static Uri ParseUploadUri(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var url) && url.Scheme == "https"
+    private static Uri ParseUploadUri(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var url) &&
+        url.Scheme is "https" or "http"
         ? url
-        : throw new InvalidDataException("Expected an HTTPS upload location.");
+        : throw new InvalidDataException("Expected an absolute HTTP or HTTPS upload location.");
 }

@@ -45,6 +45,8 @@ Change history
 
   Classify legacy WebSocket backup upload form HTTP 401 responses as service-specific errors alongside 403 and 413. Exercise both backup upload form paths, anonymous account existence and username lookup replies, and populated and empty gRPC call-quality surveys locally.
 
+  Preserve absolute HTTP and HTTPS signed upload locations in chat forms. Send the upload path and query through the configured CDN client.
+
   Add donation permit orchestration, localized configuration and mandate caching, subscription state helpers and reusable subscription idempotency keys. Decode integral subscription timestamps with decimal notation.
 
   Add exact MobileCoin amounts, arithmetic, stored picomob encoding, backup decimal round trips and locale-aware MobileCoin and fiat formatting.

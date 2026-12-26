@@ -231,6 +231,7 @@ public sealed partial class LiveSignalTests
     [TestMethod]
     [DataRow(200U, "https")]
     [DataRow(200U, "http")]
+    [DataRow(200U, "ftp")]
     [DataRow(413U, null)]
     [DataRow(500U, null)]
     public async Task OriginalAttachmentUploadReplies(uint status, string? scheme)
@@ -251,7 +252,7 @@ public sealed partial class LiveSignalTests
         });
         await using var client = await OpenLegacyMessageClientAsync(fake, true);
         Task<ChatUploadForm> Fetch() => client.GetAttachmentUploadFormAsync(12345, fake.Token);
-        if (scheme == "https")
+        if (scheme is "https" or "http")
         {
             var result = await Fetch();
             Assert.AreEqual(123U, result.Cdn);
@@ -259,10 +260,11 @@ public sealed partial class LiveSignalTests
             Assert.HasCount(2, result.Headers);
             Assert.AreEqual("val1", result.Headers["one"]);
             Assert.AreEqual("val2", result.Headers["two"]);
-            Assert.AreEqual(new Uri("https://example.org/upload"), result.UploadLocation);
+            Assert.AreEqual(new Uri($"{scheme}://example.org/upload"), result.UploadLocation);
         }
-        else if (scheme == "http")
-            Assert.AreEqual("Expected an HTTPS upload location.", (await Assert.ThrowsExactlyAsync<InvalidDataException>(Fetch)).Message);
+        else if (scheme == "ftp")
+            Assert.AreEqual("Expected an absolute HTTP or HTTPS upload location.",
+                (await Assert.ThrowsExactlyAsync<InvalidDataException>(Fetch)).Message);
         else
         {
             var error = await Assert.ThrowsExactlyAsync<ChatResponseException>(Fetch);
