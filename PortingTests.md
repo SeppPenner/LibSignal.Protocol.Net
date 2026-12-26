@@ -297,22 +297,22 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_capability` | open | Body comparison pending. |
-| `test_account_exists` | open | Body comparison pending. |
-| `test_account_exists_invalid` | open | Body comparison pending. |
-| `test_get_profile_key_credential` | open | Body comparison pending. |
-| `test_get_profile` | open | Body comparison pending. |
-| `test_get_profile_unauth` | open | Body comparison pending. |
-| `test_set_profile` | open | Body comparison pending. |
-| `test_extend_avatar_ttl` | open | Body comparison pending. |
-| `test_delete_avatar` | open | Body comparison pending. |
-| `test_get_avatar_upload_form` | open | Body comparison pending. |
-| `test_get_avatar_credential` | open | Body comparison pending. |
-| `validate_avatar_cdn_url_validation_config` | open | Body comparison pending. |
-| `validate_url` | open | Body comparison pending. |
-| `test_sanitize_single_field_long` | open | Body comparison pending. |
-| `test_sanitize_all_fields_long` | open | Body comparison pending. |
-| `test_sanitize_avatar_url` | open | Body comparison pending. |
+| `test_get_capability` | ported | `SignalGrpcServiceTests.OriginalAnonymousProfileCapabilities` checks all seven original access-key, unrestricted and group token requests and capability outcomes. |
+| `test_account_exists` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountExistence` checks both original IDs and each found and missing outcome over the anonymous route. |
+| `test_account_exists_invalid` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountExistence` checks the original ACI request and maps received gRPC status 4 to a timeout. |
+| `test_get_profile_key_credential` | ported | `SignalGrpcServiceTests.OriginalGrpcProfileKeyCredential` checks all six original responses with the seeded request, exact credential, one-second misaligned expiry, deserialization failure and distinct access or profile errors. |
+| `test_get_profile` | ported | `SignalGrpcServiceTests.OriginalGrpcProfileReads`, `SignalGrpcServiceTests.OriginalGrpcProfileConditional` check the four original v1 and v2 profiles, whole ciphertext fixture digests, mismatched and conditional ETags, nullable sharing, corrupt legacy MAC, CDN sanitization and not found. |
+| `test_get_profile_unauth` | ported | `SignalGrpcServiceTests.OriginalGrpcProfileReads`, `SignalGrpcServiceTests.OriginalGrpcProfileConditional` and `SignalGrpcServiceTests.OriginalGrpcProfileAuthorization` repeat the complete read matrix anonymously and check both original authorization choices with accepted and rejected replies. |
+| `test_set_profile` | ported | `SignalGrpcServiceTests.OriginalGrpcProfileWrites` and `SignalGrpcServiceTests.OriginalGrpcProfileWriteValidation` check both seeded concurrency modes on all four profiles, exact ciphertext digests, all four server rejections and the eight local validation errors before dispatch. |
+| `test_extend_avatar_ttl` | ported | `SignalGrpcServiceTests.OriginalExtendAvatarTtl` checks the seeded original presentation and the found, not found and rejected outcomes. |
+| `test_delete_avatar` | ported | `SignalGrpcServiceTests.OriginalDeleteAvatar` checks the exact presentation and original success and invalid-credential replies. |
+| `test_get_avatar_upload_form` | ported | `SignalGrpcServiceTests.OriginalAvatarUploadForm` checks the exact presentation, length 1234, seven original S3 fields and invalid credentials. |
+| `test_get_avatar_credential` | ported | `SignalGrpcServiceTests.OriginalAvatarCredential` uses the exact deterministic credential request, checks the complete serialized credential and verifies missing-key rejection. |
+| `validate_avatar_cdn_url_validation_config` | ported | `SignalGrpcServiceTests.OriginalAvatarCdnConfiguration` checks the four original CDN configurations. |
+| `validate_url` | ported | `SignalGrpcServiceTests.OriginalAvatarCdnUrls` checks all ten exact URL inputs, including path traversal, non-ASCII and a null character. |
+| `test_sanitize_single_field_long` | ported | `SignalGrpcServiceTests.OriginalOverlongProfileField` checks each of six independently oversized fields and the exact diagnostic with original and allowed lengths. |
+| `test_sanitize_all_fields_long` | ported | `SignalGrpcServiceTests.OriginalAllOverlongProfileFields` checks all six fields removed together and all six field-specific diagnostics. |
+| `test_sanitize_avatar_url` | ported | `SignalGrpcServiceTests.OriginalInvalidProfileAvatarUrl` clears the original out-of-policy URL only and reports its validation error. |
 
 ### `rust/net/chat/src/grpc/provisioning.rs`
 

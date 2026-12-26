@@ -36,11 +36,7 @@ public sealed partial class ChatConnection
     public async Task<bool> AccountExistsAsync(ServiceId id, CancellationToken cancellationToken = default)
     {
         if (GrpcFor("grpc.AccountsAnonymousCheckAccountExistence.2") is { } grpc)
-        {
-            var result = await grpc.CheckAccountExistenceAsync(
-                new Acct.CheckAccountExistenceRequest { ServiceIdentifier = ToGrpcServiceId(id) }, cancellationToken).ConfigureAwait(false);
-            return result.AccountExists;
-        }
+            return await grpc.CheckAccountExistenceAsync(id, cancellationToken).ConfigureAwait(false);
 
         var response = await SendAsync(HttpMethod.Head, $"/v1/accounts/account/{id}", cancellationToken: cancellationToken)
             .ConfigureAwait(false);

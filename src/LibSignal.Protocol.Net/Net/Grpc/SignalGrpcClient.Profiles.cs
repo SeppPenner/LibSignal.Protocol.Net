@@ -105,6 +105,16 @@ public sealed class SignalProfileDecodeException : IOException
 
 public sealed partial class SignalGrpcClient
 {
+    /// <summary>Checks anonymously whether the ACI or PNI belongs to a registered account.</summary>
+    public async Task<bool> CheckAccountExistenceAsync(ServiceId id, CancellationToken cancellationToken = default)
+    {
+        var response = await CheckAccountExistenceAsync(new Account.CheckAccountExistenceRequest
+        {
+            ServiceIdentifier = ChatConnection.ToGrpcServiceId(id),
+        }, cancellationToken).ConfigureAwait(false);
+        return response.AccountExists;
+    }
+
     /// <summary>Fetches a profile over an authenticated connection. Returns null when the entity tag matches.</summary>
     public async Task<FetchedSignalProfile?> GetProfileAsync(Aci aci, ProfileKey key, AvatarCdnUrlValidation avatarUrls,
         ByteString? etag = null, CancellationToken cancellationToken = default)
@@ -143,8 +153,12 @@ public sealed partial class SignalGrpcClient
     }
 
     /// <summary>Sets the authenticated account's profile and returns the new ciphertext hash for a subsequent update.</summary>
-    public async Task<ByteString> SetProfileAsync(Aci aci, ProfileKey key, SignalProfile profile, AvatarCdnUrlValidation avatarUrls,
-        ByteString? expectedDataHash = null, ProfileKeyVersion? expectedVersion = null, CancellationToken cancellationToken = default)
+    public Task<ByteString> SetProfileAsync(Aci aci, ProfileKey key, SignalProfile profile, AvatarCdnUrlValidation avatarUrls,
+        ByteString? expectedDataHash = null, ProfileKeyVersion? expectedVersion = null, CancellationToken cancellationToken = default) =>
+        SetProfileAsync(aci, key, profile, avatarUrls, expectedDataHash, expectedVersion, null, cancellationToken);
+
+    internal async Task<ByteString> SetProfileAsync(Aci aci, ProfileKey key, SignalProfile profile, AvatarCdnUrlValidation avatarUrls,
+        ByteString? expectedDataHash, ProfileKeyVersion? expectedVersion, RandomNumberGenerator? random, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(profile);
@@ -154,7 +168,7 @@ public sealed partial class SignalGrpcClient
         SignalProfileData.Validate(profile, avatarUrls, sanitize: false);
         if (profile.PhoneNumberSharing is null)
             throw new ArgumentException("An outgoing profile requires a phone number sharing flag.", nameof(profile));
-        var (request, hash) = SignalProfileData.Encode(aci, key, profile, expectedDataHash, expectedVersion);
+        var (request, hash) = SignalProfileData.Encode(aci, key, profile, expectedDataHash, expectedVersion, random);
         var response = await SetProfileAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.Result is not null)
             return hash;
@@ -187,13 +201,17 @@ public sealed partial class SignalGrpcClient
     }
 
     /// <summary>Obtains and verifies an anonymous avatar upload credential for the account.</summary>
-    public async Task<AvatarUploadCredential> GetAvatarCredentialAsync(Aci aci, ZkCredentialKeyPair key, long rotationId,
-        GenericServerPublicParams server, ulong currentTime, CancellationToken cancellationToken = default)
+    public Task<AvatarUploadCredential> GetAvatarCredentialAsync(Aci aci, ZkCredentialKeyPair key, long rotationId,
+        GenericServerPublicParams server, ulong currentTime, CancellationToken cancellationToken = default) =>
+        GetAvatarCredentialAsync(aci, key, rotationId, server, currentTime, RandomNumberGenerator.GetBytes(32), cancellationToken);
+
+    internal async Task<AvatarUploadCredential> GetAvatarCredentialAsync(Aci aci, ZkCredentialKeyPair key, long rotationId,
+        GenericServerPublicParams server, ulong currentTime, ReadOnlyMemory<byte> randomness, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(server);
         ArgumentOutOfRangeException.ThrowIfNegative(rotationId);
-        var context = AvatarUploadCredentialRequestContext.Create(aci, key, (ulong)rotationId, RandomNumberGenerator.GetBytes(32));
+        var context = AvatarUploadCredentialRequestContext.Create(aci, key, (ulong)rotationId, randomness.Span);
         var response = await GetAvatarCredentialAsync(new Profile.GetAvatarCredentialRequest
         {
             AvatarCredentialRequest = ByteString.CopyFrom(context.Request.Serialize()),

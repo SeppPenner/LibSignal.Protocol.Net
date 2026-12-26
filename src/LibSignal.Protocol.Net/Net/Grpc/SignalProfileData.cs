@@ -5,6 +5,8 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -32,7 +34,7 @@ internal static class SignalProfileData
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     internal static (Profile.SetProfileRequest Request, ByteString Hash) Encode(Aci aci, ProfileKey key, SignalProfile profile,
-        ByteString? expectedHash, ProfileKeyVersion? expectedVersion)
+        ByteString? expectedHash, ProfileKeyVersion? expectedVersion, RandomNumberGenerator? random = null)
     {
         byte[] rawKey = key.Serialize();
         try
@@ -44,7 +46,7 @@ internal static class SignalProfileData
                 PhoneNumberSharing = profile.PhoneNumberSharing!.Value,
             };
             byte[] plaintext = PadV2(data.ToByteArray());
-            var encrypted = EncodeV2(aci, rawKey, plaintext, RandomNumberGenerator.GetBytes(NonceSize));
+            var encrypted = EncodeV2(aci, rawKey, plaintext, GenerateNonce(NonceSize, random));
             var request = new Profile.SetProfileRequest
             {
                 Version = ByteString.CopyFrom(key.GetVersion(aci).Bytes),
@@ -52,16 +54,16 @@ internal static class SignalProfileData
                 ExpectedCurrentDataHash = expectedHash ?? ByteString.Empty,
                 ExpectedCurrentVersion = expectedVersion is null ? ByteString.Empty : ByteString.CopyFrom(expectedVersion.Bytes),
                 Commitment = ByteString.CopyFrom(key.GetCommitment(aci).Serialize()),
-                PaymentAddress = profile.PaymentAddress is null ? ByteString.Empty : EncodePayment(rawKey, profile.PaymentAddress),
+                PaymentAddress = profile.PaymentAddress is null ? ByteString.Empty : EncodePayment(rawKey, profile.PaymentAddress, random),
                 V1Request = new Profile.SetProfileV1Request
                 {
                     Name = EncodeLegacyString(rawKey, data.FamilyName.Length == 0 ? data.GivenName : data.GivenName + '\0' + data.FamilyName,
-                        [81, 285]),
+                        [81, 285], random),
                     AvatarChange = data.AvatarUrl.Length == 0 ? Profile.SetProfileV1Request.Types.AvatarChange.Clear :
                         Profile.SetProfileV1Request.Types.AvatarChange.Unchanged,
-                    AboutEmoji = EncodeLegacyString(rawKey, data.AboutEmoji, [60]),
-                    About = EncodeLegacyString(rawKey, data.About, [156, 282, 540]),
-                    PhoneNumberSharing = EncodeLegacy(rawKey, [data.PhoneNumberSharing ? (byte)1 : (byte)0], 29),
+                    AboutEmoji = EncodeLegacyString(rawKey, data.AboutEmoji, [60], random),
+                    About = EncodeLegacyString(rawKey, data.About, [156, 282, 540], random),
+                    PhoneNumberSharing = EncodeLegacy(rawKey, [data.PhoneNumberSharing ? (byte)1 : (byte)0], 29, random),
                 },
             };
             request.BadgeIds.AddRange(profile.BadgeIds ?? []);
@@ -136,11 +138,28 @@ internal static class SignalProfileData
 
     internal static SignalProfile Validate(SignalProfile profile, AvatarCdnUrlValidation avatarUrls, bool sanitize)
     {
-        string CheckField(string value, int limit, string field)
+        var issues = new List<string>();
+        SignalProfile cleaned = Sanitize(profile, avatarUrls, issues);
+        if (issues.Count == 0)
+            return cleaned;
+        if (!sanitize)
+            throw new ArgumentException(issues[0], nameof(profile));
+        foreach (string issue in issues)
+            Trace.TraceWarning($"Incoming profile was invalid: {issue}");
+        return cleaned;
+    }
+
+    internal static SignalProfile Sanitize(SignalProfile profile, AvatarCdnUrlValidation avatarUrls, ICollection<string> issues)
+    {
+        string CheckField(string value, int limit, string field) =>
+            CheckLength(Utf8.GetByteCount(value), limit, field) ? value : "";
+
+        bool CheckLength(int length, int limit, string field)
         {
-            if (Utf8.GetByteCount(value) <= limit)
-                return value;
-            return sanitize ? "" : throw new ArgumentException($"Profile field {field} exceeds {limit} UTF-8 bytes.", nameof(profile));
+            if (length <= limit)
+                return true;
+            issues.Add($"Profile field {field} was {length} bytes ({limit} is the maximum).");
+            return false;
         }
 
         string givenName = CheckField(profile.GivenName, 128, nameof(profile.GivenName));
@@ -148,11 +167,17 @@ internal static class SignalProfileData
         string about = CheckField(profile.About, 512, nameof(profile.About));
         string aboutEmoji = CheckField(profile.AboutEmoji, 32, nameof(profile.AboutEmoji));
         var payment = profile.PaymentAddress;
-        if (payment?.Length > 550)
-            payment = sanitize ? null : throw new ArgumentException("Profile payment address exceeds 550 bytes.", nameof(profile));
+        if (payment is not null && !CheckLength(payment.Length, 550, nameof(profile.PaymentAddress)))
+            payment = null;
         string? avatar = profile.AvatarUrl;
-        if (avatar is not null && (!avatarUrls.IsValid(avatar) || CheckField(avatar, 128, nameof(profile.AvatarUrl)).Length == 0))
-            avatar = sanitize ? null : throw new ArgumentException("Invalid profile avatar URL.", nameof(profile));
+        if (avatar is not null)
+        {
+            bool validUrl = avatarUrls.IsValid(avatar);
+            if (!validUrl)
+                issues.Add("Invalid profile avatar URL.");
+            if (!CheckLength(Utf8.GetByteCount(avatar), 128, nameof(profile.AvatarUrl)) || !validUrl)
+                avatar = null;
+        }
         return profile with { GivenName = givenName, FamilyName = familyName, About = about, AboutEmoji = aboutEmoji,
             AvatarUrl = avatar, PaymentAddress = payment };
     }
@@ -273,31 +298,40 @@ internal static class SignalProfileData
         return etag;
     }
 
-    private static ByteString EncodeLegacyString(ReadOnlySpan<byte> key, string value, ReadOnlySpan<int> sizes)
+    private static ByteString EncodeLegacyString(ReadOnlySpan<byte> key, string value, ReadOnlySpan<int> sizes, RandomNumberGenerator? random)
     {
         byte[] encoded = Utf8.GetBytes(value);
         int size = encoded.Length + LegacyOverhead;
         foreach (int candidate in sizes)
             if (candidate >= size)
-                return EncodeLegacy(key, encoded, candidate);
-        return EncodeLegacy(key, encoded, size);
+                return EncodeLegacy(key, encoded, candidate, random);
+        return EncodeLegacy(key, encoded, size, random);
     }
 
-    private static ByteString EncodeLegacy(ReadOnlySpan<byte> key, ReadOnlySpan<byte> input, int length)
+    private static ByteString EncodeLegacy(ReadOnlySpan<byte> key, ReadOnlySpan<byte> input, int length, RandomNumberGenerator? random)
     {
         var padded = new byte[length - LegacyOverhead];
         input.CopyTo(padded);
-        byte[] nonce = RandomNumberGenerator.GetBytes(Aes256Gcm.NonceSize);
+        byte[] nonce = GenerateNonce(Aes256Gcm.NonceSize, random);
         var (ciphertext, tag) = Aes256Gcm.Encrypt(padded, key, nonce);
         return ByteString.CopyFrom([.. nonce, .. ciphertext, .. tag]);
     }
 
-    private static ByteString EncodePayment(ReadOnlySpan<byte> key, ByteString payment)
+    private static byte[] GenerateNonce(int length, RandomNumberGenerator? random)
+    {
+        if (random is null)
+            return RandomNumberGenerator.GetBytes(length);
+        var nonce = new byte[length];
+        random.GetBytes(nonce);
+        return nonce;
+    }
+
+    private static ByteString EncodePayment(ReadOnlySpan<byte> key, ByteString payment, RandomNumberGenerator? random)
     {
         var input = new byte[4 + payment.Length];
         BinaryPrimitives.WriteInt32LittleEndian(input, payment.Length);
         payment.Span.CopyTo(input.AsSpan(4));
-        return EncodeLegacy(key, input, 582);
+        return EncodeLegacy(key, input, 582, random);
     }
 
     private static byte[] DecodeLegacy(ReadOnlySpan<byte> key, ByteString ciphertext, string field)

@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
@@ -90,13 +91,30 @@ public sealed partial class SignalGrpcClient
         };
         var response = await GetProfileKeyCredentialAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.Result is { } result)
-            return context.Receive(server, ExpiringProfileKeyCredentialResponse.Deserialize(result.ProfileKeyCredential.Span),
-                checked((ulong)now.ToUnixTimeSeconds()));
+        {
+            ExpiringProfileKeyCredentialResponse credential;
+            try
+            {
+                credential = ExpiringProfileKeyCredentialResponse.Deserialize(result.ProfileKeyCredential.Span);
+            }
+            catch (Exception error) when (error is CryptographicException or FormatException or ArgumentException or IOException)
+            {
+                throw new InvalidDataException("Failed to deserialize profile key credential.", error);
+            }
+            try
+            {
+                return context.Receive(server, credential, checked((ulong)now.ToUnixTimeSeconds()));
+            }
+            catch (CryptographicException error)
+            {
+                throw new InvalidDataException("Verification failure for profile key credential.", error);
+            }
+        }
         if (response.NotFound is not null)
             throw new ChatResponseException(new ChatResponse(404, null, [], null), ChatFailureKind.ServiceSpecific);
         if (response.FailedUnidentifiedAuthorization is not null)
             throw new ChatResponseException(new ChatResponse(403, null, [], null), ChatFailureKind.ServiceSpecific);
-        throw new InvalidDataException("Missing profile key credential response.");
+        throw new InvalidDataException("Profile key credential missing response.");
     }
 
     /// <summary>Exchanges a signed backup credential presentation for SVRB connection credentials.</summary>
