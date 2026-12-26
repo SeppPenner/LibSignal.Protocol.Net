@@ -2187,86 +2187,86 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `addBanToEmptyList` | open | Body comparison pending. |
-| `addBanToPartialFullList` | open | Body comparison pending. |
-| `addBanToFullList` | open | Body comparison pending. |
-| `addMultipleBanToFullList` | open | Body comparison pending. |
+| `addBanToEmptyList` | ported | `GroupsV2OperationsTests.BanCapacity` adds one ban to an empty list with capacity 10 and compares the added identifier. |
+| `addBanToPartialFullList` | ported | `GroupsV2OperationsTests.BanCapacity` adds one ban to a list of five with capacity 10 without deleting entries. |
+| `addBanToFullList` | ported | `GroupsV2OperationsTests.BanCapacity` adds one ban to a full list and checks the exact oldest deletion. |
+| `addMultipleBanToFullList` | ported | `GroupsV2OperationsTests.BanCapacity` adds two bans to a full list and checks the ordered oldest deletions. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations_decrypt_change_Test.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_GroupV2Operations_decryptChange_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
-| `cannot_decrypt_change_with_epoch_higher_than_known` | open | Body comparison pending. |
-| `can_pass_revision_through_encrypt_and_decrypt_methods` | open | Body comparison pending. |
-| `can_decrypt_member_additions_field3` | open | Body comparison pending. |
-| `can_decrypt_member_direct_join_field3` | open | Body comparison pending. |
-| `can_decrypt_member_additions_direct_to_admin_field3` | open | Body comparison pending. |
-| `cannot_decrypt_member_additions_with_bad_cipher_text_field3` | open | Body comparison pending. |
-| `can_decrypt_member_removals_field4` | open | Body comparison pending. |
-| `cannot_decrypt_member_removals_with_bad_cipher_text_field4` | open | Body comparison pending. |
-| `can_decrypt_modify_member_action_role_to_admin_field5` | open | Body comparison pending. |
-| `can_decrypt_modify_member_action_role_to_member_field5` | open | Body comparison pending. |
-| `can_decrypt_modify_member_profile_key_action_field6` | open | Body comparison pending. |
-| `can_decrypt_member_invitations_field7` | open | Body comparison pending. |
-| `can_decrypt_pending_member_removals_field8` | open | Body comparison pending. |
-| `can_decrypt_pending_member_removals_with_bad_cipher_text_field8` | open | Body comparison pending. |
-| `can_decrypt_promote_pending_member_field9` | open | Body comparison pending. |
-| `can_decrypt_title_field_10` | open | Body comparison pending. |
-| `can_decrypt_avatar_key_field_11` | open | Body comparison pending. |
-| `can_decrypt_timer_value_field_12` | open | Body comparison pending. |
-| `can_pass_through_new_attribute_access_rights_field_13` | open | Body comparison pending. |
-| `can_pass_through_new_membership_rights_field_14` | open | Body comparison pending. |
-| `can_pass_through_new_add_by_invite_link_rights_field_15` | open | Body comparison pending. |
-| `can_pass_through_new_add_by_invite_link_rights_field_15_unsatisfiable` | open | Body comparison pending. |
-| `can_decrypt_member_requests_field16` | open | Body comparison pending. |
-| `can_decrypt_member_requests_refusals_field17` | open | Body comparison pending. |
-| `can_decrypt_promote_requesting_members_field18` | open | Body comparison pending. |
-| `can_pass_through_new_invite_link_password_field19` | open | Body comparison pending. |
-| `can_pass_through_new_description_field20` | open | Body comparison pending. |
-| `can_pass_through_new_announcment_only_field21` | open | Body comparison pending. |
-| `can_decrypt_member_bans_field22` | open | Body comparison pending. |
-| `can_decrypt_banned_member_removals_field23` | open | Body comparison pending. |
-| `can_decrypt_promote_pending_pni_aci_member_field24` | open | Body comparison pending. |
-| `can_decrypt_modify_member_label_field26` | open | Body comparison pending. |
-| `member_label_text_is_treated_as_unset_on_decryption_error_field26` | open | Body comparison pending. |
-| `member_label_emoji_is_treated_as_unset_on_decryption_error_field26` | open | Body comparison pending. |
-| `can_pass_through_new_member_label_access_field_27` | open | Body comparison pending. |
-| `can_pass_through_terminate_group_field_28` | open | Body comparison pending. |
+| `ensure_GroupV2Operations_decryptChange_knows_about_all_fields_of_DecryptedGroupChange` | covered | `GroupsV2OperationsTests.SchemaInventory` checks the entire decrypted scope, including the upstream field 28 and reserved high-numbered fields. |
+| `cannot_decrypt_change_with_epoch_higher_than_known` | ported | `GroupsV2OperationsTests.SkipsUnsupportedTrustedEpoch` returns no change for a trusted empty envelope at the first unsupported epoch. |
+| `can_pass_revision_through_encrypt_and_decrypt_methods` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` compares the complete revision-one projection and explicit editor. |
+| `can_decrypt_member_additions_field3` | ported | `GroupsV2OperationsTests.DecryptsTrustedMemberAddition` checks the complete revision-10 addition with the exact editor, profile key, default role and join revision. |
+| `can_decrypt_member_direct_join_field3` | ported | `GroupsV2OperationsTests.DecryptsTrustedMemberAddition` uses the direct-join credential factory and checks the full revision-10 result with the ACI editor. |
+| `can_decrypt_member_additions_direct_to_admin_field3` | covered | `GroupsV2OperationsTests.DecryptsTrustedMemberAddition` covers the addition with the DEFAULT role. Despite its name, the upstream body is the same as the non-admin addition. |
+| `cannot_decrypt_member_additions_with_bad_cipher_text_field3` | ported | `GroupsV2OperationsTests.RejectsMalformedMemberCiphertext` rejects a five-byte presentation in a trusted addition. |
+| `can_decrypt_member_removals_field4` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` uses the removal factory and checks the ACI in the complete revision-10 result. |
+| `cannot_decrypt_member_removals_with_bad_cipher_text_field4` | ported | `GroupsV2OperationsTests.RejectsMalformedMemberCiphertext` rejects a five-byte encrypted service ID in a trusted removal. |
+| `can_decrypt_modify_member_action_role_to_admin_field5` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks the complete role-change result for administrator. |
+| `can_decrypt_modify_member_action_role_to_member_field5` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks the complete role-change result for default member. |
+| `can_decrypt_modify_member_profile_key_action_field6` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks a presentation-based revision-10 update with the exact key, member ID, unknown role and sentinel join revision. |
+| `can_decrypt_member_invitations_field7` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` uses an uncredentialed candidate and checks the complete revision-13 result, including ciphertext, inviter ID and default role. |
+| `can_decrypt_pending_member_removals_field8` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks both the plaintext and encrypted service IDs in the full removal result. |
+| `can_decrypt_pending_member_removals_with_bad_cipher_text_field8` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` preserves the malformed 60-byte removal ciphertext and emits the sentinel ACI. |
+| `can_decrypt_promote_pending_member_field9` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks the credential-based invitation acceptance, key, member, role and sentinel revision. |
+| `can_decrypt_title_field_10` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks the full projection of New title. |
+| `can_decrypt_avatar_key_field_11` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks the full projection of New avatar. |
+| `can_decrypt_timer_value_field_12` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks the full projection of duration 100. |
+| `can_pass_through_new_attribute_access_rights_field_13` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks a complete change limited to member attribute access. |
+| `can_pass_through_new_membership_rights_field_14` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks a complete change limited to administrator membership access. |
+| `can_pass_through_new_add_by_invite_link_rights_field_15` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks a complete change limited to administrator invite-link access. |
+| `can_pass_through_new_add_by_invite_link_rights_field_15_unsatisfiable` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks a complete change limited to unsatisfiable invite-link access. |
+| `can_decrypt_member_requests_field16` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks the credential-based revision-10 request, with the original no-timestamp projection. |
+| `can_decrypt_member_requests_refusals_field17` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks revision 10 with both removal of the requesting member and a ban record. |
+| `can_decrypt_promote_requesting_members_field18` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks the complete revision-15 approval with the member's ACI and default role. |
+| `can_pass_through_new_invite_link_password_field19` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks all 16 password bytes in the complete change projection. |
+| `can_pass_through_new_description_field20` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks the full projection of New Description. |
+| `can_pass_through_new_announcment_only_field21` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks a complete change limited to enabling announcements. |
+| `can_decrypt_member_bans_field22` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks the complete revision-13 ban including the banned ACI. |
+| `can_decrypt_banned_member_removals_field23` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks the complete revision-13 unban including the unbanned ACI. |
+| `can_decrypt_promote_pending_pni_aci_member_field24` | ported | `GroupsV2OperationsTests.DecryptsPniPromotion` checks that the editor becomes the ACI after a PNI promotion and checks all retained fields and revision five. |
+| `can_decrypt_modify_member_label_field26` | ported | `GroupsV2OperationsTests.DecryptsMembershipActions` checks the complete projection with Label Text and the fire emoji. |
+| `member_label_text_is_treated_as_unset_on_decryption_error_field26` | ported | `GroupsV2OperationsTests.DecryptsInvalidSingleLabelField` uses the original eight malformed label bytes, leaves the emoji absent and checks that both decode to empty. |
+| `member_label_emoji_is_treated_as_unset_on_decryption_error_field26` | ported | `GroupsV2OperationsTests.DecryptsInvalidSingleLabelField` uses the original eight malformed emoji bytes, leaves the text absent and checks that both decode to empty. |
+| `can_pass_through_new_member_label_access_field_27` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks a complete change limited to administrator label access. |
+| `can_pass_through_terminate_group_field_28` | ported | `GroupsV2OperationsTests.DecryptsSingleChangeFields` checks the full result of the original false clear-membership termination action. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations_decrypt_group_Test.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_GroupOperations_knows_about_all_fields_of_Group` | open | Body comparison pending. |
-| `decrypt_title_field_2` | open | Body comparison pending. |
-| `avatar_field_passed_through_3` | open | Body comparison pending. |
-| `decrypt_message_timer_field_4` | open | Body comparison pending. |
-| `pass_through_access_control_field_5` | open | Body comparison pending. |
-| `set_revision_field_6` | open | Body comparison pending. |
-| `decrypt_full_members_field_7` | open | Body comparison pending. |
-| `decrypt_pending_members_field_8` | open | Body comparison pending. |
-| `decrypt_requesting_members_field_9` | open | Body comparison pending. |
-| `pass_through_group_link_password_field_10` | open | Body comparison pending. |
-| `decrypt_description_field_11` | open | Body comparison pending. |
-| `decrypt_announcements_field_12` | open | Body comparison pending. |
-| `decrypt_banned_members_field_13` | open | Body comparison pending. |
-| `pass_through_terminated_field_14` | open | Body comparison pending. |
+| `ensure_GroupOperations_knows_about_all_fields_of_Group` | covered | `GroupsV2OperationsTests.SchemaInventory` checks all 14 Group field numbers, including the upstream maximum. |
+| `decrypt_title_field_2` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` decrypts the standalone Title! field. |
+| `avatar_field_passed_through_3` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` passes through the standalone AvatarCdnKey. |
+| `decrypt_message_timer_field_4` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` decrypts the standalone timer of 123. |
+| `pass_through_access_control_field_5` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` checks the complete access proto with member, administrator and unsatisfiable policies. |
+| `set_revision_field_6` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` passes through revision 99. |
+| `decrypt_full_members_field_7` | covered | `GroupsV2OperationsTests.DecryptsGroupMemberCollections` checks both full members in order with the original roles, profile keys and revisions 4 and 7. |
+| `decrypt_pending_members_field_8` | covered | `GroupsV2OperationsTests.DecryptsGroupMemberCollections` checks all three pending members in order, preserving each inviter, ciphertext, role and original timestamp. |
+| `decrypt_requesting_members_field_9` | covered | `GroupsV2OperationsTests.DecryptsGroupMemberCollections` checks both requesting members in order, with distinct identities, profile keys and timestamps 5000 and 15000. |
+| `pass_through_group_link_password_field_10` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` passes through all 16 password bytes. |
+| `decrypt_description_field_11` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` decrypts the standalone Description! field. |
+| `decrypt_announcements_field_12` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` checks enabled announcements on a group containing only that attribute. |
+| `decrypt_banned_members_field_13` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` checks exactly one banned member and compares the entire default projection with its ACI. |
+| `pass_through_terminated_field_14` | ported | `GroupsV2OperationsTests.DecryptsSingleGroupFields` checks a standalone termination flag. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations_decrypt_groupJoinInfo_Test.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_GroupOperations_knows_about_all_fields_of_Group` | open | Body comparison pending. |
-| `decrypt_title_field_2` | open | Body comparison pending. |
-| `avatar_field_passed_through_3` | open | Body comparison pending. |
-| `member_count_passed_through_4` | open | Body comparison pending. |
-| `add_from_invite_link_access_control_passed_though_5_administrator` | open | Body comparison pending. |
-| `add_from_invite_link_access_control_passed_though_5_any` | open | Body comparison pending. |
-| `revision_passed_though_6` | open | Body comparison pending. |
-| `pending_approval_passed_though_7_true` | open | Body comparison pending. |
-| `pending_approval_passed_though_7_false` | open | Body comparison pending. |
-| `decrypt_description_field_8` | open | Body comparison pending. |
+| `ensure_GroupOperations_knows_about_all_fields_of_Group` | covered | `GroupsV2OperationsTests.SchemaInventory` checks all eight GroupJoinInfo field numbers, including the upstream maximum. |
+| `decrypt_title_field_2` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` decrypts the standalone Title! field. |
+| `avatar_field_passed_through_3` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` preserves standalone AvatarCdnKey. |
+| `member_count_passed_through_4` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` passes through standalone count 97. |
+| `add_from_invite_link_access_control_passed_though_5_administrator` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` retains standalone administrator access. |
+| `add_from_invite_link_access_control_passed_though_5_any` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` retains standalone any-member access. |
+| `revision_passed_though_6` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` passes through standalone revision 11. |
+| `pending_approval_passed_though_7_true` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` checks a separate pending approval value of true. |
+| `pending_approval_passed_though_7_false` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` checks a separate pending approval value of false. |
+| `decrypt_description_field_8` | ported | `GroupsV2OperationsTests.DecryptsSingleJoinFields` decrypts the standalone Description! field. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/json/ConvertedModelJsonTest.kt`
 
