@@ -127,32 +127,51 @@ public sealed partial class LocalSignalServer
         using var input = new MemoryStream();
         await context.Request.Body.CopyToAsync(input, context.RequestAborted);
         string path = context.Request.Path;
+        var bytes = input.ToArray();
+        if (bytes.Length < 5 || bytes[0] != 0 || BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(1)) != bytes.Length - 5)
+        {
+            await WriteGrpcReplyAsync(context, 3, null);
+            return;
+        }
+        if (path.StartsWith("/org.signal.chat.provisioning.", StringComparison.Ordinal))
+        {
+            await ProvisioningGrpcAsync(context, path, bytes.AsMemory(5));
+            return;
+        }
+
         IMessage? response = null;
         int grpcStatus;
         lock (gate)
         {
             var device = Authenticate(context.Request.Headers.Authorization.ToString());
-            var bytes = input.ToArray();
             if (device is null)
                 grpcStatus = 16;
-            else if (bytes.Length < 5 || bytes[0] != 0 || BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(1)) != bytes.Length - 5)
-                grpcStatus = 3;
             else
                 (grpcStatus, response) = path.StartsWith("/org.signal.chat.device.Devices/", StringComparison.Ordinal)
                     ? DeviceRpc(path, device, bytes.AsSpan(5))
                     : AccountRpc(path, device.Account, bytes.AsSpan(5));
         }
+        await WriteGrpcReplyAsync(context, grpcStatus, response);
+    }
+
+    private static async Task WriteGrpcReplyAsync(HttpContext context, int grpcStatus, IMessage? response)
+    {
         context.Response.ContentType = "application/grpc";
         if (response is not null)
         {
-            var output = new byte[response.CalculateSize() + 5];
-            BinaryPrimitives.WriteInt32BigEndian(output.AsSpan(1), output.Length - 5);
-            response.WriteTo(output.AsSpan(5));
-            await context.Response.Body.WriteAsync(output, context.RequestAborted);
+            await WriteGrpcFrameAsync(context, response);
             context.Response.AppendTrailer("grpc-status", grpcStatus.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         else
             context.Response.Headers["grpc-status"] = grpcStatus.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task WriteGrpcFrameAsync(HttpContext context, IMessage response)
+    {
+        var output = new byte[response.CalculateSize() + 5];
+        BinaryPrimitives.WriteInt32BigEndian(output.AsSpan(1), output.Length - 5);
+        response.WriteTo(output.AsSpan(5));
+        await context.Response.Body.WriteAsync(output, context.RequestAborted);
     }
 
     private static (int, IMessage?) DeviceRpc(string path, Device device, ReadOnlySpan<byte> body)

@@ -17,6 +17,7 @@ public sealed partial class LocalSignalServer
 {
     private readonly LocalEnclaveResponder enclave = new();
     private readonly Dictionary<Account, LocalSvr2Backup> backups = [];
+    private readonly Dictionary<Account, HashSet<ByteString>> discoveryTokens = [];
     private int completedDiscoveries;
 
     /// <summary>The out-of-band public key used to authenticate the local enclave responder.</summary>
@@ -76,7 +77,7 @@ public sealed partial class LocalSignalServer
             using var channel = connection;
             await SendPacketAsync(socket, response, token);
             if (cdsi)
-                await DiscoverAsync(socket, channel, token);
+                await DiscoverAsync(socket, channel, account, token);
             else
                 await HandleBackupAsync(socket, channel, account, token);
         }
@@ -88,7 +89,7 @@ public sealed partial class LocalSignalServer
         }
     }
 
-    private async Task DiscoverAsync(Socket socket, ClientConnection connection, CancellationToken token)
+    private async Task DiscoverAsync(Socket socket, ClientConnection connection, Account account, CancellationToken token)
     {
         var packet = await ReadPacketAsync(socket, token);
         if (packet is null)
@@ -97,8 +98,22 @@ public sealed partial class LocalSignalServer
         if (request.TokenAck || request.NewE164S.Length % 8 != 0 || request.PrevE164S.Length % 8 != 0 ||
             request.AciUakPairs.Length % 32 != 0)
             return;
-        await SendEnclaveMessageAsync(socket, connection,
-            new ClientResponse { Token = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(32)) }, token);
+        var nextToken = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(32));
+        bool valid;
+        lock (gate)
+        {
+            if (!discoveryTokens.TryGetValue(account, out var issued))
+                discoveryTokens.Add(account, issued = []);
+            valid = request.Token.IsEmpty || issued.Contains(request.Token);
+            if (valid)
+                issued.Add(nextToken);
+        }
+        if (!valid)
+        {
+            await socket.CloseOutputAsync((WebSocketCloseStatus)4101, "invalid token", token);
+            return;
+        }
+        await SendEnclaveMessageAsync(socket, connection, new ClientResponse { Token = nextToken }, token);
         packet = await ReadPacketAsync(socket, token);
         if (packet is null || !ClientRequest.Parser.ParseFrom(connection.Receive(packet)).TokenAck)
             return;
@@ -114,7 +129,7 @@ public sealed partial class LocalSignalServer
         await SendEnclaveMessageAsync(socket, connection, new ClientResponse
         {
             E164PniAciTriples = ByteString.CopyFrom(response),
-            DebugPermitsUsed = request.NewE164S.Length / 8
+            DebugPermitsUsed = (request.NewE164S.Length + (request.Token.IsEmpty ? request.PrevE164S.Length : 0)) / 8
         }, token);
         await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", token);
     }

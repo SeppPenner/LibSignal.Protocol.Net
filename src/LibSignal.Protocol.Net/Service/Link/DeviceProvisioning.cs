@@ -130,6 +130,9 @@ public sealed record ProvisioningAccount(Aci Aci, IdentityKeyPair AciIdentity, P
 public sealed record PreparedDeviceLink(ProvisioningAccount Account, string VerificationCode, string Password,
     PreparedDeviceIdentity Aci, PreparedDeviceIdentity? Pni)
 {
+    /// <summary>Gets the secondary's 64-byte linking secrets blob for hybrid provisioning, when available.</summary>
+    public ByteString? LinkingSecretsBlob { get; private init; }
+
     /// <summary>Uses the provisioned identity keys to generate this device's own signed prekeys and credentials.</summary>
     public static PreparedDeviceLink FromMessage(ProvisionMessage message, TimeProvider? timeProvider = null)
     {
@@ -147,8 +150,15 @@ public sealed record PreparedDeviceLink(ProvisioningAccount Account, string Veri
         FromMessage(await socket.ReceiveLinkMessageAsync(cancellationToken).ConfigureAwait(false));
 
     /// <summary>Waits for the trusted hybrid provisioning stream and prepares keys for claiming the new device.</summary>
-    public static async Task<PreparedDeviceLink> ReceiveAsync(SignalProvisioningSession session) =>
-        FromMessage(ProvisionMessage.Parser.ParseFrom((await session.ReceiveAsync().ConfigureAwait(false)).Message));
+    public static async Task<PreparedDeviceLink> ReceiveAsync(SignalProvisioningSession session)
+    {
+        var received = await session.ReceiveAsync().ConfigureAwait(false);
+        return FromMessage(ProvisionMessage.Parser.ParseFrom(received.Message)) with
+        {
+            LinkingSecretsBlob = ByteString.CopyFrom(
+                ProvisioningLinkingSecrets.Append([], received.ProvisionTimeSecret, received.SecondaryUid)),
+        };
+    }
 
     /// <summary>Claims the linked device with the prepared keys and encrypted device name.</summary>
     public async Task<DeviceId> RegisterAsync(RegistrationApiV2 api, string? name, bool fetchesMessages,

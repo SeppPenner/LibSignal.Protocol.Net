@@ -43,7 +43,7 @@ public sealed class MessageBackupInteropTests
         }
     }
 
-    /// <summary>Reads an upstream-produced container in C# and validates a C#-produced container in libsignal.</summary>
+    /// <summary>Validates the original containers in both implementations and checks the managed writer with libsignal.</summary>
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -59,12 +59,19 @@ public sealed class MessageBackupInteropTests
         var managed = Validator.Validate(upstreamBytes, key, BackupPurpose.RemoteBackup);
         Assert.IsTrue(managed.IsValid, managed.Error?.Message);
         Assert.IsEmpty(managed.UnknownFields);
+        await AssertValidWithOracleAsync(upstreamBytes);
 
         source.Position = 0;
         var backup = BackupContainer.Encrypt(source, key, legacy ? null : BackupFixtures.Metadata());
-        var result = await Oracle.Instance.callAsync("validateMessageBackup", new { key = KeyArgs(legacy), backup, purpose = RemoteBackup });
-        Assert.IsTrue(result.GetProperty("valid").GetBoolean(), result.ToString());
-        Assert.AreEqual(0, result.GetProperty("unknownFields").GetArrayLength());
+        await AssertValidWithOracleAsync(backup);
+
+        async Task AssertValidWithOracleAsync(byte[] bytes)
+        {
+            var result = await Oracle.Instance.callAsync("validateMessageBackup",
+                new { key = KeyArgs(legacy), backup = bytes, purpose = RemoteBackup });
+            Assert.IsTrue(result.GetProperty("valid").GetBoolean(), result.ToString());
+            Assert.AreEqual(0, result.GetProperty("unknownFields").GetArrayLength());
+        }
     }
 
     /// <summary>Checks that both implementations report the same HMAC mismatch.</summary>

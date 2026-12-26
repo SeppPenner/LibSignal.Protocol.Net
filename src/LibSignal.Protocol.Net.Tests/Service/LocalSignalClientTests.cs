@@ -15,6 +15,7 @@ using LibSignal.Core;
 using LibSignal.Attest;
 using LibSignal.Net;
 using LibSignal.Protocol;
+using LibSignal.Provisioning;
 using LibSignal.Service;
 using LibSignal.Service.Account;
 using LibSignal.Service.Cds;
@@ -55,6 +56,15 @@ public sealed partial class LocalSignalClientTests
         var counts = await bob.Keys.GetPreKeyCountsAsync(ServiceIdKind.Aci, token);
         Assert.AreEqual(100u, counts.Count);
         Assert.AreEqual(100u, counts.PqCount);
+        var pniCounts = await bob.Keys.GetPreKeyCountsAsync(ServiceIdKind.Pni, token);
+        Assert.AreEqual(new PreKeyCounts(100, 100), pniCounts);
+        var pni = bob.Stores.Pni!.Value.ToServiceId();
+        var pniBundle = await alice.Keys.GetPreKeyAsync(pni, bob.Device, token);
+        var pniIdentity = await bob.Stores.PniStore!.GetIdentityKeyPairAsync();
+        Assert.AreEqual(pniIdentity.IdentityKey, pniBundle.IdentityKey);
+        Assert.IsNotNull(pniBundle.PreKey);
+        Assert.AreEqual(new PreKeyCounts(99, 99), await bob.Keys.GetPreKeyCountsAsync(ServiceIdKind.Pni, token));
+        Assert.AreEqual(counts, await bob.Keys.GetPreKeyCountsAsync(ServiceIdKind.Aci, token));
         var bobStore = bob.Stores.AciStore;
         await bob.Keys.CheckRepeatedUseKeysConsistencyAsync(ServiceIdKind.Aci,
             (await bobStore.GetIdentityKeyPairAsync()).IdentityKey, (await bobStore.LoadSignedPreKeysAsync()).Single(),
@@ -132,14 +142,16 @@ public sealed partial class LocalSignalClientTests
 
     /// <summary>Provisions a second device and receives encrypted transcripts and read sync messages on it.</summary>
     [TestMethod]
-    public async Task LinksDeviceAndSyncsMessages()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task LinksDeviceAndSyncsMessages(bool hybrid)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
         await using var server = await LocalSignalServer.StartAsync(token);
         await using var alice = await Client.RegisterAsync(server, "+12025550101", token);
         await using var bob = await Client.RegisterAsync(server, "+12025550102", token);
-        await using var linked = await alice.LinkAsync(server, token);
+        await using var linked = await alice.LinkAsync(server, token, hybrid);
         Assert.AreEqual(2, server.AccountCount);
         Assert.AreEqual(alice.Stores.Aci, linked.Stores.Aci);
         CollectionAssert.AreEqual(alice.LinkAccount.ProfileKey.Serialize(),
@@ -187,6 +199,14 @@ public sealed partial class LocalSignalClientTests
         Assert.AreEqual(0, server.PendingDeliveries(linked.Id, linked.Device));
         await alice.Links.RemoveDeviceAsync(linked.Device, token);
         Assert.HasCount(1, await alice.Links.GetDevicesAsync(token));
+        if (hybrid)
+        {
+            byte[] firstEntry = alice.LinkingSecrets;
+            await using var second = await alice.LinkAsync(server, token, hybrid: true);
+            Assert.AreEqual(128, alice.LinkingSecrets.Length);
+            CollectionAssert.AreEqual(firstEntry, alice.LinkingSecrets[..64]);
+            CollectionAssert.AreNotEqual(firstEntry, alice.LinkingSecrets[64..]);
+        }
     }
 
     /// <summary>Transmits an attachment pointer and verifies both integrity checks during CDN retrieval.</summary>
@@ -327,18 +347,39 @@ public sealed partial class LocalSignalClientTests
             }
         }
 
-        internal async Task<Client> LinkAsync(LocalSignalServer server, CancellationToken token)
+        internal byte[] LinkingSecrets { get; private set; } = [];
+
+        internal async Task<Client> LinkAsync(LocalSignalServer server, CancellationToken token, bool hybrid = false)
         {
-            await using var provisioning = await ProvisioningSocket.ConnectAsync(server.Authority, options, token);
-            var qr = await provisioning.GetLinkUriAsync(linkAndSync: false, token);
-            var query = QueryHelpers.ParseQuery(qr.Query);
-            string publicKey = query["pub_key"].ToString();
-            var code = await Links.GetVerificationCodeAsync(token);
-            await Links.ProvisionAsync(query["uuid"].ToString(),
-                Convert.FromBase64String(publicKey.PadRight((publicKey.Length + 3) / 4 * 4, '=')),
-                LinkAccount.ToMessage(code.VerificationCode), token);
-            var prepared = await PreparedDeviceLink.ReceiveAsync(provisioning, token);
             var network = new SignalNetwork(SignalEnvironment.Production, options);
+            var code = await Links.GetVerificationCodeAsync(token);
+            var message = LinkAccount.ToMessage(code.VerificationCode);
+            PreparedDeviceLink prepared;
+            if (hybrid)
+            {
+                using var anonymousGrpc = network.CreateGrpcClientForEndpoint(new SignalServiceEndpoint(server.Authority));
+                await using var session = ProvisioningSocket.OpenPostQuantumSession(anonymousGrpc, ProvisioningType.Link, token);
+                var qr = await session.GetQrCodeAsync();
+                var encrypted = await Links.ProvisionPostQuantumAsync(qr, message, token);
+                prepared = await PreparedDeviceLink.ReceiveAsync(session);
+                LinkingSecrets = encrypted.AppendLinkingSecrets(LinkingSecrets);
+                Assert.IsNotNull(prepared.LinkingSecretsBlob);
+                Assert.HasCount(64, prepared.LinkingSecretsBlob);
+                CollectionAssert.AreEqual(LinkingSecrets[^64..], prepared.LinkingSecretsBlob.ToByteArray());
+                CollectionAssert.AreEqual(encrypted.ProvisionTimeSecret, LinkingSecrets[^64..^32]);
+                CollectionAssert.AreEqual(encrypted.SecondaryUid, LinkingSecrets[^32..]);
+            }
+            else
+            {
+                await using var provisioning = await ProvisioningSocket.ConnectAsync(server.Authority, options, token);
+                var qr = await provisioning.GetLinkUriAsync(linkAndSync: false, token);
+                var query = QueryHelpers.ParseQuery(qr.Query);
+                string publicKey = query["pub_key"].ToString();
+                await Links.ProvisionAsync(query["uuid"].ToString(),
+                    Convert.FromBase64String(publicKey.PadRight((publicKey.Length + 3) / 4 * 4, '=')), message, token);
+                prepared = await PreparedDeviceLink.ReceiveAsync(provisioning, token);
+                Assert.IsNull(prepared.LinkingSecretsBlob);
+            }
             var secondaryHttp = network.CreateHttpClient(new SignalServiceEndpoint(server.Authority));
             Client? client = null;
             try

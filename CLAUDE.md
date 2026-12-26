@@ -40,6 +40,7 @@ dotnet run --project examples/SignalConsoleClient
 - Run `python tools/audit_upstream_tests.py <reference directory> --check` after reviewing the upstream function ledger. Update evidence only after comparing test bodies and checking all parameters.
 - Keep network tests local. Use loopback servers with a test root supplied through `SignalTlsPolicy`, or replay recorded data at its recorded verification time.
 - Keep Stage 10 client scenarios on the public API and the mock's actual HTTPS, HTTP/2 or WebSocket endpoints. Assert decrypted content and relevant server state. Keep local Noise responder keys and recorded transparency proofs scoped to their fixtures.
+- Check ACI and PNI prekey consumption independently, resume CDSI with the token issued by the mock, and exercise both legacy and hybrid provisioning in loopback.
 - Pass the pointer's incremental MAC through the normal attachment retrieval path. Persist the account-level SVR2 exposure session before sending the exposure request.
 - Drive DNS, connection scheduling and backup timing tests with `TimeProvider`. Seed property test inputs explicitly and use the operating system CSPRNG in production.
 

@@ -46,6 +46,14 @@ public sealed partial class LocalSignalClientTests
         var next = await alice.Account.DiscoverContactsAsync(new([], [number], [], persisted),
             (_, _) => Task.CompletedTask, token);
         Assert.AreEqual(new CdsiRecord(number, null, bob.Stores.Pni), next.Records[0]);
+        Assert.AreEqual(0, next.DebugPermitsUsed);
+        Assert.AreEqual(2, server.CompletedDiscoveries);
+
+        int saves = 0;
+        var invalid = await Assert.ThrowsExactlyAsync<CdsiException>(() => alice.Account.DiscoverContactsAsync(
+            new([], [number], [], new byte[32]), (_, _) => { saves++; return Task.CompletedTask; }, token));
+        Assert.AreEqual((ushort)4101, invalid.CloseCode);
+        Assert.AreEqual(0, saves);
         Assert.AreEqual(2, server.CompletedDiscoveries);
 
         byte[] wrongKey = server.EnclavePublicKey;

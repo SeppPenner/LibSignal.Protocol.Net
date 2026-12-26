@@ -11,6 +11,8 @@ Change history
 
   Add stream overloads for opening and validating encrypted backups with bounded memory. Validate the first gzip member, preserve avatar URL path semantics, match canonical group update JSON, and scrub optional payment amounts and fees.
 
+  Retain the secondary's linking secrets in hybrid provisioning and expose append-only linking state on the primary. Exercise hybrid device linking, CDSI token rejection and PNI prekey consumption over loopback.
+
   Add Groups v2 encrypted mutations, snapshot and history decryption, signed change verification, group avatar uploads, endorsement processing, and local change application and reconciliation.
 
   Add account registration and linking workflows, device-name encryption, prekey refresh, number-change preparation, and helpers for username links, encrypted profiles, contact discovery and PIN recovery.

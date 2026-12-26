@@ -48,11 +48,15 @@ interop tests against the official library green, then commit and push to master
 The shared loopback server and public client test cover phone verification, account
 creation, ACI and PNI prekey uploads and counts, device bundles, delivery certificates,
 queued message delivery, and acknowledgements over pinned HTTPS and WebSocket.
+The direct-message test fetches a PNI bundle and verifies that it consumes one EC
+and one PQ prekey from the PNI pool while the ACI pool retains its previous counts.
 The direct-message scenario checks decrypted identified and sealed messages, read
 and delivery receipts, typing, reaction, edit, remote delete, and disappearing timer update. The
 server also parses multi-recipient sealed sender requests for fan-out.
 
-The linked-device scenario covers the provisioning WebSocket, one-use device
+The linked-device scenario covers the provisioning WebSocket and the hybrid
+HTTP/2 provisioning stream, including key lookup, envelope dispatch and the
+append-only primary linking secrets blob. Both workflows exercise one-use device
 codes, HTTP/2 device listing and removal, and encrypted sent transcripts, read
 sync and contacts. The attachment scenario checks the CDN ciphertext digest,
 recovers the original plaintext and rejects altered digest and MAC values.
@@ -76,7 +80,8 @@ encrypted link, detect a changed safety number after re-registration, and
 recover a lost session by resending in response to a retry receipt.
 
 The enclave scenarios use pinned Noise responders on local WebSockets. CDSI
-returns account matches after token acknowledgement. SVR2 persists exposure
+returns account matches after token acknowledgement, accepts an issued token on
+resume and rejects an unknown token before the save callback. SVR2 persists exposure
 state, enforces PIN attempts and restores the same key on a linked device. The
 key transparency endpoint replays a recorded signed search at its recorded
 verification time. A received message is exported as encrypted backup frames

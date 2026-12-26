@@ -208,11 +208,23 @@ public sealed class ProvisioningCipherV2 : IDisposable
     };
 }
 
+internal static class ProvisioningLinkingSecrets
+{
+    // Order matches append_linking_secrets in rust/bridge/shared/types/src/lib.rs.
+    internal static byte[] Append(ReadOnlySpan<byte> previous, ReadOnlySpan<byte> secret, ReadOnlySpan<byte> uid) =>
+        [.. previous, .. secret, .. uid];
+}
+
 /// <summary>The primary device's provisioning envelope and exported secrets.</summary>
 /// <param name="Envelope">The serialized provisioning envelope to send.</param>
 /// <param name="ProvisionTimeSecret">The 32-byte provision-time secret.</param>
 /// <param name="SecondaryUid">The 32-byte secondary device identifier.</param>
-public sealed record EncryptedProvisioningMessage(byte[] Envelope, byte[] ProvisionTimeSecret, byte[] SecondaryUid);
+public sealed record EncryptedProvisioningMessage(byte[] Envelope, byte[] ProvisionTimeSecret, byte[] SecondaryUid)
+{
+    /// <summary>Appends this secondary's entry to the primary's existing linking secrets blob.</summary>
+    public byte[] AppendLinkingSecrets(ReadOnlySpan<byte> previous = default) =>
+        ProvisioningLinkingSecrets.Append(previous, ProvisionTimeSecret, SecondaryUid);
+}
 
 /// <summary>The decrypted provisioning message and exported secrets.</summary>
 /// <param name="Message">The serialized provisioning message from the primary device.</param>

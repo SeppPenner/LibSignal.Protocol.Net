@@ -335,6 +335,11 @@ secondary's own registration IDs and prekeys. Persist the prepared device materi
 before calling `RegisterAsync`. In-memory clients can call `CreateStoresAsync`
 after the service assigns the device ID.
 
+For hybrid provisioning, persist `PreparedDeviceLink.LinkingSecretsBlob` on
+the secondary. On the primary, after `LinkDeviceApi.ProvisionPostQuantumAsync`
+succeeds, call `AppendLinkingSecrets` on the returned message with the existing
+blob and persist the result.
+
 For primary phone registration, call `ServiceRegistrationSession.StartAsync`, submit
 any requested challenge, then call `RequestCodeAsync` and `VerifyCodeAsync`.
 Save the output of `PreparedPhoneRegistration.Generate` before calling

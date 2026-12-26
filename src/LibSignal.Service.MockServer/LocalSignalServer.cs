@@ -91,7 +91,9 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         app.MapWhen(context => context.Request.Path == "/enclave/cdsi" || context.Request.Path == "/enclave/svr2",
             branch => branch.Run(mock.EnclaveAsync));
         app.MapWhen(context => context.Request.Path.StartsWithSegments("/org.signal.chat.device.Devices") ||
-            context.Request.Path.StartsWithSegments("/org.signal.chat.account.Accounts"),
+            context.Request.Path.StartsWithSegments("/org.signal.chat.account.Accounts") ||
+            context.Request.Path.StartsWithSegments("/org.signal.chat.provisioning.ProvisioningAnonymous") ||
+            context.Request.Path.StartsWithSegments("/org.signal.chat.provisioning.Provisioning"),
             branch => branch.Run(mock.GrpcAsync));
         app.MapWhen(context => context.Request.Path == "/" || context.Request.Path.StartsWithSegments("/upload") ||
             context.Request.Path.StartsWithSegments("/attachments") || context.Request.Path.StartsWithSegments("/avatars"),

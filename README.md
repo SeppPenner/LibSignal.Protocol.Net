@@ -51,6 +51,9 @@ a Groups v2 sender-key message. It uses an ephemeral TLS certificate scoped to
 that server instance. See [Building a client](HowToUse.md#building-a-client)
 for the transport, persistence and message processing boundaries.
 
+The loopback tests also link a device over hybrid HTTP/2 provisioning and
+verify that it decrypts a sent transcript.
+
 The chat transport records which route connected and preserves timestamps and confirmed retry delays on upgrade failures. TCP routes can race while TLS handshakes and WebSocket upgrades proceed one at a time.
 
 The local parity audit covers all 382 production files and 727 test functions in the pinned Signal-Android service checkout, plus 997 Rust test functions across networking, attestation, key transparency and message backup. The audit records cases that require live services separately. [Porting.md](Porting.md)

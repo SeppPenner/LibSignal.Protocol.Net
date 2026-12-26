@@ -1785,7 +1785,7 @@ The script retains the existing review entries by source path and function.
 | `scrambler_smoke_test` | covered | `BackupWireTests.ScrambledCanonical` scrambles the exact original canonical backup and compares the deterministic JSON to the upstream fixture. |
 | `encrypted_proto_matches_source` | covered | `BackupWireTests.EncryptedMatchesSource` authenticates and decrypts both original containers and compares every protobuf field to the corresponding JSON source. |
 | `encrypt_tool_can_encrypt` | ported | `MessageBackupInteropTests.ValidJsonProto` encrypts each original fixture in both container formats using IV bytes I and verifies validation succeeds with no unknown fields in the managed library and official Node binding. |
-| `is_valid_encrypted_proto` | covered | `MessageBackupInteropTests.ContainerRoundTrip` validates the two original encrypted files and verifies there are no unknown fields. Managed checks invoke the library and official binding in place of Cargo CLI execution. |
+| `is_valid_encrypted_proto` | covered | `MessageBackupInteropTests.ContainerRoundTrip` checks both original encrypted files with the managed reader and the official Node binding and asserts zero unknown fields in each. It also checks the managed writer with the binding. |
 | `invalid_jsonproto` | covered | `MessageBackupInteropTests.SemanticError` checks exact upstream validation error messages for all ten original invalid fixtures using both managed validation and the official binding. |
 
 ## Android src/test
