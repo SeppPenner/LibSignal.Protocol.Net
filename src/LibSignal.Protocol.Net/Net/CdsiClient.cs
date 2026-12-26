@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Net;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -126,6 +127,20 @@ public sealed class CdsiClient : IAsyncDisposable
     /// <summary>Creates a CDSI lookup client that owns the supplied attested connection.</summary>
     public CdsiClient(EnclaveConnection connection) => this.connection = connection;
 
+    internal static async Task<CdsiClient> ConnectAsync(Func<CancellationToken, Task<EnclaveConnection>> connect,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return new CdsiClient(await connect(cancellationToken).ConfigureAwait(false));
+        }
+        catch (SignalUpgradeException error) when (error.StatusCode == HttpStatusCode.TooManyRequests &&
+            error.RetryAfterSeconds is { } retryAfter)
+        {
+            throw new CdsiException("The CDSI server rate-limited the connection.", retryAfter: retryAfter, inner: error);
+        }
+    }
+
     /// <summary>Sends the lookup and returns the new token to persist before collecting results.</summary>
     public async Task<byte[]> SendRequestAsync(CdsiLookupRequest request, CancellationToken cancellationToken = default)
     {
@@ -187,7 +202,8 @@ public sealed class CdsiClient : IAsyncDisposable
                 {
                     using JsonDocument document = JsonDocument.Parse(frame.CloseReason);
                     if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                        document.RootElement.TryGetProperty("retry_after_seconds", out JsonElement delay) &&
+                        (document.RootElement.TryGetProperty("retry_after", out JsonElement delay) ||
+                            document.RootElement.TryGetProperty("retry_after_seconds", out delay)) &&
                         delay.ValueKind == JsonValueKind.Number && delay.TryGetUInt64(out ulong seconds))
                         return new CdsiException("The CDSI server rate-limited the lookup.", frame.CloseCode, seconds);
                 }

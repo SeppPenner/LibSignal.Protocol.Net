@@ -824,15 +824,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `parse_lookup_response_entries` | open | Body comparison pending. |
-| `serialize_e164s` | open | Body comparison pending. |
-| `serialize_acis_and_access_keys` | open | Body comparison pending. |
-| `lookup_success` | open | Body comparison pending. |
-| `large_request_split` | open | Body comparison pending. |
-| `websocket_close_with_rate_limit_exceeded_after_initial_request` | open | Body comparison pending. |
-| `websocket_close_with_rate_limit_exceeded_after_token_ack` | open | Body comparison pending. |
-| `websocket_rejected_with_http_429_too_many_requests` | open | Body comparison pending. |
-| `websocket_invalid_token_close` | open | Body comparison pending. |
+| `parse_lookup_response_entries` | ported | `CdsiReferenceTests.OriginalLookupTriples` checks four exact triples and 42 debug permits. |
+| `serialize_e164s` | ported | `CdsiReferenceTests.OriginalLookupNumbers` replays the five original big-endian numbers in the new and previous request fields. |
+| `serialize_acis_and_access_keys` | ported | `CdsiReferenceTests.OriginalLookupAccessKeys` checks all 160 ordered bytes of the five original ACI and access key pairs. |
+| `lookup_success` | ported | `CdsiReferenceTests.OriginalLookupSequence` checks the exact original token, acknowledgment, record and permit count across encrypted Noise packets. |
+| `large_request_split` | covered | `EnclaveClientTests.LargeLookupUsesOneMessagePerProtobuf` uses the original 20,000 phone and ACI records and token, checks both payloads exceed ten Noise packets, compares the full reassembled request and verifies all 20,000 returned records. |
+| `websocket_close_with_rate_limit_exceeded_after_initial_request` | ported | `CdsiReferenceTests.OriginalLookupSequence` checks the original 4008 close and 12,345-second retry delay before receiving the token. |
+| `websocket_close_with_rate_limit_exceeded_after_token_ack` | ported | `CdsiReferenceTests.OriginalLookupSequence` checks the original 4008 close and 513-second delay after the token acknowledgment. |
+| `websocket_rejected_with_http_429_too_many_requests` | ported | `CdsiReferenceTests.OriginalLookupUpgradeRateLimit` checks the configured CDSI path and credentials on loopback TLS and maps the exact 100-second retry from HTTP 429. |
+| `websocket_invalid_token_close` | ported | `CdsiReferenceTests.OriginalLookupSequence` sends the original invalid token and distinguishes code 4101 without a retry delay. |
 
 ### `rust/net/src/certs.rs`
 

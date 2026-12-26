@@ -21,6 +21,8 @@ Change history
 
   Distinguish a missing gRPC username link response from a truncated encrypted username.
 
+  Honor CDSI retry delays from encrypted WebSocket closes and HTTP upgrade rejection. Remove ambient authorization from anonymous key transparency calls and identify unsolicited gRPC gzip replies as transport failures.
+
   Preserve verified key transparency mappings across monitor and search. Remove mappings reported missing after a verified version change, and reject decreasing versions or tree sizes.
 
   Distinguish malformed profile padding, and identify which encrypted legacy field failed to decode.

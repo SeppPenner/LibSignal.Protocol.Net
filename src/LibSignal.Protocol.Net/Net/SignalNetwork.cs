@@ -78,13 +78,12 @@ public sealed class SignalNetwork
     }
 
     /// <summary>Connects to CDSI and verifies the enclave against the selected environment's measurement.</summary>
-    public async Task<CdsiClient> ConnectCdsiAsync(EnclaveAuth credentials, CancellationToken cancellationToken = default)
+    public Task<CdsiClient> ConnectCdsiAsync(EnclaveAuth credentials, CancellationToken cancellationToken = default)
     {
         byte[] measurement = Convert.FromHexString(environment.CdsiMeasurement);
-        EnclaveConnection connection = await ConnectEnclaveAsync(environment.Cdsi, EnclaveEndpoint.CdsiPath(measurement),
+        return CdsiClient.ConnectAsync(token => ConnectEnclaveAsync(environment.Cdsi, EnclaveEndpoint.CdsiPath(measurement),
             credentials, evidence => Cds2Attestation.Start(measurement, evidence.Span, DateTimeOffset.UtcNow),
-            cancellationToken).ConfigureAwait(false);
-        return new CdsiClient(connection);
+            token), cancellationToken);
     }
 
     /// <summary>Connects to the current or previous SVR2 enclave using the configured measurement and Raft policy.</summary>
