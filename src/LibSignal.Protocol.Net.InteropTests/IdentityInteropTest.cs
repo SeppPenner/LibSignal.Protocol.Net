@@ -76,6 +76,43 @@ namespace LibSignal.Protocol.Net.InteropTests
             Assert.IsFalse(rejected.GetProperty("valid").GetBoolean());
         }
 
+        /// <summary>Compares seeded keys and checks agreements and signatures in both directions.</summary>
+        [TestMethod]
+        public async Task SeededCurveOperations()
+        {
+            var random = new Random(0x75334);
+            byte[] aliceSecret = new byte[32];
+            byte[] bobSecret = new byte[32];
+            for (int i = 0; i < 128; i++)
+            {
+                byte[] message = new byte[i];
+                random.NextBytes(aliceSecret);
+                random.NextBytes(bobSecret);
+                random.NextBytes(message);
+                var alice = KeyPair.FromPrivateKey(PrivateKey.Deserialize(aliceSecret));
+                var bob = KeyPair.FromPrivateKey(PrivateKey.Deserialize(bobSecret));
+                await CompareCurveOperations(aliceSecret, alice, bob.PublicKey, message);
+                await CompareCurveOperations(bobSecret, bob, alice.PublicKey, message);
+            }
+        }
+
+        private static async Task CompareCurveOperations(byte[] secret, KeyPair pair, PublicKey peer, byte[] message)
+        {
+            byte[] signature = pair.CalculateSignature(message);
+            JsonElement official = await Oracle.Instance.callAsync("curveOperations", new
+            {
+                secret, peer = peer.Serialize(), message, signature
+            });
+            CollectionAssert.AreEqual(pair.PrivateKey.Serialize(), official.GetProperty("secret").GetBytesFromBase64());
+            byte[] officialPublic = official.GetProperty("publicKey").GetBytesFromBase64();
+            CollectionAssert.AreEqual(pair.PublicKey.Serialize(), officialPublic);
+            CollectionAssert.AreEqual(officialPublic, PublicKey.Deserialize(officialPublic).Serialize());
+            CollectionAssert.AreEqual(pair.CalculateAgreement(peer), official.GetProperty("agreement").GetBytesFromBase64());
+            Assert.IsTrue(official.GetProperty("valid").GetBoolean());
+            byte[] officialSignature = official.GetProperty("signature").GetBytesFromBase64();
+            Assert.IsTrue(pair.PublicKey.VerifySignature(message, officialSignature));
+        }
+
         /// <summary>
         /// Compares the display text and encoded fingerprints for both parties and scans each party's fingerprint.
         /// </summary>

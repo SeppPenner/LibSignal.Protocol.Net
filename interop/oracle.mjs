@@ -670,6 +670,19 @@ const operations = {
     return { key: encode(publicKey(key).serialize()) };
   },
 
+  curveOperations({ secret, peer, message, signature }) {
+    const privateKey = signal.PrivateKey.deserialize(decode(secret));
+    const ownPublicKey = privateKey.getPublicKey();
+    const data = decode(message);
+    return {
+      secret: encode(privateKey.serialize()),
+      publicKey: encode(ownPublicKey.serialize()),
+      agreement: encode(privateKey.agree(publicKey(peer))),
+      signature: encode(privateKey.sign(data)),
+      valid: ownPublicKey.verify(data, decode(signature)),
+    };
+  },
+
   verifySignature({ publicKey: key, message, signature }) {
     return { valid: publicKey(key).verify(decode(message), decode(signature)) };
   },
