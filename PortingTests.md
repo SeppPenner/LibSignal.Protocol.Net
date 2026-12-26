@@ -1473,11 +1473,11 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `call_chat_update` | open | Body comparison pending. |
-| `chat_update_message_no_item` | open | Body comparison pending. |
-| `chat_update_message_item` | open | Body comparison pending. |
-| `test_session_switchover_validate_author` | open | Body comparison pending. |
-| `updates_for_every_chat` | open | Body comparison pending. |
+| `call_chat_update` | ported | `BackupUpdatePayloadTests.OriginalCallChatUpdate` checks all four original call cases with the exact reference payload, self ringer and maximum-ulong missing starter. |
+| `chat_update_message_no_item` | ported | `BackupUpdatePayloadTests.OriginalEmptyChatUpdate` checks the exact empty-update error and distinction for no unknown fields. |
+| `chat_update_message_item` | covered | `BackupUpdatePayloadTests.UpdateVariants` checks the original simple and timer payloads and the incomplete name, E.164, learned profile and missing pin author errors. `OriginalPinAndPollChatUpdates` checks the original self ID, timestamp, question and retained fields. |
+| `test_session_switchover_validate_author` | covered | `BackupUpdatePayloadTests.SessionSwitchoverAuthor` checks the original E.164 and the exact behavior for Self and Release Notes. |
+| `updates_for_every_chat` | covered | `BackupUpdatePayloadTests.BlockUpdateDestination` checks both blocked and unblocked updates in the five original chat categories, including contacts with and without ACI. |
 
 ### `rust/message-backup/src/backup/chat/view_once_message.rs`
 
