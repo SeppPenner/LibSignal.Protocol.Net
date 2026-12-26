@@ -18,7 +18,16 @@ internal sealed class Http2Shutdown
     private const byte GoAwayFrameType = 7;
     private readonly TaskCompletionSource notified = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private volatile bool received;
+
+    /// <summary>Gets a task that completes after the HTTP/2 handler has processed the peer's GOAWAY frame.</summary>
     internal Task Notification => notified.Task;
+
+    private void Publish()
+    {
+        if (received)
+            notified.TrySetResult();
+    }
 
     internal void Attach(SocketsHttpHandler handler)
     {
@@ -26,18 +35,18 @@ internal sealed class Http2Shutdown
         handler.PlaintextStreamFilter = async (context, token) =>
         {
             Stream stream = filter is null ? context.PlaintextStream : await filter(context, token).ConfigureAwait(false);
-            return context.NegotiatedHttpVersion == HttpVersion.Version20 ? new FrameObservingStream(stream, notified) : stream;
+            return context.NegotiatedHttpVersion == HttpVersion.Version20 ? new FrameObservingStream(stream, this) : stream;
         };
 
         if (handler.ConnectCallback is { } connect)
         {
-            handler.ConnectCallback = (context, token) => Notification.IsCompleted
+            handler.ConnectCallback = (context, token) => received
                 ? ValueTask.FromException<Stream>(new IOException("The HTTP/2 peer closed the connection to new streams."))
                 : connect(context, token);
         }
     }
 
-    private sealed class FrameObservingStream(Stream stream, TaskCompletionSource shutdown) : Stream
+    private sealed class FrameObservingStream(Stream stream, Http2Shutdown shutdown) : Stream
     {
         private readonly byte[] header = new byte[9];
         private int headerLength;
@@ -45,10 +54,11 @@ internal sealed class Http2Shutdown
         private bool goAway;
 
         // The HTTP/2 handler validates and processes the frames. Observe complete inbound GOAWAY frames
-        // before passing the bytes through so the owning WebSocket can react to the same transition.
+        // before passing the bytes through. The next read or disposal publishes the transition because
+        // the handler has then stopped assigning new streams to this connection.
         private void Observe(ReadOnlySpan<byte> bytes)
         {
-            if (shutdown.Task.IsCompleted)
+            if (shutdown.received)
                 return;
             while (!bytes.IsEmpty)
             {
@@ -59,7 +69,7 @@ internal sealed class Http2Shutdown
                     bytes = bytes[count..];
                     if (payloadRemaining == 0 && goAway)
                     {
-                        shutdown.TrySetResult();
+                        shutdown.received = true;
                         return;
                     }
                     continue;
@@ -106,6 +116,7 @@ internal sealed class Http2Shutdown
         /// <inheritdoc/>
         public override int Read(Span<byte> buffer)
         {
+            shutdown.Publish();
             int count = stream.Read(buffer);
             Observe(buffer[..count]);
             return count;
@@ -114,6 +125,7 @@ internal sealed class Http2Shutdown
         /// <inheritdoc/>
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            shutdown.Publish();
             int count = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
             Observe(buffer.Span[..count]);
             return count;
@@ -131,13 +143,17 @@ internal sealed class Http2Shutdown
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
+                shutdown.Publish();
                 stream.Dispose();
+            }
             base.Dispose(disposing);
         }
 
         /// <inheritdoc/>
         public override async ValueTask DisposeAsync()
         {
+            shutdown.Publish();
             await stream.DisposeAsync().ConfigureAwait(false);
             GC.SuppressFinalize(this);
         }
