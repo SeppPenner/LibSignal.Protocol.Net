@@ -5,6 +5,7 @@
 #nullable enable
 
 using System;
+using System.Buffers.Binary;
 using System.Linq;
 using System.Text.Json;
 using Google.Protobuf;
@@ -18,6 +19,8 @@ namespace LibSignal.MessageBackup.Tests;
 
 public sealed partial class BackupUpdatePayloadTests
 {
+    private const ulong ReferenceTimestamp = (2024UL - 1970) * 365 * 24 * 60 * 60 * 1000;
+
     /// <summary>Validates preset and custom bubble colors and optional wallpapers.</summary>
     [TestMethod]
     [DataRow("valid", null)]
@@ -40,7 +43,7 @@ public sealed partial class BackupUpdatePayloadTests
             case "missing bubble color": style.ClearBubbleColor(); break;
             case "invalid color ID": style.CustomColorId = 333333333; break;
             case "unknown wallpaper": style.WallpaperPreset = default; break;
-            case "wallpaper photo": style.WallpaperPhoto = MakePointer(); break;
+            case "wallpaper photo": style.WallpaperPhoto = BackupFixtures.FilePointer(); break;
             case "invalid wallpaper photo": style.WallpaperPhoto = new FilePointer(); break;
             case "unknown bubble preset": style.BubbleColorPreset = default; break;
             case "known custom color": style.CustomColorId = 333; break;
@@ -205,7 +208,8 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("bad date", "LinkPreview.date")]
     public void LinkPreviews(string variant, string? error)
     {
-        var preview = new LinkPreview { Url = "https://example.com", Title = "title", Description = "description", Date = Recorded, Image = MakePointer() };
+        var preview = new LinkPreview { Url = "https://signal.org", Title = "Signal", Description = "Speak Freely",
+            Date = ReferenceTimestamp, Image = BackupFixtures.FilePointer() };
         switch (variant)
         {
             case "no URL": preview.Url = ""; break;
@@ -223,27 +227,55 @@ public sealed partial class BackupUpdatePayloadTests
         if (error is null)
         {
             var item = JsonSerializer.SerializeToElement(rules.Standard(message)).GetProperty("Standard").GetProperty("link_previews")[0];
+            Assert.AreEqual(preview.Url, item.GetProperty("url").GetString());
+            Assert.AreEqual(ReferenceTimestamp, item.GetProperty("date").GetUInt64());
             Assert.AreEqual(preview.HasTitle ? preview.Title : null, item.GetProperty("title").GetString());
             Assert.AreEqual(preview.HasDescription ? preview.Description : null, item.GetProperty("description").GetString());
+            var image = item.GetProperty("image");
+            if (preview.Image is null)
+                Assert.AreEqual(JsonValueKind.Null, image.ValueKind);
+            else
+                Assert.AreEqual("test.jpg", image.GetProperty("file_name").GetString());
         }
     }
 
     /// <summary>Checks reaction authors, timestamps, order and uniqueness.</summary>
     [TestMethod]
-    [DataRow(2, false, false, null)]
+    [DataRow(1, false, false, null)]
     [DataRow(99, false, false, "unknown author")]
     [DataRow(3, false, false, "not a contact or self")]
     [DataRow(6, false, false, "not a contact or self")]
     [DataRow(8, false, false, "has neither an ACI nor an E164")]
     [DataRow(2, true, false, "Reaction.sentTimestamp")]
-    [DataRow(2, false, true, "multiple reactions from RecipientId(2)")]
+    [DataRow(1, false, true, "multiple reactions from RecipientId(1)")]
     public void ReactionFields(int author, bool badTimestamp, bool duplicate, string? error)
     {
-        var reaction = MakeReaction();
-        reaction.AuthorId = (ulong)author;
-        if (badTimestamp)
-            reaction.SentTimestamp = TooLate;
-        Check(() => new MessageRules(ContentRecipients()).Reactions(duplicate ? [reaction, reaction] : [reaction]), error);
+        var reaction = new Reaction { Emoji = "📲", SortOrder = 3, AuthorId = (ulong)author,
+            SentTimestamp = badTimestamp ? TooLate : ReferenceTimestamp };
+        object Parse() => new MessageRules(ContentRecipients()).Reactions(duplicate ? [reaction, reaction] : [reaction]);
+        Check(Parse, error);
+        if (error is null)
+        {
+            var value = JsonSerializer.SerializeToElement(Parse()).GetProperty("reactions")[0];
+            Assert.AreEqual("📲", value.GetProperty("emoji").GetString());
+            Assert.AreEqual(ReferenceTimestamp, value.GetProperty("sent_timestamp").GetUInt64());
+            Assert.IsTrue(value.GetProperty("author").TryGetProperty("Self_", out _));
+            Assert.AreEqual(JsonValueKind.Null, value.GetProperty("_limit_construction_to_module").ValueKind);
+        }
+    }
+
+    /// <summary>Accepts equal sort ranks from different reaction authors.</summary>
+    [TestMethod]
+    public void ReactionsAcceptTiedRanks()
+    {
+        var first = new Reaction { AuthorId = 1, SentTimestamp = ReferenceTimestamp, Emoji = "📲", SortOrder = 3 };
+        var second = first.Clone();
+        second.AuthorId = 2;
+        var result = JsonSerializer.SerializeToElement(new MessageRules(Recipients()).Reactions([second, first]));
+        var values = result.GetProperty("reactions");
+        Assert.AreEqual(2, values.GetArrayLength());
+        Assert.IsTrue(values[0].GetProperty("author").TryGetProperty("Self_", out _));
+        Assert.IsTrue(values[1].GetProperty("author").TryGetProperty("Contact", out _));
     }
 
     /// <summary>Serializes reactions in sort order independently of their protobuf order.</summary>
@@ -251,11 +283,13 @@ public sealed partial class BackupUpdatePayloadTests
     public void ReactionsSerializeInOrder()
     {
         var rules = new MessageRules(Recipients());
-        Reaction second = new() { AuthorId = 2, SentTimestamp = Recorded, Emoji = "second", SortOrder = 20 };
-        Reaction first = new() { AuthorId = 1, SentTimestamp = Recorded + 1, Emoji = "first", SortOrder = 10 };
-        var result = JsonSerializer.SerializeToElement(rules.Reactions([second, first]));
-        Assert.AreEqual("first", result.GetProperty("reactions")[0].GetProperty("emoji").GetString());
-        Assert.AreEqual(JsonSerializer.Serialize(rules.Reactions([first, second])), result.GetRawText());
+        Reaction first = new() { AuthorId = 1, SentTimestamp = ReferenceTimestamp, Emoji = "📲", SortOrder = 10 };
+        Reaction second = new() { AuthorId = 2, SentTimestamp = ReferenceTimestamp + 1000, Emoji = "📲", SortOrder = 20 };
+        var baseline = JsonSerializer.SerializeToElement(rules.Reactions([first, second]));
+        Assert.AreEqual(ReferenceTimestamp, baseline.GetProperty("reactions")[0].GetProperty("sent_timestamp").GetUInt64());
+        first.SortOrder = 100;
+        second.SortOrder = 200;
+        Assert.AreEqual(baseline.GetRawText(), JsonSerializer.Serialize(rules.Reactions([second, first])));
     }
 
     /// <summary>Validates text bounds and the associated values of body ranges.</summary>
@@ -436,14 +470,15 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("invalid ACI", "aci is present but invalid")]
     public void ContactMessageAttachments(string variant, string? error)
     {
-        var contact = new ContactAttachment { Name = new() { GivenName = "Given", FamilyName = "Family" } };
-        var message = new ContactMessage { Contact = contact, Reactions = { MakeReaction() } };
+        var contact = new ContactAttachment();
+        var reaction = new Reaction { Emoji = "📲", SortOrder = 3, AuthorId = 1, SentTimestamp = ReferenceTimestamp };
+        var message = new ContactMessage { Contact = contact, Reactions = { reaction } };
         switch (variant)
         {
             case "no reactions": message.Reactions.Clear(); break;
             case "invalid reaction": message.Reactions.Add(new Reaction()); break;
             case "no attachment": message.Contact = null; break;
-            case "avatar": contact.Avatar = MakePointer(); break;
+            case "avatar": contact.Avatar = BackupFixtures.FilePointer(); break;
             case "invalid avatar": contact.Avatar = new FilePointer(); break;
             case "empty name": contact.Name = new(); break;
             case "empty phone":
@@ -457,13 +492,37 @@ public sealed partial class BackupUpdatePayloadTests
                     Value = variant == "empty email" ? "" : "unvalidated" });
                 break;
             case "empty address": contact.Address.Add(new ContactAttachment.Types.PostalAddress { Type = ContactAttachment.Types.PostalAddress.Types.Type.Home }); break;
-            case "nickname": contact.Nickname = new() { Given = "Given", Family = "Family" }; break;
-            case "given nickname": contact.Nickname = new() { Given = "Given" }; break;
+            case "nickname": contact.Nickname = new() { Given = "GivenNickName", Family = "FamilyNickName" }; break;
+            case "given nickname": contact.Nickname = new() { Given = "GivenNickName" }; break;
             case "empty nickname": contact.Nickname = new(); break;
-            case "valid ACI": contact.Aci = ByteString.CopyFrom(new byte[16]); break;
-            case "invalid ACI": contact.Aci = ByteString.CopyFrom(new byte[15]); break;
+            case "valid ACI": contact.Aci = ByteString.CopyFrom(Enumerable.Repeat((byte)0xaa, 16).ToArray()); break;
+            case "invalid ACI": contact.Aci = ByteString.CopyFrom(Enumerable.Repeat((byte)0xaa, 15).ToArray()); break;
         }
-        Check(() => new MessageRules(Recipients()).Contact(message), error);
+        var rules = new MessageRules(Recipients());
+        Check(() => rules.Contact(message), error);
+        if (error is not null)
+            return;
+
+        var result = JsonSerializer.SerializeToElement(rules.Contact(message)).GetProperty("Contact");
+        var shared = result.GetProperty("contact");
+        var reactions = result.GetProperty("reactions").GetProperty("reactions");
+        Assert.AreEqual(message.Reactions.Count, reactions.GetArrayLength());
+        if (variant == "valid")
+        {
+            Assert.AreEqual(JsonValueKind.Null, shared.GetProperty("name").ValueKind);
+            Assert.AreEqual(JsonValueKind.Null, shared.GetProperty("avatar").ValueKind);
+            Assert.AreEqual(JsonValueKind.Null, shared.GetProperty("aci").ValueKind);
+            Assert.AreEqual(JsonValueKind.Null, shared.GetProperty("nickname").ValueKind);
+            Assert.AreEqual(0, shared.GetProperty("number").GetArrayLength());
+            Assert.AreEqual(0, shared.GetProperty("email").GetArrayLength());
+            Assert.AreEqual(0, shared.GetProperty("address").GetArrayLength());
+            Assert.AreEqual("", shared.GetProperty("organization").GetString());
+            Assert.AreEqual("", shared.GetProperty("note").GetString());
+            Assert.AreEqual(JsonValueKind.Null, result.GetProperty("_limit_construction_to_module").ValueKind);
+            Assert.AreEqual("📲", reactions[0].GetProperty("emoji").GetString());
+            Assert.AreEqual(ReferenceTimestamp, reactions[0].GetProperty("sent_timestamp").GetUInt64());
+            Assert.IsTrue(reactions[0].GetProperty("author").TryGetProperty("Self_", out _));
+        }
     }
 
     /// <summary>Distinguishes gift badge presentation states and decodes the recorded receipt fields.</summary>
@@ -491,8 +550,22 @@ public sealed partial class BackupUpdatePayloadTests
             var receipt = valid.GetProperty("receipt_credential_presentation");
             Assert.AreEqual(Expiration, receipt.GetProperty("receipt_expiration_time").GetUInt64());
             Assert.AreEqual(6uL, receipt.GetProperty("receipt_level").GetUInt64());
+            Assert.AreEqual(presentation[0], receipt.GetProperty("reserved").GetByte());
+            CollectionAssert.AreEqual(serial, ReceiptBytes(receipt.GetProperty("receipt_serial_bytes")));
+            var proof = receipt.GetProperty("proof");
+            int offset = 1;
+            foreach (string point in new[] { "C_x0", "C_x1", "C_y1", "C_y2", "C_V" })
+            {
+                CollectionAssert.AreEqual(presentation.AsSpan(offset, 32).ToArray(), ReceiptBytes(proof.GetProperty(point)));
+                offset += 32;
+            }
+            int proofLength = checked((int)BinaryPrimitives.ReadUInt64LittleEndian(presentation.AsSpan(offset)));
+            CollectionAssert.AreEqual(presentation.AsSpan(offset + sizeof(ulong), proofLength).ToArray(),
+                ReceiptBytes(proof.GetProperty("poksho_proof")));
         }
     }
+
+    private static byte[] ReceiptBytes(JsonElement element) => element.EnumerateArray().Select(value => value.GetByte()).ToArray();
 
     private static RecipientRules ContentRecipients()
     {

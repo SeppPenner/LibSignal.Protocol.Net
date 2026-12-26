@@ -118,14 +118,7 @@ public sealed class BackupValidationTests
     [DynamicData(nameof(PointerCases))]
     public void FilePointerFields(string name, Action<FilePointer> change, string? expected)
     {
-        var pointer = new FilePointer
-        {
-            LocatorInfo = new Locator(), ContentType = "image/jpeg",
-            IncrementalMac = ByteString.CopyFrom(new byte[] { 0x12, 0x34 }), IncrementalMacChunkSize = 16,
-            FileName = "test.jpg", Width = 640, Height = 480,
-            Caption = "test caption", BlurHash = "abcd",
-            AudioWaveform = ByteString.CopyFrom(new byte[] { 0, 128, 255 }), AudioDurationSeconds = 12.5f,
-        };
+        var pointer = BackupFixtures.FilePointer();
         change(pointer);
         AssertValidation(() => FilePointerRules.Pointer(pointer), expected, name);
     }

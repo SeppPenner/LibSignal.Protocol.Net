@@ -1362,15 +1362,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_contact_message` | open | Body comparison pending. |
-| `contact_message` | open | Body comparison pending. |
+| `valid_contact_message` | ported | `BackupUpdatePayloadTests.ContactMessageAttachments` checks the empty contact attachment projection and the original self reaction, timestamp and emoji. |
+| `contact_message` | ported | `BackupUpdatePayloadTests.ContactMessageAttachments` checks all sixteen mutations, including absent and malformed attachments, avatar, contact fields, nicknames and ACI sizes. |
 
 ### `rust/message-backup/src/backup/chat/gift_badge.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_gift_badge` | open | Body comparison pending. |
-| `gift_badge` | open | Body comparison pending. |
+| `valid_gift_badge` | ported | `BackupUpdatePayloadTests.GiftBadgePresentation` uses the upstream seeded receipt and checks redeemed state, version, proof bytes and points, serial, expiration and level. |
+| `gift_badge` | covered | `BackupUpdatePayloadTests.GiftBadgePresentation` rejects an empty presentation on Redeemed and a nonempty presentation on Failed, and accepts an empty presentation on Failed. |
 
 ### `rust/message-backup/src/backup/chat/group.rs`
 
@@ -1385,7 +1385,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `link_preview` | open | Body comparison pending. |
+| `link_preview` | ported | `BackupUpdatePayloadTests.LinkPreviews` checks all nine cases on the original Signal link, title, description, file-pointer and timestamp fixture. |
 
 ### `rust/message-backup/src/backup/chat/payment.rs`
 
@@ -1436,10 +1436,10 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_reaction` | open | Body comparison pending. |
-| `reaction` | open | Body comparison pending. |
-| `duplicate_reactions_are_rejected` | open | Body comparison pending. |
-| `reactions_are_sorted_when_serialized` | open | Body comparison pending. |
+| `valid_reaction` | ported | `BackupUpdatePayloadTests.ReactionFields` checks the retained original self identity, emoji and timestamp for sort order 3. |
+| `reaction` | covered | `BackupUpdatePayloadTests.ReactionFields` rejects missing, group, deleted and PNI-only authors and invalid timestamps, checking the validation reason for each. |
+| `duplicate_reactions_are_rejected` | ported | `BackupUpdatePayloadTests.ReactionFields` rejects two reactions from self. `ReactionsAcceptTiedRanks` accepts two distinct authors with the original tied rank. |
+| `reactions_are_sorted_when_serialized` | ported | `BackupUpdatePayloadTests.ReactionsSerializeInOrder` verifies JSON equality after reversing the input order and rescaling ranks 10 and 20 to 100 and 200. It uses distinct authors because the managed parser enforces uniqueness. |
 
 ### `rust/message-backup/src/backup/chat/standard_message.rs`
 
@@ -1452,7 +1452,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `sticker_message` | open | Body comparison pending. |
+| `sticker_message` | covered | `BackupUpdatePayloadTests.StickerMessageFields` accepts an empty reaction list and rejects an appended empty reaction with its emoji error. |
 
 ### `rust/message-backup/src/backup/chat/story_reply.rs`
 
