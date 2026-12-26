@@ -438,6 +438,10 @@ public sealed partial class BackupUpdatePayloadTests
         AssertOrder(tied, [1, 2]);
         string separatePacks = CanonicalList(Sticker(0x22, 1, time), Sticker(0x33, 1, time));
         Assert.AreEqual(separatePacks, CanonicalList(Sticker(0x33, 1, time), Sticker(0x22, 1, time)));
+        using var packOrder = JsonDocument.Parse(separatePacks);
+        CollectionAssert.AreEqual(new[] { new string('2', 32), new string('3', 32) },
+            packOrder.RootElement.GetProperty("favorite_stickers").EnumerateArray()
+                .Select(sticker => sticker.GetProperty("pack_id").GetString()).ToArray());
         Assert.AreNotEqual(tied, Canonical(baseline));
         Assert.AreEqual(Canonical(baseline), CanonicalList());
 

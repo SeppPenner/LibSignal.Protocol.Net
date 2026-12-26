@@ -193,6 +193,61 @@ public sealed class BackupFrameTests
         Assert.AreEqual(0, await opened.ReadAsync(restored.AsMemory(0, readSize)));
     }
 
+    /// <summary>Requires a complete first gzip member and ignores a following member.</summary>
+    [TestMethod]
+    [DataRow("truncated")]
+    [DataRow("corrupt")]
+    [DataRow("second member")]
+    public void GzipMember(string scenario)
+    {
+        using var frames = BackupParityTests.Frames(BackupAccountPermutationTests.MakeAccount());
+        var key = BackupFixtures.Key(legacy: true);
+        byte[] first = Compress(frames.ToArray());
+        byte[] gzip = scenario switch
+        {
+            "truncated" => first[..^8],
+            "second member" => [.. first, .. Compress([1, 0])],
+            _ => first,
+        };
+        if (scenario == "corrupt")
+            gzip[^8] ^= 1;
+        using var aes = Aes.Create();
+        aes.SetKey(key.AesKeyBytes);
+        byte[] container = AssembleContainer(aes.EncryptCbc(gzip, new byte[16], PaddingMode.PKCS7), key);
+        var result = MessageBackup.Validate(container, key, BackupPurpose.RemoteBackup);
+        Assert.AreEqual(scenario == "second member", result.IsValid, result.Error?.Message);
+        if (scenario == "truncated")
+            StringAssert.Contains(result.Error!.Message, "unexpected end of file");
+    }
+
+    /// <summary>Reads a file with bounded I/O and allocations and authenticates before exposing frames.</summary>
+    [TestMethod]
+    public void StreamContainerUsesBoundedStorage()
+    {
+        using var frames = BackupParityTests.Frames(BackupAccountPermutationTests.MakeAccount());
+        var key = BackupFixtures.Key(legacy: true);
+        byte[] container = MakeContainer(frames.ToArray(), key, pad: true, paddingLength: 8 * 1024 * 1024);
+        using var input = new BoundedFile(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
+        input.Write(container);
+        input.Position = 0;
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        var result = MessageBackup.Validate(input, key, BackupPurpose.RemoteBackup);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.IsTrue(result.IsValid, result.Error?.Message);
+        Assert.IsLessThan(2 * 1024 * 1024L, allocated);
+
+        input.Position = 0;
+        using var opened = BackupContainer.Open(input, key);
+        input.Position = input.Length - 1;
+        input.WriteByte((byte)(container[^1] ^ 1));
+        input.Position = 0;
+        Assert.AreEqual(BackupError.InvalidHmac, MessageBackup.Validate(input, key, BackupPurpose.RemoteBackup).Error?.Error);
+        using var recovered = new MemoryStream();
+        opened.CopyTo(recovered);
+        CollectionAssert.AreEqual(frames.ToArray(), recovered.ToArray());
+    }
+
     /// <summary>Checks the ciphertext block length and PKCS#7 padding after successful authentication.</summary>
     [TestMethod]
     [DataRow(0, "truncated AES-CBC ciphertext")]
@@ -304,10 +359,28 @@ public sealed class BackupFrameTests
         return AssembleContainer(aes.EncryptCbc(compressed.ToArray(), new byte[16], PaddingMode.PKCS7), key);
     }
 
+    private static byte[] Compress(byte[] contents)
+    {
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+            gzip.Write(contents);
+        return output.ToArray();
+    }
+
     private static byte[] AssembleContainer(byte[] ciphertext, MessageBackupKey key)
     {
         byte[] body = [.. new byte[16], .. ciphertext];
         return [.. body, .. HMACSHA256.HashData(key.HmacKeyBytes, body)];
+    }
+
+    private sealed class BoundedFile(string path)
+        : FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Assert.IsLessThanOrEqualTo(64 * 1024, count);
+            return base.Read(buffer, offset, count);
+        }
     }
 
     private sealed class ShortReads(byte[] data, int? failAt = null) : MemoryStream(data)

@@ -45,6 +45,20 @@ public static class MessageBackup
         }
     }
 
+    /// <summary>Authenticates and validates an encrypted backup from the current stream position to EOF. Leaves the stream open.</summary>
+    public static BackupValidationResult Validate(Stream container, MessageBackupKey key, BackupPurpose purpose)
+    {
+        try
+        {
+            using var frames = BackupContainer.Open(container, key);
+            return ValidateUnencrypted(frames, purpose);
+        }
+        catch (BackupException error)
+        {
+            return new BackupValidationResult(error, error.UnknownFields);
+        }
+    }
+
     /// <summary>Validates an unencrypted stream of length-delimited protobuf records. Leaves the stream open.</summary>
     public static BackupValidationResult ValidateUnencrypted(Stream frames, BackupPurpose purpose)
     {

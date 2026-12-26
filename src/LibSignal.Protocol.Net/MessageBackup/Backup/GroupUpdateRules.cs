@@ -34,8 +34,14 @@ internal static class GroupUpdateRules
     internal static object ConvertUpdate(IMessage update)
     {
         string name = update.Descriptor.Name;
+        if (update is GroupV2MigrationUpdate or GroupV2MigrationSelfInvitedUpdate)
+            return name;
         var fields = new Dictionary<string, object?>();
-        foreach (var field in update.Descriptor.Fields.InDeclarationOrder())
+        var declared = update.Descriptor.Fields.InDeclarationOrder();
+        IEnumerable<FieldDescriptor> ordered = update is GroupMemberAddedUpdate
+            ? declared.OrderBy(field => field.Name == "hadOpenInvitation")
+            : declared;
+        foreach (var field in ordered)
         {
             string path = $"group update: {name}.{field.Name}: ";
             fields.Add(field.Name, WithContext(path, () => ReadField(update, field)));

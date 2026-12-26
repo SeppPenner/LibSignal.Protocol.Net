@@ -1323,7 +1323,7 @@ The script retains the existing review entries by source path and function.
 | `account_data_custom_colors_ordering` | not applicable | Compares input-order-sensitive Rust Store vector equality through a test-only PartialEq implementation. Managed account comparisons expose canonical JSON. `BackupAccountPermutationTests.ComparableAccountData` checks that the same color entries serialize equally after reversal. |
 | `valid_account_data` | ported | `BackupAccountPermutationTests.ValidAccountProjection` checks the retained account fields, username link, subscriber data, color and style, download settings, and platform-specific settings. |
 | `with` | covered | `BackupAccountPermutationTests.AccountDataVariants` checks the upstream field mutations, including error reasons, absent optional settings, profile and username keys, platform settings, and username validation. |
-| `avatar_url` | covered | `BackupAccountPermutationTests.AvatarUrl` checks the original ASCII, scheme, authority, user information, dot-segment and encoded path permutations. |
+| `avatar_url` | covered | `BackupAccountPermutationTests.AvatarUrl` checks the original ASCII, scheme, authority, user information, dot-segment and encoded path permutations. `BackupParityTests.AvatarUrlPath` checks the root rule through public validation. |
 
 ### `rust/message-backup/src/backup/call.rs`
 
@@ -1378,7 +1378,7 @@ The script retains the existing review entries by source path and function.
 |---|---|---|
 | `validate_field_value` | ported | `BackupUpdatePayloadTests.GroupUpdateFields` checks original count, ACI, service ID, invitee and access-level inputs, including the 17-byte PNI rejection and retained invitee identities. It passes the original unrestricted value of 123 through the duration field. |
 | `group_invitation_revoked_update_error_is_legible` | ported | `BackupUpdatePayloadTests.OriginalGroupInvitationRevokedError` checks the exact standalone error with a present empty inviter ACI. |
-| `group_member_added_inviter_table` | ported | `BackupUpdatePayloadTests.GroupUpdateInviter` checks all four original inviter and invitation states with the 16-byte 0xaa ACI and the exact error. |
+| `group_member_added_inviter_table` | ported | `BackupUpdatePayloadTests.GroupUpdateInviter` checks all four original inviter and invitation states with the 16-byte 0xaa ACI and the exact error. `BackupParityTests.GroupUpdateProjection` checks exact canonical field order and the migration unit variants. |
 | `group_terminate_change_update` | ported | `BackupUpdatePayloadTests.GroupUpdateAccountId` checks the original absent, 16-byte 0xaa and present-empty updater ACIs and the default delete flag. |
 
 ### `rust/message-backup/src/backup/chat/link.rs`
@@ -1593,7 +1593,7 @@ The script retains the existing review entries by source path and function.
 | `can_serialize` | ported | `BackupUpdatePayloadTests.OriginalComparableSerialization` renders the original account and empty collections and compares the complete output with the upstream JSON fixture byte for byte after normalizing checkout line endings. It also checks the public completion rules reject a backup with no Self recipient. |
 | `shuffled_chats_and_recipient_ids` | ported | `BackupUpdatePayloadTests.ComparableBackupOrder` checks byte-for-byte equality for the original two contacts, group, three chats and three messages after renumbering and reordering the non-message frames. |
 | `shuffled_chat_item_frames_not_equal` | ported | `BackupUpdatePayloadTests.ComparableBackupOrder` reverses the two original chat item frames and checks that canonical JSON distinguishes their global order. |
-| `favorite_stickers_are_serialized_in_canonical_order` | ported | `BackupUpdatePayloadTests.ComparableFavoriteStickerOrder` checks both orders of the original timestamp, sticker-ID and pack-ID ties and preserves the absent versus populated list distinction. |
+| `favorite_stickers_are_serialized_in_canonical_order` | ported | `BackupUpdatePayloadTests.ComparableFavoriteStickerOrder` checks canonical timestamp and sticker-ID order, explicitly checks ascending pack-ID order for tied timestamps, and compares each input permutation. |
 
 ### `rust/message-backup/src/backup/sticker.rs`
 
@@ -1707,7 +1707,7 @@ The script retains the existing review entries by source path and function.
 | `frame_from_raw_too_short` | covered | `BackupFrameTests.InvalidContainerPrefix` checks a zero-byte container yields an unexpected EOF. |
 | `frame_from_raw_invalid_hmac` | ported | `BackupFrameTests.UpstreamRawContainerErrors` rejects the original 16-byte body and all-zero tag under the upstream key. |
 | `frame_failed_decrypt` | ported | `BackupFrameTests.UpstreamRawContainerErrors` authenticates the original 26-byte body and rejects the remaining 10-byte ciphertext. |
-| `frame_round_trip` | ported | `BackupFrameTests.UpstreamContainerRoundTrip` checks the original plaintext in both layouts with and without the 55 bytes of gzip padding. |
+| `frame_round_trip` | ported | `BackupFrameTests.UpstreamContainerRoundTrip` checks the original plaintext in both layouts with and without the 55 bytes of gzip padding. `BackupFrameTests.GzipMember` checks footer validation and the first-member boundary. |
 | `mismatched_hmac` | ported | `BackupFrameTests.CallerCannotSwapAuthenticatedContents` replaces the caller buffer with a second valid container and verifies reads retain the first authenticated payload in both padding cases. Managed authentication and decryption share a snapshot. |
 | `invalid_start_of_file` | ported | `BackupFrameTests.InvalidContainerPrefix` checks all eight original prefixes, including the overflowing six-byte metadata length. |
 

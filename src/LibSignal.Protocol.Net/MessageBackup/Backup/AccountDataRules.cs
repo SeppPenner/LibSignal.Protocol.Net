@@ -237,9 +237,13 @@ internal sealed class AccountDataRules
         }
         if (authority.Contains('@') || hostEnd >= 0)
             throw Error("avatar URL has a user name or a port");
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out _))
             throw Error("avatar URL is not a valid URL");
-        if (uri.AbsolutePath == "/")
+        var path = authorityEnd < 0 ? ReadOnlySpan<char>.Empty : authorityAndPath[authorityEnd..];
+        int pathEnd = path.IndexOfAny('?', '#');
+        if (pathEnd >= 0)
+            path = path[..pathEnd];
+        if (path.IsEmpty || path.SequenceEqual("/"))
             throw Error("avatar URL has no path");
     }
 }

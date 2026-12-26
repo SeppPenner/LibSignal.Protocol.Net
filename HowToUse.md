@@ -307,7 +307,7 @@ using LibSignal.MessageBackup;
 var entropy = AccountEntropyPool.Parse(recoverySecret);
 var aci = new Aci(accountUuid);
 var key = MessageBackupKey.Derive(entropy, aci, forwardSecrecyToken);
-byte[] container = File.ReadAllBytes(backupPath);
+using var container = File.OpenRead(backupPath);
 
 var result = MessageBackup.Validate(container, key, BackupPurpose.RemoteBackup);
 if (result.Error is { } error)
@@ -316,11 +316,14 @@ if (result.Error is { } error)
 foreach (var field in result.UnknownFields)
     Console.WriteLine(field);
 
+container.Position = 0;
 using var frames = BackupContainer.Open(container, key);
 string comparableJson = ComparableBackup.Read(frames, BackupPurpose.RemoteBackup).Json;
 ```
 
 Omit the forward secrecy token for legacy backups. The overload accepting a `BackupKey` and backup ID supports local backups created with a different ACI. Choose `DeviceTransfer`, `RemoteBackup`, or `TakeoutExport` to match how the backup was created.
+
+The stream overloads read from the current position through EOF and leave the input open. They authenticate a temporary file containing the encrypted bytes before opening the first gzip member. Disposing the frame stream deletes that file.
 
 Use `BackupFrames.Write` to write a header and frames, then pass the length-delimited stream to `BackupContainer.Encrypt`. Include one account frame and a Self recipient for a complete backup. Supply the forward secrecy metadata for the modern container format. `LibSignal.MessageBackup.Json.BackupJsonExporter` sanitizes keys and disappearing content from a takeout export. Comparable JSON contains private backup data. Its `backup_level` field uses the validated numeric tier when present.
 

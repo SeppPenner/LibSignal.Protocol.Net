@@ -21,6 +21,7 @@ public static class BackupContainer
     private const int IvLength = 16;
     private const int HmacLength = 32;
     private const int MaximumMetadataLength = 16 * 1024;
+    private const int BufferLength = 64 * 1024;
 
     /// <summary>
     /// Authenticates a complete container and opens its uncompressed frame stream. Dispose the
@@ -29,58 +30,133 @@ public static class BackupContainer
     public static Stream Open(ReadOnlySpan<byte> container, MessageBackupKey key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (container.Length < Magic.Length)
-            throw UnexpectedEof();
+        return OpenSnapshot(new MemoryStream(container.ToArray(), writable: true), key);
+    }
 
-        if (container.StartsWith(Magic))
+    /// <summary>
+    /// Authenticates a container from the stream's current position to EOF and opens its
+    /// uncompressed frames. Copies encrypted bytes to a temporary file with bounded reads,
+    /// leaves <paramref name="container"/> open, and deletes the snapshot when the result is disposed.
+    /// </summary>
+    public static Stream Open(Stream container, MessageBackupKey key)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        ArgumentNullException.ThrowIfNull(key);
+        var options = new FileStreamOptions
         {
-            container = container[Magic.Length..];
-            // Metadata is read before authentication. Bound the copied prefix independently
-            // of the size of the ciphertext.
-            int prefixLength = Math.Min(container.Length, MaximumMetadataLength + 10);
-            using var prefix = new MemoryStream(container[..prefixLength].ToArray(), writable: false);
-            byte[] metadata = BackupFrames.ReadRecord(prefix, MaximumMetadataLength) ?? throw UnexpectedEof();
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            Options = FileOptions.DeleteOnClose,
+        };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+        var snapshot = new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
+        try
+        {
+            var buffer = new byte[BufferLength];
+            int count;
+            while ((count = container.Read(buffer.AsSpan())) > 0)
+                snapshot.Write(buffer.AsSpan(0, count));
+            snapshot.Position = 0;
+        }
+        catch
+        {
+            snapshot.Dispose();
+            throw;
+        }
+        return OpenSnapshot(snapshot, key);
+    }
+
+    private static Stream OpenSnapshot(Stream snapshot, MessageBackupKey key)
+    {
+        try
+        {
+            return OpenAuthenticated(snapshot, key);
+        }
+        catch (EndOfStreamException error)
+        {
+            snapshot.Dispose();
+            throw new BackupException(BackupError.Parse, "unexpected end of file", error);
+        }
+        catch
+        {
+            snapshot.Dispose();
+            throw;
+        }
+    }
+
+    private static Stream OpenAuthenticated(Stream snapshot, MessageBackupKey key)
+    {
+        Span<byte> prefix = stackalloc byte[Magic.Length];
+        snapshot.ReadExactly(prefix);
+        if (prefix.SequenceEqual(Magic))
+        {
+            byte[] metadata = BackupFrames.ReadRecord(snapshot, MaximumMetadataLength) ?? throw UnexpectedEof();
             MetadataPb parsed = BackupFrames.Parse(MetadataPb.Parser, metadata);
             LogMetadataFields(parsed, "unencrypted metadata");
             VerifyMetadata(parsed, logUnknown: true);
-            container = container[(int)prefix.Position..];
         }
-        else if (container.Length < Magic.Length + HmacLength)
+        else
         {
-            throw UnexpectedEof();
+            if (snapshot.Length < Magic.Length + HmacLength)
+                throw UnexpectedEof();
+            snapshot.Position = 0;
         }
 
-        if (container.Length < HmacLength)
+        long start = snapshot.Position;
+        long end = snapshot.Length - HmacLength;
+        if (end < start)
             throw UnexpectedEof();
+        using var mac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key.HmacKeyBytes);
+        var buffer = new byte[BufferLength];
+        while (snapshot.Position < end)
+        {
+            int count = (int)Math.Min(end - snapshot.Position, buffer.Length);
+            snapshot.ReadExactly(buffer.AsSpan(0, count));
+            mac.AppendData(buffer.AsSpan(0, count));
+        }
 
-        // Use the same private snapshot for HMAC verification and decryption.
-        var authenticated = container[..^HmacLength].ToArray();
-        var expected = container[^HmacLength..];
+        Span<byte> expected = stackalloc byte[HmacLength];
+        snapshot.ReadExactly(expected);
         Span<byte> actual = stackalloc byte[HmacLength];
-        HMACSHA256.HashData(key.HmacKeyBytes, authenticated, actual);
+        mac.GetHashAndReset(actual);
         if (!CryptographicOperations.FixedTimeEquals(expected, actual))
             throw new BackupException(BackupError.InvalidHmac,
                 $"HMAC doesn't match: expected {Convert.ToHexStringLower(expected)}, found {Convert.ToHexStringLower(actual)}");
 
-        if (authenticated.Length < IvLength)
+        long bodyLength = end - start;
+        if (bodyLength < IvLength)
             throw UnexpectedEof();
-        var ciphertext = authenticated.AsSpan(IvLength);
-        if (ciphertext.Length == 0 || ciphertext.Length % IvLength != 0)
+        long ciphertextLength = bodyLength - IvLength;
+        if (ciphertextLength == 0 || ciphertextLength % IvLength != 0)
             throw new BackupException(BackupError.Parse, "truncated AES-CBC ciphertext");
 
-        byte[] compressed;
         using var aes = Aes.Create();
         aes.SetKey(key.AesKeyBytes);
+        // Check the final block on the authenticated snapshot before exposing any frames.
+        Span<byte> tail = stackalloc byte[2 * IvLength];
+        Span<byte> lastBlock = stackalloc byte[IvLength];
+        snapshot.Position = end - tail.Length;
+        snapshot.ReadExactly(tail);
         try
         {
-            compressed = aes.DecryptCbc(ciphertext, authenticated.AsSpan(0, IvLength), PaddingMode.PKCS7);
+            aes.DecryptCbc(tail[IvLength..], tail[..IvLength], lastBlock, PaddingMode.PKCS7);
         }
         catch (CryptographicException error)
         {
             throw new BackupException(BackupError.Parse, "invalid PKCS#7 padding", error);
         }
 
-        return new GZipStream(new MemoryStream(compressed, writable: false), CompressionMode.Decompress);
+        snapshot.SetLength(end);
+        snapshot.Position = start;
+        var iv = new byte[IvLength];
+        snapshot.ReadExactly(iv);
+        aes.IV = iv;
+        var decryption = aes.CreateDecryptor();
+        var decrypted = new CryptoStream(snapshot, decryption, CryptoStreamMode.Read);
+        return new SingleGzipMemberStream(new BufferedStream(decrypted), decryption);
     }
 
     /// <summary>

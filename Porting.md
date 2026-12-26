@@ -642,7 +642,9 @@ entry point is available.
 
 The managed validator processes frames sequentially and retains recipient and chat metadata.
 The encrypted container API snapshots the authenticated body in memory and uses .NET AES and
-gzip. Low-level protobuf and compression errors can use .NET diagnostic text. The randomized
+gzip. The reader requires a complete first member and ignores the trailing bytes.
+The stream overloads authenticate an encrypted temporary snapshot and stream
+its decrypted frames. Low-level protobuf and compression errors can use .NET diagnostic text. The randomized
 padding sampler uses the operating system CSPRNG. The encryption helper follows upstream's
 bucketed export path. The compression interval and randomized padding APIs can be used by a
 writer that controls DEFLATE block boundaries.

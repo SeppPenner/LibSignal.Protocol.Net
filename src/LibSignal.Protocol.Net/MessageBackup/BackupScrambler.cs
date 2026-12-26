@@ -210,7 +210,11 @@ public sealed class BackupScrambler
                     learned.Username = NextUsername();
                 Fields(message, "sharedName");
                 break;
-            case PaymentNotification:
+            case PaymentNotification payment:
+                if (payment.HasAmountMob)
+                    payment.AmountMob = "1.0";
+                if (payment.HasFeeMob)
+                    payment.FeeMob = "0.1";
                 Fields(message, "note", "transactionDetails");
                 break;
             case Transaction:
