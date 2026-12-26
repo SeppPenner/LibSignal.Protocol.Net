@@ -983,7 +983,7 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 3,062 unit and 84 interop
+Debug and Release each build with zero warnings and pass 3,102 unit and 84 interop
 cases with zero skips. The production inventory lists 232 ported files, 142 intentional replacements
 and eight inapplicable files. The test inventory lists 51 ported
 files, three intentional replacements and six inapplicable files. Ported rows identify
@@ -1096,7 +1096,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/messages/calls/OpaqueMessage.java` | ported | Preserves opaque calling bytes and urgency. |
 | `api/messages/calls/SignalServiceCallMessage.java` | ported | Sends individual and group call signaling using the typed payloads. |
 | `api/messages/calls/TurnServerInfo.kt` | ported | Reads TURN details through the existing account endpoint. |
-| `api/messages/EnvelopeContentValidator.kt` | ported | Checks Android plaintext, envelope, data, story, edit, receipt, typing, call and linked-device sync rules before processing the message. |
+| `api/messages/EnvelopeContentValidator.kt` | ported | `EnvelopeContentValidator.Validate` gates plaintext on a decryption error and rejects unrelated story payloads. Its data and edit validators enforce matching timestamps, UTF-8 limits, valid ranges, attachment limits and group fields. Its sync validator checks the local source, sent destinations and story manifests, read and blocked-list identifiers, payment fields and call metadata. |
 | `api/messages/EnvelopeResponse.kt` | ported | Retains the delivery callback and timestamp even when parsing fails. |
 | `api/messages/multidevice/BlockedListMessage.kt` | ported | Converts the linked-device blocked list payload. |
 | `api/messages/multidevice/ConfigurationMessage.java` | ported | Exposes presence-preserving sync preferences. |
@@ -1460,5 +1460,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 29 | 43 | 21 | 146 |
-| `Android src/test` | 727 | 71 | 132 | 12 | 512 |
+| `Android src/test` | 727 | 149 | 137 | 12 | 429 |
 <!-- /upstream-test-totals -->

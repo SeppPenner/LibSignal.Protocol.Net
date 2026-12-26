@@ -2298,89 +2298,89 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `validate - ensure mismatched timestamps are marked invalid` | open | Body comparison pending. |
-| `validate - ensure polls without a question are marked invalid` | open | Body comparison pending. |
-| `validate - ensure polls with a question exceeding 200 characters are marked invalid` | open | Body comparison pending. |
-| `validate - ensure polls without at least two options are marked invalid` | open | Body comparison pending. |
-| `validate - ensure poll options that exceed 100 characters are marked invalid ` | open | Body comparison pending. |
-| `validate - ensure polls with a question of 200 multi-codepoint graphemes are marked valid` | open | Body comparison pending. |
-| `validate - ensure polls with a question exceeding 200 multi-codepoint graphemes are marked invalid` | open | Body comparison pending. |
-| `validate - ensure poll options of 100 multi-codepoint graphemes are marked valid` | open | Body comparison pending. |
-| `validate - ensure poll options exceeding 100 multi-codepoint graphemes are marked invalid` | open | Body comparison pending. |
-| `validate - ensure polls without an explicit allow multiple votes option are marked invalid ` | open | Body comparison pending. |
-| `validate - ensure poll terminate without timestamps are marked invalid ` | open | Body comparison pending. |
-| `validate - ensure poll votes without a valid aci are marked invalid` | open | Body comparison pending. |
-| `validate - plaintext content via envelope type with valid decryption error message is valid` | open | Body comparison pending. |
-| `validate - plaintext content via ciphertext message type (sealed sender) with valid decryption error message is valid` | open | Body comparison pending. |
-| `validate - plaintext content via envelope type with unexpected DataMessage is invalid` | open | Body comparison pending. |
-| `validate - plaintext content via ciphertext message type (sealed sender) with unexpected DataMessage is invalid` | open | Body comparison pending. |
-| `validate - plaintext content via envelope type without DecryptionErrorMessage is invalid` | open | Body comparison pending. |
-| `validate - plaintext content via ciphertext message type (sealed sender) without DecryptionErrorMessage is invalid` | open | Body comparison pending. |
-| `validate - plaintext content with SyncMessage is invalid` | open | Body comparison pending. |
-| `validate - regular encrypted message is not subject to plaintext validation` | open | Body comparison pending. |
-| `validate - ensure poll votes with too many option indexes are marked invalid` | open | Body comparison pending. |
-| `validate - ensure poll votes with max option indexes are marked valid` | open | Body comparison pending. |
-| `validate - ensure pin messages without a valid aci are marked invalid` | open | Body comparison pending. |
-| `validate - ensure pin messages without a target timestamp are marked invalid` | open | Body comparison pending. |
-| `validate - ensure pin messages without a pin duration are marked invalid` | open | Body comparison pending. |
-| `validate - ensure pin messages with pinDurationForever set to false but no seconds are marked invalid` | open | Body comparison pending. |
-| `validate - ensure pin messages with a pin duration in seconds are marked valid` | open | Body comparison pending. |
-| `validate - ensure pin messages with pinDurationForever set to true are marked valid` | open | Body comparison pending. |
-| `validate - ensure quote body range mentions with invalid aci are marked invalid` | open | Body comparison pending. |
-| `validate - ensure quote body range mentions with valid aci are marked valid` | open | Body comparison pending. |
-| `validate - ensure quote body range with a negative start is marked invalid` | open | Body comparison pending. |
-| `validate - ensure quote body range with a negative length is marked invalid` | open | Body comparison pending. |
-| `validate - ensure quote body range extending past the end of the text is marked valid` | open | Body comparison pending. |
-| `validate - ensure body range whose start plus length overflows is marked invalid` | open | Body comparison pending. |
-| `validate - ensure body range extending past the end of the body is marked invalid` | open | Body comparison pending. |
-| `validate - ensure an attachment with an oversized audio wave form is marked invalid` | open | Body comparison pending. |
-| `validate - ensure an attachment with a max size audio wave form is marked valid` | open | Body comparison pending. |
-| `validate - ensure an edit message attachment with an oversized audio wave form is marked invalid` | open | Body comparison pending. |
-| `validate - ensure body range extending past the end of the body is marked valid when a long text attachment is present` | open | Body comparison pending. |
-| `validate - ensure body range with negative start is marked invalid even when a long text attachment is present` | open | Body comparison pending. |
-| `validate - ensure body range that exactly covers the body is marked valid` | open | Body comparison pending. |
-| `validate - ensure style body range missing start is marked invalid` | open | Body comparison pending. |
-| `validate - ensure style body range missing length is marked invalid` | open | Body comparison pending. |
-| `validate - ensure style body range with both start and length is marked valid` | open | Body comparison pending. |
-| `validate - ensure quote style body range missing start is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync blocked with invalid string aci and empty binary list is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync blocked with invalid binary aci and empty string list is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync blocked with valid acis is marked valid` | open | Body comparison pending. |
-| `validate - ensure story body range with negative length is marked invalid` | open | Body comparison pending. |
-| `validate - ensure story body range with negative start is marked invalid` | open | Body comparison pending. |
-| `validate - ensure story body range extending past the end of the text is marked invalid` | open | Body comparison pending. |
-| `validate - ensure story style body range missing length is marked invalid` | open | Body comparison pending. |
-| `validate - ensure story body range that exactly covers the text is marked valid` | open | Body comparison pending. |
-| `validate - ensure story body range within the bounds of the file attachment caption is marked valid` | open | Body comparison pending. |
-| `validate - ensure story body range extending past the end of the file attachment caption is marked invalid` | open | Body comparison pending. |
-| `validate - ensure story context with a valid author but missing sentTimestamp is marked invalid` | open | Body comparison pending. |
-| `validate - ensure story context with a valid author and sentTimestamp is marked valid` | open | Body comparison pending. |
-| `validate - ensure edit message with mismatched nested timestamp is marked invalid` | open | Body comparison pending. |
-| `validate - ensure edit message with missing nested timestamp is marked invalid` | open | Body comparison pending. |
-| `validate - ensure edit message with nested timestamp matching the envelope is marked valid` | open | Body comparison pending. |
-| `validate - ensure data message body of exactly 2048 bytes is marked valid` | open | Body comparison pending. |
-| `validate - ensure data message body over 2048 bytes is marked invalid` | open | Body comparison pending. |
-| `validate - ensure data message body over 2048 UTF-8 bytes is marked invalid` | open | Body comparison pending. |
-| `validate - ensure edit message body over 2048 bytes is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync sent body over 2048 bytes is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync sent without a timestamp is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync sent with a timestamp and valid destination is marked valid` | open | Body comparison pending. |
-| `validate - ensure sync sent with story recipients but no story message and not a recipient update is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync sent story recipient update without a story message is marked valid` | open | Body comparison pending. |
-| `validate - ensure sync sent story recipient with an invalid destination is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync sent story recipient without isAllowedToReply is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync read without a timestamp is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync read with a valid aci and timestamp is marked valid` | open | Body comparison pending. |
-| `validate - ensure sync outgoing payment with mobileCoin missing required fields is marked invalid` | open | Body comparison pending. |
-| `validate - ensure sync outgoing payment with all mobileCoin fields is marked valid` | open | Body comparison pending. |
-| `validate - ensure one-to-one call event with a malformed conversationId is marked invalid` | open | Body comparison pending. |
-| `validate - ensure one-to-one call event with a valid aci conversationId is marked valid` | open | Body comparison pending. |
-| `validate - ensure observed ad-hoc call event without a timestamp is marked invalid` | open | Body comparison pending. |
-| `validate - ensure observed ad-hoc call event with a timestamp is marked valid` | open | Body comparison pending. |
-| `validate - ensure call message hangup without a type is marked invalid` | open | Body comparison pending. |
-| `validate - ensure call message hangup with a type is marked valid` | open | Body comparison pending. |
-| `validate - ensure call message without a hangup is marked valid` | open | Body comparison pending. |
-| `validate - ensure a sync message with no source is marked invalid rather than throwing` | open | Body comparison pending. |
+| `validate - ensure mismatched timestamps are marked invalid` | ported | `EnvelopeContentValidatorTests.DataAndEditBounds` rejects the data timestamp 12345 against envelope timestamp 1234. |
+| `validate - ensure polls without a question are marked invalid` | ported | `EnvelopeContentValidatorTests.PollCreation` rejects an absent question in a poll with two options and an explicit allow-multiple setting. |
+| `validate - ensure polls with a question exceeding 200 characters are marked invalid` | ported | `EnvelopeContentValidatorTests.PollCreation` rejects a 202-character question with two valid options. |
+| `validate - ensure polls without at least two options are marked invalid` | ported | `EnvelopeContentValidatorTests.PollCreation` rejects a question with exactly one option. |
+| `validate - ensure poll options that exceed 100 characters are marked invalid ` | ported | `EnvelopeContentValidatorTests.PollCreation` rejects a 101-character option alongside a valid second option. |
+| `validate - ensure polls with a question of 200 multi-codepoint graphemes are marked valid` | ported | `EnvelopeContentValidatorTests.PollCreation` accepts a question of 200 joined family emoji graphemes. |
+| `validate - ensure polls with a question exceeding 200 multi-codepoint graphemes are marked invalid` | ported | `EnvelopeContentValidatorTests.PollCreation` rejects a question of 201 joined family emoji graphemes. |
+| `validate - ensure poll options of 100 multi-codepoint graphemes are marked valid` | ported | `EnvelopeContentValidatorTests.PollCreation` accepts the 100-flag option and the 100-combining-mark option in the same poll. |
+| `validate - ensure poll options exceeding 100 multi-codepoint graphemes are marked invalid` | ported | `EnvelopeContentValidatorTests.PollCreation` rejects a 101-flag option. |
+| `validate - ensure polls without an explicit allow multiple votes option are marked invalid ` | ported | `EnvelopeContentValidatorTests.PollCreation` rejects a poll with its allow-multiple field absent. |
+| `validate - ensure poll terminate without timestamps are marked invalid ` | covered | `EnvelopeContentValidatorTests.PollTermination` rejects a poll termination without the target timestamp. |
+| `validate - ensure poll votes without a valid aci are marked invalid` | ported | `EnvelopeContentValidatorTests.PollVote` rejects the three bytes `bad` in the vote author field. |
+| `validate - plaintext content via envelope type with valid decryption error message is valid` | ported | `EnvelopeContentValidatorTests.PlaintextContent` accepts the sender-key decryption error report under the plaintext envelope type. |
+| `validate - plaintext content via ciphertext message type (sealed sender) with valid decryption error message is valid` | ported | `EnvelopeContentValidatorTests.PlaintextContent` accepts the sender-key decryption error report in a sealed envelope whose ciphertext type is plaintext. |
+| `validate - plaintext content via envelope type with unexpected DataMessage is invalid` | ported | `EnvelopeContentValidatorTests.PlaintextContent` rejects a matching-timestamp data message carried as plaintext. |
+| `validate - plaintext content via ciphertext message type (sealed sender) with unexpected DataMessage is invalid` | ported | `EnvelopeContentValidatorTests.PlaintextContent` rejects a matching-timestamp data message carried as a sealed plaintext payload. |
+| `validate - plaintext content via envelope type without DecryptionErrorMessage is invalid` | ported | `EnvelopeContentValidatorTests.PlaintextContent` rejects an empty plaintext envelope payload. |
+| `validate - plaintext content via ciphertext message type (sealed sender) without DecryptionErrorMessage is invalid` | ported | `EnvelopeContentValidatorTests.PlaintextContent` rejects an empty sealed plaintext payload. |
+| `validate - plaintext content with SyncMessage is invalid` | ported | `EnvelopeContentValidatorTests.PlaintextContent` rejects an empty sync message carried as plaintext. |
+| `validate - regular encrypted message is not subject to plaintext validation` | ported | `EnvelopeContentValidatorTests.PlaintextContent` accepts a normal Double Ratchet data message with the matching timestamp. |
+| `validate - ensure poll votes with too many option indexes are marked invalid` | ported | `EnvelopeContentValidatorTests.PollVote` rejects eleven zero option indexes with a valid target, timestamp and count. |
+| `validate - ensure poll votes with max option indexes are marked valid` | ported | `EnvelopeContentValidatorTests.PollVote` accepts option indexes 0 through 9 with the original target, timestamp and count. |
+| `validate - ensure pin messages without a valid aci are marked invalid` | ported | `EnvelopeContentValidatorTests.Pin` rejects the three bytes `bad` as the author of an otherwise valid 60-second pin. |
+| `validate - ensure pin messages without a target timestamp are marked invalid` | ported | `EnvelopeContentValidatorTests.Pin` rejects a 60-second pin with no target timestamp. |
+| `validate - ensure pin messages without a pin duration are marked invalid` | ported | `EnvelopeContentValidatorTests.Pin` rejects a pin with neither duration field. |
+| `validate - ensure pin messages with pinDurationForever set to false but no seconds are marked invalid` | ported | `EnvelopeContentValidatorTests.Pin` rejects a pin that explicitly sets forever to false and omits the seconds. |
+| `validate - ensure pin messages with a pin duration in seconds are marked valid` | ported | `EnvelopeContentValidatorTests.Pin` accepts a pin with the 60-second duration and valid author and timestamp. |
+| `validate - ensure pin messages with pinDurationForever set to true are marked valid` | ported | `EnvelopeContentValidatorTests.Pin` accepts a pin with the forever flag and valid author and timestamp. |
+| `validate - ensure quote body range mentions with invalid aci are marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects the legacy mention `not-a-uuid` in a quote. |
+| `validate - ensure quote body range mentions with valid aci are marked valid` | ported | `EnvelopeContentValidatorTests.Ranges` accepts a valid legacy ACI mention in the quote containing `hello`. |
+| `validate - ensure quote body range with a negative start is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects the unsigned wire representation of start -1 on a bold quote range. |
+| `validate - ensure quote body range with a negative length is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects the unsigned wire representation of length -2 on a bold quote range. |
+| `validate - ensure quote body range extending past the end of the text is marked valid` | ported | `EnvelopeContentValidatorTests.Ranges` accepts the bold quote range starting at 3 with length 10 on `hello`. |
+| `validate - ensure body range whose start plus length overflows is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects start 1 plus Int32.MaxValue in a mention on `hello`. |
+| `validate - ensure body range extending past the end of the body is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects a bold range starting at 3 with length 10 on the short inline body. |
+| `validate - ensure an attachment with an oversized audio wave form is marked invalid` | ported | `EnvelopeContentValidatorTests.Waveform` rejects the CDN-key attachment with 101 waveform bars. |
+| `validate - ensure an attachment with a max size audio wave form is marked valid` | ported | `EnvelopeContentValidatorTests.Waveform` accepts the CDN-key attachment with 100 waveform bars. |
+| `validate - ensure an edit message attachment with an oversized audio wave form is marked invalid` | ported | `EnvelopeContentValidatorTests.Waveform` rejects the CDN-key attachment with 101 waveform bars in an edit. |
+| `validate - ensure body range extending past the end of the body is marked valid when a long text attachment is present` | ported | `EnvelopeContentValidatorTests.Ranges` accepts a range extending past `hello` when the plain-text attachment is present. |
+| `validate - ensure body range with negative start is marked invalid even when a long text attachment is present` | ported | `EnvelopeContentValidatorTests.Ranges` rejects the unsigned wire representation of start -1 even with the long-text attachment. |
+| `validate - ensure body range that exactly covers the body is marked valid` | ported | `EnvelopeContentValidatorTests.Ranges` accepts the bold range [0,5) over `hello`. |
+| `validate - ensure style body range missing start is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects a bold body range that supplies only the length. |
+| `validate - ensure style body range missing length is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects a bold body range that supplies only the start. |
+| `validate - ensure style body range with both start and length is marked valid` | ported | `EnvelopeContentValidatorTests.Ranges` accepts a bold body range with start 0 and length 1. |
+| `validate - ensure quote style body range missing start is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects a bold quote range that supplies only the length. |
+| `validate - ensure sync blocked with invalid string aci and empty binary list is marked invalid` | ported | `EnvelopeContentValidatorTests.BlockedList` rejects `not-a-uuid` in the legacy list while the binary list is empty. |
+| `validate - ensure sync blocked with invalid binary aci and empty string list is marked invalid` | ported | `EnvelopeContentValidatorTests.BlockedList` rejects the three bytes `bad` in the binary list while the legacy list is empty. |
+| `validate - ensure sync blocked with valid acis is marked valid` | ported | `EnvelopeContentValidatorTests.BlockedList` accepts the original remote ACI in the legacy list with an empty binary list. |
+| `validate - ensure story body range with negative length is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects the unsigned wire representation of length -3 in a bold story text range. |
+| `validate - ensure story body range with negative start is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects the unsigned wire representation of start -1 in a bold story text range. |
+| `validate - ensure story body range extending past the end of the text is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects the range starting at 2 with length 10 over text `abc`. |
+| `validate - ensure story style body range missing length is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects a styled story range with an absent length. |
+| `validate - ensure story body range that exactly covers the text is marked valid` | ported | `EnvelopeContentValidatorTests.Ranges` accepts the bold range [0,3) on the story text. |
+| `validate - ensure story body range within the bounds of the file attachment caption is marked valid` | ported | `EnvelopeContentValidatorTests.Ranges` accepts the italic range [0,3) over a media caption of `abc`. |
+| `validate - ensure story body range extending past the end of the file attachment caption is marked invalid` | ported | `EnvelopeContentValidatorTests.Ranges` rejects the range starting at 2 with length 10 over a media caption of `abc`. |
+| `validate - ensure story context with a valid author but missing sentTimestamp is marked invalid` | ported | `EnvelopeContentValidatorTests.StoryContext` rejects a valid reaction with a story context missing the sent timestamp. |
+| `validate - ensure story context with a valid author and sentTimestamp is marked valid` | ported | `EnvelopeContentValidatorTests.StoryContext` accepts a valid reaction with the original story author and sent timestamp 1000. |
+| `validate - ensure edit message with mismatched nested timestamp is marked invalid` | ported | `EnvelopeContentValidatorTests.DataAndEditBounds` rejects an edit with nested timestamp 5678 and envelope timestamp 1234. |
+| `validate - ensure edit message with missing nested timestamp is marked invalid` | ported | `EnvelopeContentValidatorTests.DataAndEditBounds` rejects an edit with an absent nested timestamp. |
+| `validate - ensure edit message with nested timestamp matching the envelope is marked valid` | ported | `EnvelopeContentValidatorTests.DataAndEditBounds` accepts a matching nested timestamp in an edit targeting timestamp 1000. |
+| `validate - ensure data message body of exactly 2048 bytes is marked valid` | ported | `EnvelopeContentValidatorTests.DataAndEditBounds` accepts a 2,048-byte ASCII inline body. |
+| `validate - ensure data message body over 2048 bytes is marked invalid` | covered | `EnvelopeContentValidatorTests.DataAndEditBounds` rejects a 2,049-byte ASCII inline body. |
+| `validate - ensure data message body over 2048 UTF-8 bytes is marked invalid` | covered | `EnvelopeContentValidatorTests.DataAndEditBounds` rejects 1,025 copies of a two-byte UTF-8 character. |
+| `validate - ensure edit message body over 2048 bytes is marked invalid` | covered | `EnvelopeContentValidatorTests.DataAndEditBounds` rejects a 2,049-byte ASCII edit body. |
+| `validate - ensure sync sent body over 2048 bytes is marked invalid` | covered | `EnvelopeContentValidatorTests.DataAndEditBounds` rejects a 2,049-byte sent body from the local source to the original destination. |
+| `validate - ensure sync sent without a timestamp is marked invalid` | ported | `EnvelopeContentValidatorTests.SentTranscript` rejects a sent payload with destination and data timestamp but no sent timestamp. |
+| `validate - ensure sync sent with a timestamp and valid destination is marked valid` | ported | `EnvelopeContentValidatorTests.DataAndEditBounds` accepts the sent payload with destination and both timestamps present. |
+| `validate - ensure sync sent with story recipients but no story message and not a recipient update is marked invalid` | ported | `EnvelopeContentValidatorTests.SentTranscript` rejects story recipients without a story or recipient-update flag. |
+| `validate - ensure sync sent story recipient update without a story message is marked valid` | ported | `EnvelopeContentValidatorTests.SentTranscript` accepts a recipient update with the original destination and reply setting without a story. |
+| `validate - ensure sync sent story recipient with an invalid destination is marked invalid` | ported | `EnvelopeContentValidatorTests.SentTranscript` rejects `not-a-uuid` as the story recipient destination when a story is present. |
+| `validate - ensure sync sent story recipient without isAllowedToReply is marked invalid` | ported | `EnvelopeContentValidatorTests.SentTranscript` rejects a valid story recipient with no reply-permission field when a story is present. |
+| `validate - ensure sync read without a timestamp is marked invalid` | ported | `EnvelopeContentValidatorTests.ReadSync` rejects a read receipt with a valid legacy ACI and no timestamp. |
+| `validate - ensure sync read with a valid aci and timestamp is marked valid` | ported | `EnvelopeContentValidatorTests.ReadSync` accepts a read receipt with the original legacy ACI and timestamp 1000. |
+| `validate - ensure sync outgoing payment with mobileCoin missing required fields is marked invalid` | ported | `EnvelopeContentValidatorTests.PaymentSync` rejects the otherwise populated MobileCoin payment without a ledger block index. |
+| `validate - ensure sync outgoing payment with all mobileCoin fields is marked valid` | ported | `EnvelopeContentValidatorTests.PaymentSync` accepts the original address, amounts, receipt and ledger block index. |
+| `validate - ensure one-to-one call event with a malformed conversationId is marked invalid` | ported | `EnvelopeContentValidatorTests.CallEvent` rejects the one-to-one call with the three bytes `bad` as its conversation ID. |
+| `validate - ensure one-to-one call event with a valid aci conversationId is marked valid` | ported | `EnvelopeContentValidatorTests.CallEvent` accepts the one-to-one call with the original ACI conversation ID and no timestamp. |
+| `validate - ensure observed ad-hoc call event without a timestamp is marked invalid` | ported | `EnvelopeContentValidatorTests.CallEvent` rejects an incoming observed ad hoc call for the byte string `room` without a timestamp. |
+| `validate - ensure observed ad-hoc call event with a timestamp is marked valid` | ported | `EnvelopeContentValidatorTests.CallEvent` accepts the incoming observed ad hoc call for `room` with timestamp 1000. |
+| `validate - ensure call message hangup without a type is marked invalid` | ported | `EnvelopeContentValidatorTests.Hangup` rejects hangup ID 1 with no type. |
+| `validate - ensure call message hangup with a type is marked valid` | ported | `EnvelopeContentValidatorTests.Hangup` accepts hangup ID 1 with HANGUP_NORMAL. |
+| `validate - ensure call message without a hangup is marked valid` | ported | `EnvelopeContentValidatorTests.Hangup` accepts the busy call message with ID 1 and no hangup. |
+| `validate - ensure a sync message with no source is marked invalid rather than throwing` | ported | `EnvelopeContentValidatorTests.ReadSync` rejects an empty sync payload from an envelope without a source. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/messages/multidevice/DeviceContactsReaderTest.kt`
 

@@ -11,7 +11,7 @@ using LibSignal.Core;
 using LibSignal.Service.Messages;
 using LibSignal.Service.Proto;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using WireError = LibSignal.Service.Proto.DecryptionErrorMessage;
+using WireError = LibSignal.Protocol.DecryptionErrorMessage;
 
 namespace LibSignal.Protocol.Net.Tests.Service;
 
@@ -19,9 +19,14 @@ namespace LibSignal.Protocol.Net.Tests.Service;
 [TestClass]
 public sealed class EnvelopeContentValidatorTests
 {
-    private static readonly Aci LocalAci = new(Guid.Parse("a31bcc4f-2ac0-42e3-987d-5b13a4855b72"));
+    private static readonly Aci LocalAci = new(Guid.Parse("0a5ebe7e-9de7-41a5-a25f-6ace4f8e11d1"));
     private static readonly ByteString AciBytes = ByteString.CopyFrom(LocalAci.ToBinary());
-    private const ulong Timestamp = 42;
+    private static readonly Aci OtherAci = new(Guid.Parse("11111111-9de7-41a5-a25f-6ace4f8e11d1"));
+    private static readonly ByteString OtherAciBytes = ByteString.CopyFrom(OtherAci.ToBinary());
+    private static readonly ByteString InvalidAci = ByteString.CopyFromUtf8("bad");
+    private const ulong Timestamp = 1234;
+    private const string FamilyEmoji = "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466";
+    private const string FlagEmoji = "\U0001F1FA\U0001F1F8";
 
     /// <summary>Checks timestamps and the inline UTF-8 limit in data messages, edits and transcripts.</summary>
     [TestMethod]
@@ -37,13 +42,15 @@ public sealed class EnvelopeContentValidatorTests
     [DataRow(2, 1, false, 0, true)]
     public void DataAndEditBounds(int kind, int characters, bool multibyte, int timestampCase, bool valid)
     {
-        var data = new DataMessage { Body = new string(multibyte ? 'é' : 'a', characters) };
+        var data = new DataMessage();
+        if (characters > 1)
+            data.Body = new string(multibyte ? 'é' : 'a', characters);
         if (timestampCase != 2)
-            data.Timestamp = timestampCase == 1 ? Timestamp + 1 : Timestamp;
+            data.Timestamp = timestampCase != 1 ? Timestamp : kind == 1 ? 5678UL : 12345UL;
         Content content = kind switch
         {
-            1 => new() { EditMessage = new() { TargetSentTimestamp = 1, DataMessage = data } },
-            2 => new() { SyncMessage = new() { Sent = new() { DestinationServiceIdBinary = AciBytes, Timestamp = Timestamp, Message = data } } },
+            1 => new() { EditMessage = new() { TargetSentTimestamp = 1000, DataMessage = data } },
+            2 => new() { SyncMessage = new() { Sent = new() { DestinationServiceId = OtherAci.ToString(), Timestamp = Timestamp, Message = data } } },
             _ => new() { DataMessage = data }
         };
         Check(content, valid);
@@ -52,7 +59,7 @@ public sealed class EnvelopeContentValidatorTests
     /// <summary>Checks required poll fields and boundaries measured in grapheme clusters.</summary>
     [TestMethod]
     [DataRow(0, 2, 1, false, true, false)]
-    [DataRow(201, 2, 1, false, true, false)]
+    [DataRow(202, 2, 1, false, true, false)]
     [DataRow(1, 1, 1, false, true, false)]
     [DataRow(1, 2, 101, false, true, false)]
     [DataRow(200, 2, 1, true, true, true)]
@@ -62,11 +69,14 @@ public sealed class EnvelopeContentValidatorTests
     [DataRow(1, 2, 1, false, false, false)]
     public void PollCreation(int question, int options, int optionLength, bool combined, bool hasAllowMultiple, bool valid)
     {
-        string grapheme = combined ? "a\u0301" : "a";
-        var poll = new DataMessage.Types.PollCreate { Question = string.Concat(Enumerable.Repeat(grapheme, question)) };
-        poll.Options.Add(Enumerable.Repeat(string.Concat(Enumerable.Repeat(grapheme, optionLength)), options));
+        var poll = new DataMessage.Types.PollCreate();
+        if (question != 0)
+            poll.Question = string.Concat(Enumerable.Repeat(combined ? FamilyEmoji : "a", question));
+        poll.Options.Add(string.Concat(Enumerable.Repeat(combined ? FlagEmoji : "a", optionLength)));
+        if (options == 2)
+            poll.Options.Add(combined && optionLength == 100 ? string.Concat(Enumerable.Repeat("e\u0301", optionLength)) : "option2");
         if (hasAllowMultiple)
-            poll.AllowMultiple = false;
+            poll.AllowMultiple = true;
         Check(new() { DataMessage = new() { Timestamp = Timestamp, PollCreate = poll } }, valid);
     }
 
@@ -77,9 +87,13 @@ public sealed class EnvelopeContentValidatorTests
     [DataRow(10, true, true)]
     public void PollVote(int options, bool hasAuthor, bool valid)
     {
-        var vote = new DataMessage.Types.PollVote { TargetSentTimestamp = 7, VoteCount = 1 };
-        if (hasAuthor) vote.TargetAuthorAciBinary = AciBytes;
-        vote.OptionIndexes.Add(Enumerable.Range(0, options).Select(i => (uint)i));
+        var vote = new DataMessage.Types.PollVote { TargetAuthorAciBinary = hasAuthor ? OtherAciBytes : InvalidAci };
+        if (hasAuthor)
+        {
+            vote.TargetSentTimestamp = 1000;
+            vote.VoteCount = 1;
+            vote.OptionIndexes.Add(Enumerable.Range(0, options).Select(i => options == 11 ? 0u : (uint)i));
+        }
         Check(new() { DataMessage = new() { Timestamp = Timestamp, PollVote = vote } }, valid);
     }
 
@@ -97,10 +111,9 @@ public sealed class EnvelopeContentValidatorTests
     [DataRow(true, true, 3, true)]
     public void Pin(bool hasAuthor, bool hasTimestamp, int duration, bool valid)
     {
-        var pin = new DataMessage.Types.PinMessage();
-        if (hasAuthor) pin.TargetAuthorAciBinary = AciBytes;
-        if (hasTimestamp) pin.TargetSentTimestamp = 7;
-        if (duration == 1) pin.PinDurationSeconds = 10;
+        var pin = new DataMessage.Types.PinMessage { TargetAuthorAciBinary = hasAuthor ? OtherAciBytes : InvalidAci };
+        if (hasTimestamp) pin.TargetSentTimestamp = 1000;
+        if (duration == 1) pin.PinDurationSeconds = 60;
         if (duration >= 2) pin.PinDurationForever = duration == 3;
         Check(new() { DataMessage = new() { Timestamp = Timestamp, PinMessage = pin } }, valid);
     }
@@ -119,9 +132,10 @@ public sealed class EnvelopeContentValidatorTests
     {
         Content content = contents switch
         {
-            0 => new() { DecryptionErrorMessage = new WireError { Timestamp = 22, DeviceId = 1 }.ToByteString() },
+            0 => new() { DecryptionErrorMessage = ByteString.CopyFrom(WireError.ForOriginal(new byte[64],
+                CiphertextMessageType.SenderKey, new Timestamp(Timestamp), 1).Serialize()) },
             1 => new() { DataMessage = new() { Timestamp = Timestamp } },
-            3 => new() { SyncMessage = new() { Request = new() } },
+            3 => new() { SyncMessage = new() },
             _ => new()
         };
         var envelope = MakeEnvelope();
@@ -131,56 +145,61 @@ public sealed class EnvelopeContentValidatorTests
             1 => Envelope.Types.Type.UnidentifiedSender,
             _ => Envelope.Types.Type.DoubleRatchet
         };
-        var type = envelopeType == 1 ? CiphertextMessageType.Plaintext : CiphertextMessageType.Whisper;
+        var type = envelopeType == 2 ? CiphertextMessageType.Whisper : CiphertextMessageType.Plaintext;
         Check(content, valid, envelope, type);
     }
 
     /// <summary>Checks UTF-16 range arithmetic, style offsets, binary mentions and the long-text exception.</summary>
     [TestMethod]
-    [DataRow(1, 0L, 3L, 2, 0, false)]
-    [DataRow(1, 0L, 3L, 1, 0, true)]
-    [DataRow(1, 4294967295L, 1L, 0, 0, false)]
-    [DataRow(1, 0L, 4294967295L, 0, 0, false)]
-    [DataRow(1, 0L, 20L, 0, 0, true)]
-    [DataRow(0, 2147483647L, 2147483647L, 0, 0, false)]
-    [DataRow(0, 1L, 3L, 0, 0, false)]
-    [DataRow(0, 1L, 3L, 0, 1, true)]
-    [DataRow(0, 4294967295L, 1L, 0, 1, false)]
-    [DataRow(0, 0L, 3L, 0, 0, true)]
+    [DataRow(1, 0L, 1L, 2, 0, false)]
+    [DataRow(1, 0L, 1L, 1, 0, true)]
+    [DataRow(1, 4294967295L, 2L, 3, 0, false)]
+    [DataRow(1, 1L, 4294967294L, 3, 0, false)]
+    [DataRow(1, 3L, 10L, 3, 0, true)]
+    [DataRow(0, 1L, 2147483647L, 1, 0, false)]
+    [DataRow(0, 3L, 10L, 3, 0, false)]
+    [DataRow(0, 3L, 10L, 3, 1, true)]
+    [DataRow(0, 4294967295L, 10L, 3, 1, false)]
+    [DataRow(0, 0L, 5L, 3, 0, true)]
     [DataRow(0, -1L, 1L, 3, 0, false)]
     [DataRow(0, 0L, -1L, 3, 0, false)]
     [DataRow(0, 0L, 1L, 3, 0, true)]
     [DataRow(1, -1L, 1L, 3, 0, false)]
-    [DataRow(2, 0L, 4294967295L, 0, 0, false)]
-    [DataRow(2, 4294967295L, 1L, 0, 0, false)]
-    [DataRow(2, 1L, 3L, 0, 0, false)]
+    [DataRow(2, 2L, 4294967293L, 3, 0, false)]
+    [DataRow(2, 4294967295L, 1L, 3, 0, false)]
+    [DataRow(2, 2L, 10L, 3, 0, false)]
     [DataRow(2, 0L, -1L, 3, 0, false)]
-    [DataRow(2, 0L, 3L, 0, 0, true)]
-    [DataRow(2, 0L, 3L, 0, 1, true)]
-    [DataRow(2, 0L, 4L, 0, 1, false)]
+    [DataRow(2, 0L, 3L, 3, 0, true)]
+    [DataRow(2, 0L, 3L, 4, 1, true)]
+    [DataRow(2, 2L, 10L, 3, 1, false)]
     public void Ranges(int payload, long start, long length, int associated, int usesAttachment, bool valid)
     {
         var range = new BodyRange();
         if (start >= 0) range.Start = (uint)start;
         if (length >= 0) range.Length = (uint)length;
-        if (associated == 1) range.MentionAciBinary = AciBytes;
-        if (associated == 2) range.MentionAci = "invalid";
+        if (associated == 1) range.MentionAci = OtherAci.ToString();
+        if (associated == 2) range.MentionAci = "not-a-uuid";
         if (associated == 3) range.Style = BodyRange.Types.Style.Bold;
-        var data = new DataMessage { Timestamp = Timestamp, Body = "abc" };
+        if (associated == 4) range.Style = BodyRange.Types.Style.Italic;
+        var data = new DataMessage { Timestamp = Timestamp };
         if (payload == 1)
         {
-            data.Quote = new() { AuthorAciBinary = AciBytes, Text = "abc" };
+            data.Quote = new() { Id = 1000, AuthorAci = OtherAci.ToString() };
+            if (associated != 2 && start >= 0)
+                data.Quote.Text = "hello";
             data.Quote.BodyRanges.Add(range);
         }
         else
         {
+            if (start >= 0 && length >= 0)
+                data.Body = "hello";
             data.BodyRanges.Add(range);
             if (usesAttachment == 1)
-                data.Attachments.Add(new AttachmentPointer { CdnId = 1, ContentType = "text/x-signal-plain" });
+                data.Attachments.Add(new AttachmentPointer { CdnKey = "abc", ContentType = "text/x-signal-plain" });
         }
         var story = new StoryMessage();
         if (usesAttachment == 1)
-            story.FileAttachment = new AttachmentPointer { Caption = "abc" };
+            story.FileAttachment = new AttachmentPointer { CdnKey = "key", Caption = "abc" };
         else
             story.TextAttachment = new TextAttachment { Text = "abc" };
         story.BodyRanges.Add(range);
@@ -195,8 +214,8 @@ public sealed class EnvelopeContentValidatorTests
     public void Waveform(int length, bool edit, bool valid)
     {
         var data = new DataMessage { Timestamp = Timestamp };
-        data.Attachments.Add(new AttachmentPointer { CdnId = 1, AudioWaveform = ByteString.CopyFrom(new byte[length]) });
-        Check(edit ? new() { EditMessage = new() { TargetSentTimestamp = 1, DataMessage = data } } : new() { DataMessage = data }, valid);
+        data.Attachments.Add(new AttachmentPointer { CdnKey = "abc", AudioWaveform = ByteString.CopyFrom(new byte[length]) });
+        Check(edit ? new() { EditMessage = new() { TargetSentTimestamp = 1000, DataMessage = data } } : new() { DataMessage = data }, valid);
     }
 
     /// <summary>Requires a story context author and sent timestamp.</summary>
@@ -205,9 +224,10 @@ public sealed class EnvelopeContentValidatorTests
     [DataRow(true)]
     public void StoryContext(bool hasTimestamp)
     {
-        var story = new DataMessage.Types.StoryContext { AuthorAciBinary = AciBytes };
-        if (hasTimestamp) story.SentTimestamp = 7;
-        Check(new() { DataMessage = new() { Timestamp = Timestamp, StoryContext = story } }, hasTimestamp);
+        var story = new DataMessage.Types.StoryContext { AuthorAci = OtherAci.ToString() };
+        if (hasTimestamp) story.SentTimestamp = 1000;
+        var reaction = new DataMessage.Types.Reaction { Emoji = "👍", TargetAuthorAci = OtherAci.ToString(), TargetSentTimestamp = 1 };
+        Check(new() { DataMessage = new() { Timestamp = Timestamp, StoryContext = story, Reaction = reaction } }, hasTimestamp);
     }
 
     /// <summary>Checks legacy and binary blocked-list ACIs.</summary>
@@ -218,9 +238,9 @@ public sealed class EnvelopeContentValidatorTests
     public void BlockedList(int mode, bool valid)
     {
         var blocked = new SyncMessage.Types.Blocked();
-        if (mode != 1) blocked.Acis.Add(mode == 2 ? LocalAci.ToString() : "invalid");
-        if (mode != 0) blocked.AcisBinary.Add(mode == 2 ? AciBytes : ByteString.CopyFrom([1]));
-        Check(new() { SyncMessage = new() { Blocked = blocked } }, valid);
+        if (mode != 1) blocked.Acis.Add(mode == 2 ? OtherAci.ToString() : "not-a-uuid");
+        if (mode == 1) blocked.AcisBinary.Add(InvalidAci);
+        Check(new() { SyncMessage = new() { Blocked = blocked } }, valid, new Envelope { SourceServiceId = LocalAci.ToString() });
     }
 
     /// <summary>Checks linked-device transcript timestamps and story recipient updates.</summary>
@@ -232,20 +252,26 @@ public sealed class EnvelopeContentValidatorTests
     [DataRow(4, false)]
     public void SentTranscript(int mode, bool valid)
     {
-        var sent = new SyncMessage.Types.Sent { DestinationServiceIdBinary = AciBytes };
+        var sent = new SyncMessage.Types.Sent();
         if (mode != 0) sent.Timestamp = Timestamp;
-        if (mode == 0) sent.Message = new() { Timestamp = Timestamp };
-        if (mode != 0)
+        if (mode == 0)
         {
-            sent.IsRecipientUpdate = mode != 1;
+            sent.Message = new() { Timestamp = Timestamp };
+            sent.DestinationServiceId = OtherAci.ToString();
+        }
+        else
+        {
+            if (mode == 2) sent.IsRecipientUpdate = true;
+            if (mode >= 3) sent.StoryMessage = new();
             var recipient = new SyncMessage.Types.Sent.Types.StoryMessageRecipient
             {
-                DestinationServiceIdBinary = mode == 3 ? ByteString.CopyFrom([1]) : AciBytes
+                DestinationServiceId = mode == 3 ? "not-a-uuid" : OtherAci.ToString()
             };
-            if (mode != 4) recipient.IsAllowedToReply = false;
+            if (mode != 4) recipient.IsAllowedToReply = true;
             sent.StoryMessageRecipients.Add(recipient);
         }
-        Check(new() { SyncMessage = new() { Sent = sent } }, valid);
+        Check(new() { SyncMessage = new() { Sent = sent } }, valid,
+            new Envelope { SourceServiceId = LocalAci.ToString(), ClientTimestamp = Timestamp });
     }
 
     /// <summary>Requires a timestamp on a read sync and the local identity on the envelope.</summary>
@@ -255,12 +281,15 @@ public sealed class EnvelopeContentValidatorTests
     [DataRow(true, false, false)]
     public void ReadSync(bool hasTimestamp, bool hasSource, bool valid)
     {
-        var read = new SyncMessage.Types.Read { SenderAciBinary = AciBytes };
-        if (hasTimestamp) read.Timestamp = 7;
+        var read = new SyncMessage.Types.Read { SenderAci = OtherAci.ToString() };
+        if (hasTimestamp) read.Timestamp = 1000;
         var sync = new SyncMessage();
-        sync.Read.Add(read);
-        var envelope = MakeEnvelope();
-        if (!hasSource) envelope.ClearSourceServiceIdBinary();
+        var envelope = new Envelope();
+        if (hasSource)
+        {
+            envelope.SourceServiceId = LocalAci.ToString();
+            sync.Read.Add(read);
+        }
         Check(new() { SyncMessage = sync }, valid, envelope);
     }
 
@@ -270,16 +299,14 @@ public sealed class EnvelopeContentValidatorTests
     [DataRow(true)]
     public void PaymentSync(bool complete)
     {
-        var coin = new SyncMessage.Types.OutgoingPayment.Types.MobileCoin();
-        if (complete)
+        var coin = new SyncMessage.Types.OutgoingPayment.Types.MobileCoin
         {
-            coin.RecipientAddress = ByteString.CopyFrom([1]);
-            coin.AmountPicoMob = 1;
-            coin.FeePicoMob = 2;
-            coin.Receipt = ByteString.CopyFrom([3]);
-            coin.LedgerBlockIndex = 4;
-        }
-        Check(new() { SyncMessage = new() { OutgoingPayment = new() { RecipientServiceId = LocalAci.ToString(), MobileCoin = coin } } }, complete);
+            RecipientAddress = ByteString.CopyFromUtf8("address"), AmountPicoMob = 1, FeePicoMob = 1,
+            Receipt = ByteString.CopyFromUtf8("receipt")
+        };
+        if (complete) coin.LedgerBlockIndex = 1;
+        Check(new() { SyncMessage = new() { OutgoingPayment = new() { RecipientServiceId = OtherAci.ToString(), MobileCoin = coin } } },
+            complete, new Envelope { SourceServiceId = LocalAci.ToString() });
     }
 
     /// <summary>Validates call conversation IDs and timestamp presence for observed calls.</summary>
@@ -294,12 +321,15 @@ public sealed class EnvelopeContentValidatorTests
         {
             CallId = 1,
             Type = adHoc ? SyncMessage.Types.CallEvent.Types.Type.AdHocCall : SyncMessage.Types.CallEvent.Types.Type.AudioCall,
-            Direction = SyncMessage.Types.CallEvent.Types.Direction.Incoming,
-            Event = SyncMessage.Types.CallEvent.Types.Event.Observed,
-            ConversationId = adHoc || valid ? AciBytes : ByteString.CopyFrom([1])
+            ConversationId = adHoc ? ByteString.CopyFromUtf8("room") : valid ? OtherAciBytes : InvalidAci
         };
-        if (valid) call.Timestamp = Timestamp;
-        Check(new() { SyncMessage = new() { CallEvent = call } }, valid);
+        if (adHoc)
+        {
+            call.Direction = SyncMessage.Types.CallEvent.Types.Direction.Incoming;
+            call.Event = SyncMessage.Types.CallEvent.Types.Event.Observed;
+            if (valid) call.Timestamp = 1000;
+        }
+        Check(new() { SyncMessage = new() { CallEvent = call } }, valid, new Envelope { SourceServiceId = LocalAci.ToString() });
     }
 
     /// <summary>Requires a hangup type when a hangup is present.</summary>
@@ -310,9 +340,10 @@ public sealed class EnvelopeContentValidatorTests
     public void Hangup(int mode, bool valid)
     {
         var call = new CallMessage();
-        if (mode != 0) call.Hangup = new();
+        if (mode == 0) call.Busy = new() { Id = 1 };
+        else call.Hangup = new() { Id = 1 };
         if (mode == 2) call.Hangup.Type = CallMessage.Types.Hangup.Types.Type.HangupNormal;
-        Check(new() { CallMessage = call }, valid);
+        Check(new() { CallMessage = call }, valid, new Envelope());
     }
 
     private static Envelope MakeEnvelope() => new()
@@ -326,6 +357,9 @@ public sealed class EnvelopeContentValidatorTests
         CiphertextMessageType type = CiphertextMessageType.Whisper)
     {
         var result = EnvelopeContentValidator.Validate(envelope ?? MakeEnvelope(), content, LocalAci, type);
-        Assert.AreEqual(expected, result is EnvelopeContentValidator.Result.Valid, result.ToString());
+        if (expected)
+            Assert.IsInstanceOfType<EnvelopeContentValidator.Result.Valid>(result);
+        else
+            Assert.IsInstanceOfType<EnvelopeContentValidator.Result.Invalid>(result);
     }
 }
