@@ -359,23 +359,38 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("invalid pointer", "data pointer: FilePointer.locatorInfo is missing")]
     public void StickerMessageFields(string variant, string? error)
     {
-        var sticker = new Sticker { PackId = ByteString.CopyFrom(new byte[16]), PackKey = ByteString.CopyFrom(new byte[32]),
-            StickerId = 2, Emoji = "sticker", Data = MakePointer() };
+        var sticker = new Sticker { PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)0x22, 16).ToArray()),
+            PackKey = ByteString.CopyFrom(Enumerable.Repeat((byte)0x11, 32).ToArray()), StickerId = 9988, Data = new FilePointer { LocatorInfo = new() } };
         var message = new StickerMessage { Sticker = sticker, Reactions = { MakeReaction() } };
         switch (variant)
         {
             case "empty reactions": message.Reactions.Clear(); break;
             case "invalid reaction": message.Reactions.Add(new Reaction()); break;
             case "missing sticker": message.Sticker = null; break;
-            case "invalid key": sticker.PackKey = ByteString.CopyFrom(new byte[45]); break;
+            case "invalid key": sticker.PackKey = ByteString.CopyFrom(Enumerable.Repeat((byte)0xaa, 45).ToArray()); break;
             case "missing key": sticker.PackKey = ByteString.Empty; break;
-            case "invalid pack ID": sticker.PackId = ByteString.CopyFrom(new byte[3]); break;
+            case "invalid pack ID": sticker.PackId = ByteString.CopyFrom(new byte[] { 123, 123, 123 }); break;
             case "unknown sticker ID": sticker.StickerId = 555555; break;
             case "unknown pack ID": sticker.PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)0xff, 16).ToArray()); break;
             case "no pointer": sticker.Data = null; break;
             case "invalid pointer": sticker.Data = new FilePointer(); break;
         }
-        Check(() => new MessageRules(Recipients()).Sticker(message), error);
+        var rules = new MessageRules(Recipients());
+        if (error is not null)
+        {
+            Check(() => rules.Sticker(message), error);
+            return;
+        }
+        var item = JsonSerializer.SerializeToElement(rules.Sticker(message)).GetProperty("Sticker");
+        var parsed = item.GetProperty("sticker");
+        Assert.AreEqual(new string(variant == "unknown pack ID" ? 'f' : '2', 32), parsed.GetProperty("pack_id").GetString());
+        Assert.AreEqual(new string('1', 64), parsed.GetProperty("pack_key").GetString());
+        Assert.AreEqual(variant == "unknown sticker ID" ? 555555U : 9988U, parsed.GetProperty("sticker_id").GetUInt32());
+        Assert.AreEqual(JsonValueKind.Null, parsed.GetProperty("emoji").ValueKind);
+        var pointer = parsed.GetProperty("data");
+        Assert.AreEqual("Invalid", pointer.GetProperty("locator_info").GetString());
+        Assert.IsTrue(pointer.EnumerateObject().Where(field => field.Name != "locator_info").All(field => field.Value.ValueKind == JsonValueKind.Null));
+        Assert.AreEqual(message.Reactions.Count, item.GetProperty("reactions").GetProperty("reactions").GetArrayLength());
     }
 
     /// <summary>Checks key validation for installed and hidden sticker packs.</summary>
@@ -387,15 +402,19 @@ public sealed partial class BackupUpdatePayloadTests
     public void StickerPackKeys(int length, bool hidden)
     {
         var rules = new StickerRules();
-        var pack = new StickerPack { PackId = ByteString.CopyFrom(new byte[16]), PackKey = ByteString.CopyFrom(new byte[length]) };
+        var pack = new StickerPack { PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)0x22, 16).ToArray()),
+            PackKey = ByteString.CopyFrom(Enumerable.Repeat(length == 32 ? (byte)0x11 : (byte)0xaa, length).ToArray()) };
         if (length == 32)
         {
             rules.Add(pack, hidden);
-            Assert.HasCount(1, hidden ? rules.Hidden.ToArray() : rules.Installed.ToArray());
+            var stored = JsonSerializer.SerializeToElement((hidden ? rules.Hidden : rules.Installed).Single());
+            Assert.AreEqual(new string('2', 32), stored[0].GetString());
+            Assert.AreEqual(new string('1', 64), stored[1].GetProperty("key").GetString());
         }
         else
         {
             var error = Assert.ThrowsExactly<BackupException>(() => rules.Add(pack, hidden));
+            Assert.AreEqual(BackupError.BackupValidation, error.Error);
             StringAssert.Contains(error.Message, "key is invalid");
         }
     }
@@ -404,10 +423,11 @@ public sealed partial class BackupUpdatePayloadTests
     [TestMethod]
     [DataRow("valid", null)]
     [DataRow("empty", null)]
+    [DataRow("zero sticker ID", null)]
     [DataRow("at limit", null)]
-    [DataRow("over limit", "more than the maximum of 500")]
-    [DataRow("check limit first", "more than the maximum of 500")]
-    [DataRow("duplicate", "is in the list more than once")]
+    [DataRow("over limit", "501 favorite stickers is more than the maximum of 500")]
+    [DataRow("check limit first", "501 favorite stickers is more than the maximum of 500")]
+    [DataRow("duplicate", "sticker 1 from pack PackId([34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34]) is in the list more than once")]
     [DataRow("same sticker different pack", null)]
     [DataRow("invalid ID", "favorite sticker 1: pack ID is invalid")]
     [DataRow("missing ID", "favorite sticker 1: pack ID is invalid")]
@@ -418,50 +438,69 @@ public sealed partial class BackupUpdatePayloadTests
     {
         var rules = new StickerRules();
         var list = new FavoriteStickerList();
-        static FavoriteStickerList.Types.FavoriteSticker Make(uint id, ulong at) => new()
+        const ulong favored = 1_700_000_000_000;
+        static FavoriteStickerList.Types.FavoriteSticker Make(uint id) => new()
         {
-            PackId = ByteString.CopyFrom(new byte[16]), PackKey = ByteString.CopyFrom(new byte[32]), StickerId = id,
-            FavoritedAtTimestamp = at,
+            PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)0x22, 16).ToArray()),
+            PackKey = ByteString.CopyFrom(Enumerable.Repeat((byte)0x11, 32).ToArray()), StickerId = id, FavoritedAtTimestamp = favored,
         };
         if (variant is "at limit" or "over limit" or "check limit first")
         {
             int count = variant == "at limit" ? 500 : 501;
-            list.FavoriteSticker.AddRange(Enumerable.Range(0, count).Select(i => Make((uint)i, Recorded + (ulong)i)));
+            list.FavoriteSticker.AddRange(Enumerable.Range(0, count).Select(i => Make((uint)i)));
             if (variant == "check limit first")
-                list.FavoriteSticker[0].PackId = ByteString.Empty;
+                foreach (var sticker in list.FavoriteSticker)
+                {
+                    sticker.PackId = ByteString.Empty;
+                    sticker.StickerId = 9988;
+                }
         }
         else if (variant != "empty")
         {
-            var second = Make(2, Recorded + 2);
-            var first = Make(1, Recorded);
-            list.FavoriteSticker.AddRange([second, first]);
+            var first = Make(1);
+            var second = Make(2);
+            list.FavoriteSticker.AddRange([first, second]);
             switch (variant)
             {
-                case "duplicate": first.StickerId = second.StickerId; break;
-                case "same sticker different pack":
-                    first.StickerId = second.StickerId;
-                    first.PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray());
+                case "duplicate":
+                    var duplicate = Make(1);
+                    duplicate.PackKey = ByteString.CopyFrom(Enumerable.Repeat((byte)0x44, 32).ToArray());
+                    list.FavoriteSticker.Add(duplicate);
                     break;
-                case "invalid ID": first.PackId = ByteString.CopyFrom(new byte[3]); break;
-                case "missing ID": first.PackId = ByteString.Empty; break;
-                case "invalid key": first.PackKey = ByteString.CopyFrom(new byte[5]); break;
-                case "missing key": first.PackKey = ByteString.Empty; break;
-                case "invalid time": first.FavoritedAtTimestamp = TooLate; break;
+                case "same sticker different pack":
+                    var independent = Make(1);
+                    independent.PackId = ByteString.CopyFrom(Enumerable.Repeat((byte)0x33, 16).ToArray());
+                    list.FavoriteSticker.Add(independent);
+                    break;
+                case "zero sticker ID": first.StickerId = 0; break;
+                case "invalid ID": second.PackId = ByteString.CopyFrom(new byte[] { 123, 123, 123 }); break;
+                case "missing ID": second.PackId = ByteString.Empty; break;
+                case "invalid key": second.PackKey = ByteString.CopyFrom(Enumerable.Repeat((byte)0xaa, 45).ToArray()); break;
+                case "missing key": second.PackKey = ByteString.Empty; break;
+                case "invalid time": second.FavoritedAtTimestamp = TooLate; break;
             }
         }
         if (error is null)
         {
             rules.AddFavorites(list);
             Assert.AreEqual(list.FavoriteSticker.Count, rules.Favorites.Length);
-            if (variant == "valid")
+            if (variant is "valid" or "zero sticker ID" or "same sticker different pack")
             {
                 var canonical = JsonSerializer.SerializeToElement(rules.Favorites);
-                Assert.AreEqual(1u, canonical[0].GetProperty("sticker_id").GetUInt32());
+                Assert.AreEqual(variant == "zero sticker ID" ? 0u : 1u, canonical[0].GetProperty("sticker_id").GetUInt32());
                 Assert.AreEqual(2u, canonical[1].GetProperty("sticker_id").GetUInt32());
+                if (variant == "same sticker different pack")
+                    Assert.AreEqual(1u, canonical[2].GetProperty("sticker_id").GetUInt32());
+                foreach (var sticker in canonical.EnumerateArray())
+                    Assert.AreEqual(favored, sticker.GetProperty("favorited_at").GetUInt64());
             }
         }
         else
-            StringAssert.Contains(Assert.ThrowsExactly<BackupException>(() => rules.AddFavorites(list)).Message, error);
+        {
+            var failure = Assert.ThrowsExactly<BackupException>(() => rules.AddFavorites(list));
+            Assert.AreEqual(BackupError.BackupValidation, failure.Error);
+            StringAssert.Contains(failure.Message, error);
+        }
     }
 
     /// <summary>Validates the fields in a shared contact and its optional avatar.</summary>

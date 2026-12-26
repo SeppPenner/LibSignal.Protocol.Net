@@ -1525,14 +1525,14 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_favorite_sticker_list` | open | Body comparison pending. |
-| `empty_list_is_valid` | open | Body comparison pending. |
-| `sticker_count` | open | Body comparison pending. |
-| `too_many_is_checked_before_stickers` | open | Body comparison pending. |
-| `rejects_duplicate_sticker` | open | Body comparison pending. |
-| `same_sticker_id_in_different_packs_is_not_a_duplicate` | open | Body comparison pending. |
-| `invalid_sticker_reports_index` | open | Body comparison pending. |
-| `favorite_sticker` | open | Body comparison pending. |
+| `valid_favorite_sticker_list` | ported | `BackupUpdatePayloadTests.FavoriteStickerFields` checks the original ordered IDs 1 and 2, both with timestamp 1700000000000. |
+| `empty_list_is_valid` | covered | `BackupUpdatePayloadTests.FavoriteStickerFields` accepts a default list and keeps zero stickers. |
+| `sticker_count` | ported | `BackupUpdatePayloadTests.FavoriteStickerFields` checks the original 500 and 501 distinct sequential sticker IDs and the exact over-limit count. |
+| `too_many_is_checked_before_stickers` | ported | `BackupUpdatePayloadTests.FavoriteStickerFields` uses 501 invalid duplicate stickers with empty pack IDs and checks the limit error occurs first. |
+| `rejects_duplicate_sticker` | ported | `BackupUpdatePayloadTests.FavoriteStickerFields` adds sticker 1 again with a different pack key and checks the exact duplicate pack and sticker diagnostic. |
+| `same_sticker_id_in_different_packs_is_not_a_duplicate` | ported | `BackupUpdatePayloadTests.FavoriteStickerFields` adds sticker 1 under the original 0x33-filled 16-byte pack ID and checks all three survive. |
+| `invalid_sticker_reports_index` | ported | `BackupUpdatePayloadTests.FavoriteStickerFields` clears the second sticker's key and checks index 1 and its reason. |
+| `favorite_sticker` | ported | `BackupUpdatePayloadTests.FavoriteStickerFields` checks all seven variants for ID, key, zero sticker ID and oversized time through the single-sticker validation path within the list. |
 
 ### `rust/message-backup/src/backup/file.rs`
 
@@ -1599,10 +1599,10 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_sticker_pack` | open | Body comparison pending. |
-| `sticker_pack` | open | Body comparison pending. |
-| `valid_message_sticker` | open | Body comparison pending. |
-| `message_sticker` | open | Body comparison pending. |
+| `valid_sticker_pack` | ported | `BackupUpdatePayloadTests.StickerPackKeys` checks the original pack ID and all 32 retained key bytes. |
+| `sticker_pack` | ported | `BackupUpdatePayloadTests.StickerPackKeys` checks the original 45-byte and absent key failures against the same pack identifier. |
+| `valid_message_sticker` | ported | `BackupUpdatePayloadTests.StickerMessageFields` checks the exact pack ID, key, sticker ID 9988, absent emoji and minimal file pointer. |
+| `message_sticker` | ported | `BackupUpdatePayloadTests.StickerMessageFields` checks all seven original mutations for invalid and missing keys, unknown IDs, missing pointer and invalid pointer. |
 
 ### `rust/message-backup/src/backup/time.rs`
 
