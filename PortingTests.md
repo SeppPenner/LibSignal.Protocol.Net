@@ -1548,8 +1548,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_notification_profile` | open | Body comparison pending. |
-| `profile` | open | Body comparison pending. |
+| `valid_notification_profile` | ported | `BackupUpdatePayloadTests.NotificationProfileFields` compares all original attributes, including profile ID, timestamps, schedule, weekday selection and original allowed contact. |
+| `profile` | ported | `BackupUpdatePayloadTests.NotificationProfileFields` checks all twenty original mutations, including the variation-selector emoji, both clock fields, missing or duplicate days, exact member kinds and ID lengths. |
 
 ### `rust/message-backup/src/backup/recipient/group/members.rs`
 

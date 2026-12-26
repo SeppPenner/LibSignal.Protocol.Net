@@ -208,7 +208,7 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("no name", "missing name")]
     [DataRow("emoji", null)]
     [DataRow("empty emoji", "emoji is present but empty")]
-    [DataRow("transparent", "color was not opaque")]
+    [DataRow("transparent", "color was not opaque (ARGB 0x00000000)")]
     [DataRow("midnight", null)]
     [DataRow("2400", "invalid 24-hour clock time 2400")]
     [DataRow("5000", "invalid 24-hour clock time 5000")]
@@ -221,19 +221,20 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("self member", "member RecipientId(1)")]
     [DataRow("deleted member", "member RecipientId(6)")]
     [DataRow("duplicate member", "appears multiple times")]
-    [DataRow("unknown member", "member RecipientId(99) is unknown")]
+    [DataRow("unknown member", "member RecipientId(1000) is unknown")]
     [DataRow("invalid timestamp", "NotificationProfile.createdAtMs")]
     [DataRow("no ID", "missing id for profile")]
     [DataRow("bad ID", "id is invalid (not 16 bytes)")]
     public void NotificationProfileFields(string variant, string? error)
     {
-        var profile = new NotificationProfile { Name = "test profile", Color = 0xff123456, CreatedAtMs = Recorded,
-            ScheduleStartTime = 930, ScheduleEndTime = 1730, Id = ByteString.CopyFrom(new byte[16]),
-            ScheduleDaysEnabled = { Day.Wednesday, Day.Monday }, AllowedMembers = { 2uL, 3uL } };
+        var profile = new NotificationProfile { Name = "Test", Color = 0xffff0000, CreatedAtMs = ReferenceTimestamp,
+            AllowAllCalls = true, AllowAllMentions = true, ScheduleEnabled = true, ScheduleStartTime = 1320, ScheduleEndTime = 1320,
+            Id = ByteString.CopyFrom(Enumerable.Repeat((byte)0xa1, 16).ToArray()),
+            ScheduleDaysEnabled = { Day.Wednesday, Day.Monday }, AllowedMembers = { 2uL } };
         switch (variant)
         {
             case "no name": profile.Name = ""; break;
-            case "emoji": profile.Emoji = "⭕"; break;
+            case "emoji": profile.Emoji = "⭕️"; break;
             case "empty emoji": profile.Emoji = ""; break;
             case "transparent": profile.Color = 0; break;
             case "midnight": profile.ScheduleStartTime = 0; break;
@@ -242,23 +243,45 @@ public sealed partial class BackupUpdatePayloadTests
             case "start minutes": profile.ScheduleStartTime = 1170; break;
             case "end minutes": profile.ScheduleEndTime = 1170; break;
             case "no weekdays": profile.ScheduleDaysEnabled.Clear(); break;
-            case "invalid weekday": profile.ScheduleDaysEnabled.Add(default(Day)); break;
+            case "invalid weekday": profile.ScheduleDaysEnabled[1] = default; break;
             case "duplicate weekday": profile.ScheduleDaysEnabled.Add(Day.Monday); break;
             case "no members": profile.AllowedMembers.Clear(); break;
-            case "self member": profile.AllowedMembers.Add(1); break;
-            case "deleted member": profile.AllowedMembers.Add(6); break;
+            case "self member": profile.AllowedMembers[0] = 1; break;
+            case "deleted member": profile.AllowedMembers[0] = 6; break;
             case "duplicate member": profile.AllowedMembers.Add(2); break;
-            case "unknown member": profile.AllowedMembers.Add(99); break;
+            case "unknown member": profile.AllowedMembers[0] = 1000; break;
             case "invalid timestamp": profile.CreatedAtMs = TooLate; break;
             case "no ID": profile.Id = ByteString.Empty; break;
-            case "bad ID": profile.Id = ByteString.CopyFrom(new byte[15]); break;
+            case "bad ID": profile.Id = ByteString.CopyFrom(Enumerable.Repeat((byte)0xa1, 15).ToArray()); break;
         }
-        Check(() =>
+        var recipients = Recipients();
+        var rules = new PreferenceRules(recipients);
+        object Parse()
         {
-            var rules = new PreferenceRules(Recipients());
             rules.Add(profile);
             return rules.Profiles.Single();
-        }, error);
+        }
+        if (error is not null)
+        {
+            Check(Parse, error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(Parse());
+        Assert.AreEqual("Test", result.GetProperty("name").GetString());
+        Assert.AreEqual(variant == "emoji" ? "⭕️" : null, result.GetProperty("emoji").GetString());
+        Assert.AreEqual(0xffff0000U, result.GetProperty("color").GetUInt32());
+        Assert.AreEqual(ReferenceTimestamp, result.GetProperty("created_at").GetUInt64());
+        Assert.IsTrue(result.GetProperty("allow_all_calls").GetBoolean());
+        Assert.IsTrue(result.GetProperty("allow_all_mentions").GetBoolean());
+        Assert.IsTrue(result.GetProperty("enabled").GetBoolean());
+        Assert.AreEqual(variant == "midnight" ? 0U : 1320U, result.GetProperty("start_time").GetUInt32());
+        Assert.AreEqual(1320U, result.GetProperty("end_time").GetUInt32());
+        CollectionAssert.AreEqual(variant == "no weekdays" ? Array.Empty<string>() : new[] { "Monday", "Wednesday" },
+            result.GetProperty("days_enabled").EnumerateArray().Select(day => day.GetString()).ToArray());
+        string[] members = result.GetProperty("allowed_members").EnumerateArray().Select(member => member.GetRawText()).ToArray();
+        CollectionAssert.AreEqual(variant == "no members" ? Array.Empty<string>() : new[] { JsonSerializer.Serialize(recipients.Find(2)!.Comparable) }, members);
+        CollectionAssert.AreEqual(Enumerable.Repeat(0xa1, 16).ToArray(),
+            result.GetProperty("id").EnumerateArray().Select(value => value.GetInt32()).ToArray());
     }
 
     /// <summary>Checks fixed and contemporary timestamps in milliseconds and commonly confused units.</summary>
