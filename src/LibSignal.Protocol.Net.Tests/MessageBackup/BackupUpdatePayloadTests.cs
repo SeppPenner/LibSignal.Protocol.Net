@@ -223,8 +223,29 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow(5, "admin id is not self nor contact")]
     [DataRow(6, null)]
     [DataRow(99, "unknown admin id")]
-    public void AdminDeleted(int recipient, string? error) => Check(
-        () => new MessageRules(Recipients()).AdminDeleted(new AdminDeletedMessage { AdminId = (ulong)recipient }), error);
+    public void AdminDeleted(int recipient, string? error)
+    {
+        var rules = new MessageRules(Recipients());
+        object Parse() => rules.AdminDeleted(new AdminDeletedMessage { AdminId = (ulong)recipient });
+        if (error is not null)
+        {
+            string separator = recipient == 99 ? " " : ": ";
+            Check(Parse, $"{error}{separator}RecipientId({recipient})");
+            return;
+        }
+
+        var actual = JsonSerializer.SerializeToElement(Parse()).GetProperty("AdminDeleted");
+        var admin = actual.GetProperty("admin");
+        if (recipient == 1)
+        {
+            Assert.AreEqual(JsonValueKind.Null, admin.GetProperty("Self_").GetProperty("avatar_color").ValueKind);
+            Assert.AreEqual(JsonValueKind.Null, actual.GetProperty("_limit_construction_to_module").ValueKind);
+        }
+        else if (recipient == 2)
+            Assert.AreEqual("00000000-0000-0000-0000-000000000000", admin.GetProperty("Contact").GetProperty("aci").GetString());
+        else
+            Assert.AreEqual("DeletedContact", admin.GetString());
+    }
 
     /// <summary>Checks inline text, attachment and long text combinations.</summary>
     [TestMethod]

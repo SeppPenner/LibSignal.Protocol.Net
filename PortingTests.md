@@ -1342,8 +1342,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `admin_deleted_message` | open | Body comparison pending. |
-| `admin_deleted_message_success` | open | Body comparison pending. |
+| `admin_deleted_message` | ported | `BackupUpdatePayloadTests.AdminDeleted` checks self, contact and deleted-contact success and rejects the missing, group, call-link and release-notes recipients with the original error category and recipient ID. |
+| `admin_deleted_message_success` | ported | `BackupUpdatePayloadTests.AdminDeleted` checks that the valid fixture projects the self recipient as the deleting admin. |
 
 ### `rust/message-backup/src/backup/chat/chat_style.rs`
 
