@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
@@ -62,8 +63,20 @@ public sealed record KeyTransparencyAccount(KeyMonitoringState Aci, KeyMonitorin
 /// <param name="MissingUsernameHash">Whether the service omitted a requested username hash proof.</param>
 public sealed record KeyTransparencySearchResult(KeyTransparencyAccount Account, bool MissingPhone, bool MissingUsernameHash);
 
+internal interface IKeyTransparencyQueries
+{
+    Task<VerifiedTreeHead> GetDistinguishedAsync(VerifiedTreeHead? last, CancellationToken cancellationToken);
+
+    Task<KeyTransparencySearchResult> SearchAsync(Aci aci, PublicKey key, VerifiedTreeHead distinguished,
+        KeyTransparencyPhone? phone, ReadOnlyMemory<byte>? usernameHash, KeyTransparencyAccount? previous,
+        CancellationToken cancellationToken);
+
+    Task<KeyTransparencyAccount> MonitorAsync(Aci aci, KeyTransparencyAccount account, VerifiedTreeHead distinguished,
+        E164? phone, ReadOnlyMemory<byte>? usernameHash, CancellationToken cancellationToken);
+}
+
 /// <summary>Fetches and verifies key transparency responses over an unauthenticated chat connection.</summary>
-public sealed class ChatKeyTransparency
+public sealed class ChatKeyTransparency : IKeyTransparencyQueries
 {
     private const string GrpcPath = "/kt_query.KeyTransparencyQueryService/";
     private readonly ChatConnection chat;
@@ -301,23 +314,30 @@ public sealed class ChatKeyTransparency
     }
 
     /// <summary>Refreshes the distinguished head as needed, monitors familiar mappings, and searches for new or changed ones.</summary>
-    public async Task<(KeyTransparencySearchResult Result, StoredTreeHead Distinguished)> CheckAsync(Aci aci, PublicKey identityKey,
+    public Task<(KeyTransparencySearchResult Result, StoredTreeHead Distinguished)> CheckAsync(Aci aci, PublicKey identityKey,
         KeyTransparencyPhone? phone = null, ReadOnlyMemory<byte>? usernameHash = null, KeyTransparencyAccount? previous = null,
         StoredTreeHead? storedDistinguished = null, bool selfCheck = false, bool phoneDiscoverable = true,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        CheckAsync(this, clock, aci, identityKey, phone, usernameHash, previous, storedDistinguished,
+            selfCheck, phoneDiscoverable, cancellationToken);
+
+    internal static async Task<(KeyTransparencySearchResult Result, StoredTreeHead Distinguished)> CheckAsync(
+        IKeyTransparencyQueries queries, TimeProvider clock, Aci aci, PublicKey identityKey,
+        KeyTransparencyPhone? phone, ReadOnlyMemory<byte>? usernameHash, KeyTransparencyAccount? previous,
+        StoredTreeHead? storedDistinguished, bool selfCheck, bool phoneDiscoverable, CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
         VerifiedTreeHead? baseline = storedDistinguished is null ? null : VerifiedTreeHead.FromStored(storedDistinguished);
         bool refresh = storedDistinguished is null ||
             Math.Max(0, now.ToUnixTimeMilliseconds() - (decimal)storedDistinguished.StoredAtMs) > (decimal)TimeSpan.FromDays(14).TotalMilliseconds;
         VerifiedTreeHead distinguished = refresh
-            ? await GetDistinguishedAsync(baseline, cancellationToken).ConfigureAwait(false)
+            ? await queries.GetDistinguishedAsync(baseline, cancellationToken).ConfigureAwait(false)
             : baseline!;
         KeyTransparencySearchResult result;
         if (previous is null || !previous.Aci.SearchKey.Equals(AciKey(aci)))
         {
-            result = await SearchAsync(aci, identityKey, distinguished, phone, usernameHash,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            result = await queries.SearchAsync(aci, identityKey, distinguished, phone, usernameHash, previous: null, cancellationToken)
+                .ConfigureAwait(false);
         }
         else
         {
@@ -328,37 +348,77 @@ public sealed class ChatKeyTransparency
                 Phone = monitorPhone ? previous.Phone : null,
                 UsernameHash = monitorUser ? previous.UsernameHash : null,
             };
-            var monitored = await MonitorAsync(aci, selected, distinguished, monitorPhone ? phone!.Number : null,
-                monitorUser ? usernameHash : null, cancellationToken).ConfigureAwait(false);
-            bool changed = monitored.Aci.GreatestVersion != selected.Aci.GreatestVersion ||
-                monitored.Phone?.GreatestVersion != selected.Phone?.GreatestVersion ||
-                monitored.UsernameHash?.GreatestVersion != selected.UsernameHash?.GreatestVersion;
-            if (changed && selfCheck)
-                throw new KeyTransparencyException("A key version changed during self-monitoring.");
-
-            var searchPhone = changed || !monitorPhone ? phone : null;
-            var searchUser = changed || !monitorUser ? usernameHash : null;
-            if (changed || searchPhone is not null || searchUser.HasValue)
-            {
-                result = await SearchAsync(aci, identityKey, distinguished, searchPhone, searchUser, monitored, cancellationToken)
-                    .ConfigureAwait(false);
-                if (!changed)
-                    result = result with { Account = result.Account with
-                    {
-                        Aci = monitored.Aci,
-                        Phone = monitorPhone ? monitored.Phone : result.Account.Phone,
-                        UsernameHash = monitorUser ? monitored.UsernameHash : result.Account.UsernameHash,
-                    } };
-            }
-            else
-            {
-                result = new KeyTransparencySearchResult(monitored, false, false);
-            }
+            result = await MonitorThenSearchAsync(queries, aci, identityKey, distinguished, selected,
+                (monitorPhone ? phone : null, monitorUser ? usernameHash : null),
+                (monitorPhone ? null : phone, monitorUser ? null : usernameHash), selfCheck, cancellationToken).ConfigureAwait(false);
         }
 
         if (selfCheck && !phoneDiscoverable)
             result = result with { MissingPhone = false };
         return (result, refresh ? distinguished.ToStored(now) : storedDistinguished!.Clone());
+    }
+
+    internal static async Task<KeyTransparencySearchResult> MonitorThenSearchAsync(IKeyTransparencyQueries queries,
+        Aci aci, PublicKey identityKey, VerifiedTreeHead distinguished, KeyTransparencyAccount previous,
+        (KeyTransparencyPhone? Phone, ReadOnlyMemory<byte>? Username) monitor,
+        (KeyTransparencyPhone? Phone, ReadOnlyMemory<byte>? Username) search, bool selfCheck, CancellationToken cancellationToken)
+    {
+        Trace.TraceInformation("Stored versions: {0}", FormatVersions(previous.Aci.GreatestVersion,
+            previous.Phone?.GreatestVersion, previous.UsernameHash?.GreatestVersion));
+        var monitored = await queries.MonitorAsync(aci, previous, distinguished, monitor.Phone?.Number,
+            monitor.Username, cancellationToken).ConfigureAwait(false);
+        Trace.TraceInformation("Updated versions: {0}", FormatVersions(monitored.Aci.GreatestVersion,
+            monitored.Phone?.GreatestVersion, monitored.UsernameHash?.GreatestVersion));
+        if (monitored.Aci.GreatestVersion < previous.Aci.GreatestVersion ||
+            monitored.Phone?.GreatestVersion < previous.Phone?.GreatestVersion ||
+            monitored.UsernameHash?.GreatestVersion < previous.UsernameHash?.GreatestVersion)
+            throw new KeyTransparencyException("A monitored key version decreased.");
+
+        bool changed = monitored.Aci.GreatestVersion > previous.Aci.GreatestVersion ||
+            monitored.Phone?.GreatestVersion > previous.Phone?.GreatestVersion ||
+            monitored.UsernameHash?.GreatestVersion > previous.UsernameHash?.GreatestVersion;
+        if (changed && selfCheck)
+            throw new KeyTransparencyException("A key version changed during self-monitoring.");
+
+        monitored = MergeAccounts(previous, monitored, preserveAci: false);
+        if (changed || search.Phone is not null || search.Username.HasValue)
+        {
+            return await SearchAfterMonitorAsync(queries, aci, identityKey, distinguished,
+                search.Phone ?? (changed ? monitor.Phone : null), search.Username ?? (changed ? monitor.Username : null),
+                monitored, changed, cancellationToken).ConfigureAwait(false);
+        }
+        return new KeyTransparencySearchResult(monitored, false, false);
+    }
+
+    internal static string FormatVersions(uint? aci, uint? phone, uint? username)
+    {
+        static string Format(uint? version) => version?.ToString(CultureInfo.InvariantCulture) ?? "_";
+        return $"[aci: {Format(aci)}, e164: {Format(phone)}, username_hash: {Format(username)}]";
+    }
+
+    internal static async Task<KeyTransparencySearchResult> SearchAfterMonitorAsync(IKeyTransparencyQueries queries,
+        Aci aci, PublicKey identityKey, VerifiedTreeHead distinguished, KeyTransparencyPhone? phone,
+        ReadOnlyMemory<byte>? usernameHash, KeyTransparencyAccount monitored, bool changed, CancellationToken cancellationToken)
+    {
+        var result = await queries.SearchAsync(aci, identityKey, distinguished, phone, usernameHash, monitored,
+            cancellationToken).ConfigureAwait(false);
+        var merged = MergeAccounts(monitored, result.Account, preserveAci: !changed);
+        if (changed)
+            merged = merged with
+            {
+                Phone = result.MissingPhone ? null : merged.Phone,
+                UsernameHash = result.MissingUsernameHash ? null : merged.UsernameHash,
+            };
+        return result with { Account = merged };
+    }
+
+    internal static KeyTransparencyAccount MergeAccounts(KeyTransparencyAccount earlier, KeyTransparencyAccount later,
+        bool preserveAci)
+    {
+        if (later.TreeHead.Size < earlier.TreeHead.Size)
+            throw new KeyTransparencyException("The monitored account tree size decreased.");
+        return new KeyTransparencyAccount(preserveAci ? earlier.Aci : later.Aci, later.Phone ?? earlier.Phone,
+            later.UsernameHash ?? earlier.UsernameHash, later.TreeHead);
     }
 
     private async Task<T> CallWebSocketAsync<T>(HttpMethod method, string path, ReadOnlyMemory<byte>? body,

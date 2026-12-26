@@ -19,6 +19,8 @@ Change history
 
   Distinguish a missing gRPC username link response from a truncated encrypted username.
 
+  Preserve verified key transparency mappings across monitor and search. Remove mappings reported missing after a verified version change, and reject decreasing versions or tree sizes.
+
   Distinguish malformed profile padding, and identify which encrypted legacy field failed to decode.
 
   Deliver server-initiated chat requests with a response callback. Preserve absent bodies and the peer's close classification for subsequent sends.

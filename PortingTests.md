@@ -31,45 +31,45 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `parameters_merge_with_prefers_other_optionals_and_self_aci` | open | Body comparison pending. |
-| `post_monitor_action_plan_self_version_change_is_error` | open | Body comparison pending. |
-| `post_monitor_action_plan_version_change_merges_parameters` | open | Body comparison pending. |
-| `post_monitor_action_plan_without_optional_search_keys` | open | Body comparison pending. |
-| `post_monitor_action_plan_no_version_change_uses_search_with_optional_search_keys` | open | Body comparison pending. |
-| `post_monitor_action_execute_removes_missing_fields_if_version_changed` | open | Body comparison pending. |
-| `post_monitor_action_execute_search_err` | open | Body comparison pending. |
-| `post_monitor_action_execute_respects_preserve_aci_flag` | open | Body comparison pending. |
-| `check_monitor_error_is_returned` | open | Body comparison pending. |
-| `check_no_version_change_search_error_is_returned` | open | Body comparison pending. |
-| `check_with_version_change_search_error_is_returned` | open | Body comparison pending. |
-| `check_no_search_needed` | open | Body comparison pending. |
-| `action_plan_no_changes` | open | Body comparison pending. |
-| `action_plan_aci_change` | open | Body comparison pending. |
-| `action_plan_no_stored_account_data` | open | Body comparison pending. |
-| `action_plan_optional_fields` | open | Body comparison pending. |
-| `action_execute_search_only` | open | Body comparison pending. |
-| `action_execute_monitor_only` | open | Body comparison pending. |
-| `monitor_then_search_monitor_err` | open | Body comparison pending. |
-| `monitor_then_search_version_change_should_search_for_other` | open | Body comparison pending. |
-| `monitor_then_search_version_change_should_fail_for_self` | open | Body comparison pending. |
-| `monitor_then_search_updated_e164` | open | Body comparison pending. |
-| `monitor_then_search_version_change_and_new_field` | open | Body comparison pending. |
-| `monitor_then_search_passes_stored_account_data_to_search` | open | Body comparison pending. |
-| `monitor_then_search_learned_username_hash_preserves_monitored_e164` | open | Body comparison pending. |
-| `merge_account_data_preserves_or_overwrites_aci_based_on_flag` | open | Body comparison pending. |
-| `merge_account_data_does_not_replace_some_with_none` | open | Body comparison pending. |
-| `merge_account_data_uses_later_optional` | open | Body comparison pending. |
-| `merge_account_data_prefers_latest_tree_head` | open | Body comparison pending. |
-| `modal_search_missing_e164` | open | Body comparison pending. |
-| `check_updates_distinguished_when_its_unknown` | open | Body comparison pending. |
-| `check_does_not_update_distinguished_when_its_recent` | open | Body comparison pending. |
-| `check_propagates_distinguished_update_failure` | open | Body comparison pending. |
-| `is_too_old_for_values_in_the_past` | open | Body comparison pending. |
-| `is_too_old_value_in_the_future` | open | Body comparison pending. |
-| `select_baseline_tree_head_no_stored_head_continues_with_none` | open | Body comparison pending. |
-| `select_baseline_tree_head_too_old_continues_with_tree_head` | open | Body comparison pending. |
-| `select_baseline_tree_head_recent_breaks_with_tree_head` | open | Body comparison pending. |
-| `search_versions_as_short_string` | open | Body comparison pending. |
+| `parameters_merge_with_prefers_other_optionals_and_self_aci` | covered | `KeyTransparencyCheckTests.OriginalNewPhoneAfterVersionChange` checks the same ACI and the combined phone and username query when one comes from monitoring and the other is new. |
+| `post_monitor_action_plan_self_version_change_is_error` | covered | `KeyTransparencyCheckTests.OriginalSelfVersionChange` rejects an ACI bump for both phone-discoverability settings without invoking search. |
+| `post_monitor_action_plan_version_change_merges_parameters` | ported | `KeyTransparencyCheckTests.OriginalNewPhoneAfterVersionChange` checks both monitored and newly introduced values are sent in the single post-monitor search. |
+| `post_monitor_action_plan_without_optional_search_keys` | covered | `KeyTransparencyCheckTests.OriginalOptionalIdentifierPlan` checks the unset/unset row monitors once and performs no search. |
+| `post_monitor_action_plan_no_version_change_uses_search_with_optional_search_keys` | covered | `KeyTransparencyCheckTests.OriginalUpdatedPhone` checks the E.164-only search following an unchanged monitor. |
+| `post_monitor_action_execute_removes_missing_fields_if_version_changed` | ported | `KeyTransparencyCheckTests.OriginalSearchAfterMonitor` feeds the original populated identifiers with both proofs marked missing and checks both mappings are removed and their missing flags retained. |
+| `post_monitor_action_execute_search_err` | ported | `KeyTransparencyCheckTests.OriginalPostMonitorSearchError` feeds a search failure after the monitor succeeds and verifies it propagates unchanged. |
+| `post_monitor_action_execute_respects_preserve_aci_flag` | ported | `KeyTransparencyCheckTests.OriginalSearchAfterMonitor` checks both version-change flags select the correct ACI state from positions 1111 and 2222. |
+| `check_monitor_error_is_returned` | ported | `KeyTransparencyCheckTests.OriginalMonitorAndSearchFailures` checks monitor errors retain their identity and stop later operations. |
+| `check_no_version_change_search_error_is_returned` | ported | `KeyTransparencyCheckTests.OriginalMonitorAndSearchFailures` adds the original username after an unchanged monitor and preserves the search failure. |
+| `check_with_version_change_search_error_is_returned` | ported | `KeyTransparencyCheckTests.OriginalMonitorAndSearchFailures` increments the fixture's original ACI pointer and propagates the resulting search failure. |
+| `check_no_search_needed` | covered | `KeyTransparencyCheckTests.OriginalOptionalIdentifierPlan` checks the dropped/dropped row invokes only monitor and returns its result. |
+| `action_plan_no_changes` | covered | `KeyTransparencyCheckTests.OriginalOptionalIdentifierPlan` checks the unchanged/unchanged row monitors all three identifiers and preserves account state without a search. |
+| `action_plan_aci_change` | ported | `KeyTransparencyCheckTests.OriginalFreshSearchPlan` sets the stored ACI search key to the original empty bytes and checks the requested phone and username enter a fresh search without prior state. |
+| `action_plan_no_stored_account_data` | ported | `KeyTransparencyCheckTests.OriginalFreshSearchPlan` omits prior state and checks the search for all three requested identifiers. |
+| `action_plan_optional_fields` | ported | `KeyTransparencyCheckTests.OriginalOptionalIdentifierPlan` checks all 25 stored/requested combinations with the original contact, E.164 replacement and one-byte username replacement. |
+| `action_execute_search_only` | ported | `KeyTransparencyCheckTests.OriginalSearchOnlyResult` checks the exact success and propagated failure without requesting any optional identifiers. |
+| `action_execute_monitor_only` | covered | `KeyTransparencyCheckTests.OriginalOptionalIdentifierPlan` checks monitor-only execution with both optional identifiers unchanged. |
+| `monitor_then_search_monitor_err` | covered | `KeyTransparencyCheckTests.OriginalMonitorAndSearchFailures` checks the original monitor failure propagates and search never starts. |
+| `monitor_then_search_version_change_should_search_for_other` | ported | `KeyTransparencyCheckTests.OriginalContactVersionChange` independently increments each original mapping and checks all requested identifiers enter the single search, which returns the fixture account. |
+| `monitor_then_search_version_change_should_fail_for_self` | ported | `KeyTransparencyCheckTests.OriginalSelfVersionChange` independently increments the ACI, phone and username versions and checks each self-check stops with the verification failure. |
+| `monitor_then_search_updated_e164` | ported | `KeyTransparencyCheckTests.OriginalUpdatedPhone` checks self and contact modes, searches for E.164 and keeps the monitored ACI at 1111 over the search ACI at 2222. |
+| `monitor_then_search_version_change_and_new_field` | ported | `KeyTransparencyCheckTests.OriginalNewPhoneAfterVersionChange` increments the original ACI, introduces E.164 and verifies the returned account has the phone and no missing flags. |
+| `monitor_then_search_passes_stored_account_data_to_search` | ported | `KeyTransparencyCheckTests.OriginalMonitorPreservesUnreturnedState` checks the original monitor-only special case retains E.164 at 1111 and updates ACI, username and tree size to 2222. |
+| `monitor_then_search_learned_username_hash_preserves_monitored_e164` | ported | `KeyTransparencyCheckTests.OriginalLearnedUsernamePreservesPhone` checks a search for the new username preserves the monitored phone proof with no missing flags. |
+| `merge_account_data_preserves_or_overwrites_aci_based_on_flag` | ported | `KeyTransparencyCheckTests.OriginalMergeVerifiedState` checks both preservation flags use the expected ACI at 1111 or 2222. |
+| `merge_account_data_does_not_replace_some_with_none` | covered | `KeyTransparencyCheckTests.OriginalOptionalIdentifierPlan` checks that an unchanged E.164 or username survives when a search for the other identifier omits the monitored mapping. |
+| `merge_account_data_uses_later_optional` | covered | `KeyTransparencyCheckTests.OriginalMergeVerifiedState` checks a previously absent username is taken from the later account. `OriginalNewPhoneAfterVersionChange` checks a previously absent phone mapping is taken from search. |
+| `merge_account_data_prefers_latest_tree_head` | ported | `KeyTransparencyCheckTests.OriginalMergeVerifiedState` uses the original tree sizes 1111 and 2222 and checks the merged result has the later head. |
+| `modal_search_missing_e164` | ported | `KeyTransparencyCheckTests.OriginalMissingPhoneByMode` checks all three modes request the E.164 proof and only a nondiscoverable self-check clears its absence. |
+| `check_updates_distinguished_when_its_unknown` | ported | `KeyTransparencyCheckTests.OriginalDistinguishedHeadRefresh` passes no stored head, verifies refresh obtains the original root of 32 bytes set to 42, and checks search and persistence use it. |
+| `check_does_not_update_distinguished_when_its_recent` | ported | `KeyTransparencyCheckTests.OriginalDistinguishedHeadRefresh` sets the original 60-second age and verifies the refresh call is unnecessary and the stored head persists. |
+| `check_propagates_distinguished_update_failure` | ported | `KeyTransparencyCheckTests.OriginalDistinguishedFailure` checks the original error returns before search begins. |
+| `is_too_old_for_values_in_the_past` | ported | `KeyTransparencyCheckTests.OriginalDistinguishedHeadRefresh` checks now, six days, the exact 14-day boundary, and one millisecond beyond the boundary with a controlled clock. |
+| `is_too_old_value_in_the_future` | ported | `KeyTransparencyCheckTests.OriginalDistinguishedHeadRefresh` sets the stored timestamp one millisecond in the future and confirms the head remains usable. |
+| `select_baseline_tree_head_no_stored_head_continues_with_none` | covered | `KeyTransparencyCheckTests.OriginalDistinguishedHeadRefresh` checks refresh receives no baseline when no head was stored. |
+| `select_baseline_tree_head_too_old_continues_with_tree_head` | ported | `KeyTransparencyCheckTests.OriginalDistinguishedHeadRefresh` checks the original Unix epoch timestamp requires refresh with the existing tree head as its consistency baseline. |
+| `select_baseline_tree_head_recent_breaks_with_tree_head` | covered | `KeyTransparencyCheckTests.OriginalDistinguishedHeadRefresh` checks the recent head reaches search without refresh. |
+| `search_versions_as_short_string` | ported | `KeyTransparencyCheckTests.OriginalVersionDescription` compares the exact diagnostic for ACI 42, missing E.164 and username version 73. |
 
 ### `rust/net/chat/src/api/keytrans.rs`
 
