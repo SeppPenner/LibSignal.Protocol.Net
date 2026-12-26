@@ -8,6 +8,7 @@ using System.IO;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
+using Google.Protobuf;
 using LibSignal.Attest;
 
 namespace LibSignal.Net;
@@ -83,6 +84,13 @@ public sealed class EnclaveConnection : IAsyncDisposable
         {
             operation.Release();
         }
+    }
+
+    internal async Task<T> ExchangeAsync<T>(ReadOnlyMemory<byte> request, MessageParser<T> parser,
+        CancellationToken cancellationToken) where T : IMessage<T>
+    {
+        ReadOnlyMemory<byte> response = await ExchangeAsync(request, cancellationToken).ConfigureAwait(false);
+        return parser.ParseFrom(response.Span);
     }
 
     internal async ValueTask SendAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken)

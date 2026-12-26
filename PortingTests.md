@@ -790,9 +790,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `attested_connection_happy_path` | open | Body comparison pending. |
-| `attested_connection_invalid_handshake` | open | Body comparison pending. |
-| `attested_connection_invalid_decode` | open | Body comparison pending. |
+| `attested_connection_happy_path` | ported | `AttestedConnectionReferenceTests.OriginalAttestedExchange` uses the original evidence message, 2022 attestation collateral and private key on loopback WebSocket and checks the exact encrypted echo. |
+| `attested_connection_invalid_handshake` | ported | `AttestedConnectionReferenceTests.OriginalAttestedExchange` rejects the original evidence callback with its attestation error before any Noise handshake bytes reach the peer. |
+| `attested_connection_invalid_decode` | ported | `AttestedConnectionReferenceTests.OriginalAttestedExchange` feeds the original authenticated echo to a float protobuf parser and checks the decode failure through the enclave exchange. |
 
 ### `rust/net/infra/src/ws/connection.rs`
 

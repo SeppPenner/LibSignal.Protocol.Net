@@ -63,10 +63,9 @@ public sealed class Svr2Client : ISvr2Protocol, IAsyncDisposable
     /// <inheritdoc/>
     public async Task<Response> ExchangeAsync(Request request, CancellationToken cancellationToken = default)
     {
-        ReadOnlyMemory<byte> response = await connection.ExchangeAsync(request.ToByteArray(), cancellationToken).ConfigureAwait(false);
         try
         {
-            return Response.Parser.ParseFrom(response.Span);
+            return await connection.ExchangeAsync(request.ToByteArray(), Response.Parser, cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidProtocolBufferException error)
         {
