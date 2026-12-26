@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using Google.Protobuf;
 using LibSignal.MessageBackup.Backup;
 using LibSignal.MessageBackup.Proto;
@@ -19,6 +20,8 @@ namespace LibSignal.MessageBackup.Tests;
 [TestClass]
 public sealed class BackupValidationTests
 {
+    private const ulong ReferenceTimestamp = (2024UL - 1970) * 365 * 24 * 60 * 60 * 1000;
+
     /// <summary>Gets plaintext hash and encrypted digest locator cases.</summary>
     public static IEnumerable<(string Name, bool Digest, Action<Locator> Change, string? Error)> LocatorCases()
     {
@@ -43,12 +46,13 @@ public sealed class BackupValidationTests
         yield return ("empty digest", true, x => x.EncryptedDigest = ByteString.Empty, "Missing integrity check (digest or plaintextHash)");
         yield return ("local key with digest", true, x => x.LocalKey = ByteString.CopyFromUtf8("key"), "localKey is present but plaintextHash is not set");
         yield return ("media tier number with digest", true, x => x.MediaTierCdnNumber = 1, "mediaTierCdnNumber is present but plaintextHash is not set");
-        yield return ("digest without transit", true, ClearTransit, "encryptedDigest requires transitCdnKey, transitCdnNumber, and key");
+        yield return ("no transit or plaintext hash", true, ClearTransit, "encryptedDigest requires transitCdnKey, transitCdnNumber, and key");
         yield return ("digest only", true, x =>
         {
             x.Key = ByteString.Empty;
             ClearTransit(x);
         }, "encryptedDigest requires transitCdnKey, transitCdnNumber, and key");
+        yield return ("digest without transit", true, ClearTransit, "encryptedDigest requires transitCdnKey, transitCdnNumber, and key");
         yield return ("digest without key", true, x => x.Key = ByteString.Empty, "encryptedDigest requires transitCdnKey, transitCdnNumber, and key");
         yield return ("digest without transit key", true, x => x.ClearTransitCdnKey(), "Locator had exactly one of transitCdnKey and transitCdnNumber");
         yield return ("digest without transit number", true, x => x.ClearTransitCdnNumber(), "Locator had exactly one of transitCdnKey and transitCdnNumber");
@@ -59,28 +63,46 @@ public sealed class BackupValidationTests
     [DynamicData(nameof(LocatorCases))]
     public void FileLocator(string name, bool digest, Action<Locator> change, string? expected)
     {
-        var locator = new Locator
-        {
-            Key = ByteString.CopyFrom(new byte[] { 0x12, 0x34 }), Size = 123, TransitCdnKey = "ABCDEFG",
-            TransitCdnNumber = 2, TransitTierUploadTimestamp = 1_715_636_551_000,
-        };
-        if (digest)
-            locator.EncryptedDigest = ByteString.CopyFrom(new byte[] { 0xab, 0xcd });
-        else
-        {
-            locator.PlaintextHash = ByteString.CopyFromUtf8("plaintextHash");
-            locator.MediaTierCdnNumber = 87;
-            locator.LocalKey = ByteString.CopyFromUtf8("local key");
-        }
+        Locator locator = ReferenceLocator(digest);
         change(locator);
         var pointer = new FilePointer { LocatorInfo = locator };
-        AssertValidation(() => FilePointerRules.Pointer(pointer), expected is null ? null : "Locator info: " + expected, name);
+        if (expected is not null)
+        {
+            AssertValidation(() => FilePointerRules.Pointer(pointer), "Locator info: " + expected, name);
+            return;
+        }
+
+        var result = JsonSerializer.SerializeToElement(FilePointerRules.Pointer(pointer))
+            .GetProperty("locator_info").GetProperty("LocatorInfo");
+        Assert.AreEqual("1234", result.GetProperty("key").GetString());
+        Assert.AreEqual(locator.Size, result.GetProperty("plaintext_size").GetUInt32());
+        var integrity = result.GetProperty("integrity_check");
+        if (digest)
+            Assert.AreEqual("abcd", integrity.GetProperty("EncryptedDigest").GetProperty("digest").GetString());
+        else
+            Assert.AreEqual("706c61696e7465787448617368", integrity.GetProperty("PlaintextHash").GetProperty("plaintext_hash").GetString());
+        Assert.AreEqual(digest ? null : "6c6f63616c206b6579", result.GetProperty("local_key").GetString());
+        uint? media = result.GetProperty("media_tier_cdn_number").ValueKind == JsonValueKind.Null
+            ? null : result.GetProperty("media_tier_cdn_number").GetUInt32();
+        Assert.AreEqual(locator.HasMediaTierCdnNumber ? locator.MediaTierCdnNumber : (uint?)null, media);
+        var transit = result.GetProperty("transit");
+        if (locator.HasTransitCdnKey)
+        {
+            Assert.AreEqual("ABCDEFG", transit.GetProperty("cdn_key").GetString());
+            Assert.AreEqual(2U, transit.GetProperty("cdn_number").GetUInt32());
+            ulong? uploaded = transit.GetProperty("upload_timestamp").ValueKind == JsonValueKind.Null
+                ? null : transit.GetProperty("upload_timestamp").GetUInt64();
+            Assert.AreEqual(locator.HasTransitTierUploadTimestamp ? ReferenceTimestamp : (ulong?)null, uploaded);
+        }
+        else
+            Assert.AreEqual(JsonValueKind.Null, transit.ValueKind);
     }
 
     /// <summary>Gets file pointer cases covering optional fields and attachment constraints.</summary>
     public static IEnumerable<(string Name, Action<FilePointer> Change, string? Error)> PointerCases()
     {
         yield return ("valid", _ => { }, null);
+        yield return ("with locator", x => x.LocatorInfo = ReferenceLocator(false), null);
         yield return ("no locator", x => x.LocatorInfo = null, "FilePointer.locatorInfo is missing");
         yield return ("no content type", x => x.ClearContentType(), null);
         yield return ("empty content type", x => x.ContentType = "", null);
@@ -121,6 +143,24 @@ public sealed class BackupValidationTests
         var pointer = BackupFixtures.FilePointer();
         change(pointer);
         AssertValidation(() => FilePointerRules.Pointer(pointer), expected, name);
+    }
+
+    private static Locator ReferenceLocator(bool digest)
+    {
+        var locator = new Locator
+        {
+            Key = ByteString.CopyFrom([0x12, 0x34]), Size = 123, TransitCdnKey = "ABCDEFG",
+            TransitCdnNumber = 2, TransitTierUploadTimestamp = ReferenceTimestamp,
+        };
+        if (digest)
+            locator.EncryptedDigest = ByteString.CopyFrom([0xab, 0xcd]);
+        else
+        {
+            locator.PlaintextHash = ByteString.CopyFromUtf8("plaintextHash");
+            locator.MediaTierCdnNumber = 87;
+            locator.LocalKey = ByteString.CopyFromUtf8("local key");
+        }
+        return locator;
     }
 
     /// <summary>Rejects malformed modern metadata before reading the ciphertext.</summary>

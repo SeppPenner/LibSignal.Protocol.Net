@@ -1538,11 +1538,11 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_locator_info` | open | Body comparison pending. |
-| `valid_locator_info_with_digest` | open | Body comparison pending. |
-| `locator_info` | open | Body comparison pending. |
-| `locator_info_with_digest` | open | Body comparison pending. |
-| `file_pointer` | open | Body comparison pending. |
+| `valid_locator_info` | ported | `BackupValidationTests.FileLocator` checks the exact plaintext hash, key, size, transit tuple, media CDN and local key. |
+| `valid_locator_info_with_digest` | ported | `BackupValidationTests.FileLocator` checks the exact encrypted digest, key, size and transit tuple and absent media CDN and local key. |
+| `locator_info` | ported | `BackupValidationTests.FileLocator` checks the original plaintext locator and its eleven field mutations with exact validation errors and accepted projections. |
+| `locator_info_with_digest` | ported | `BackupValidationTests.FileLocator` checks the original digest locator and nine mutations, including both repeated missing-transit rows, bad key and each half of the transit pair. |
+| `file_pointer` | ported | `BackupValidationTests.FilePointerFields` checks all 27 original optional-field, presence, size and duration permutations from the populated file pointer fixture. |
 
 ### `rust/message-backup/src/backup/notification_profile.rs`
 
