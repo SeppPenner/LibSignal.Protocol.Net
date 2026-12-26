@@ -38,8 +38,9 @@ public enum SvrbError
 /// <summary>An error from the secure backup recovery protocol.</summary>
 public sealed class SvrbException : CryptographicException
 {
-    internal SvrbException(SvrbError error, uint? triesRemaining = null, Status? status = null, Exception? inner = null)
-        : base($"Secure backup recovery failed ({error}).", inner)
+    internal SvrbException(SvrbError error, uint? triesRemaining = null, Status? status = null, Exception? inner = null,
+        string? detail = null)
+        : base(detail is null ? $"Secure backup recovery failed ({error})." : $"Secure backup recovery failed ({error}). {detail}", inner)
     {
         Error = error;
         TriesRemaining = triesRemaining;

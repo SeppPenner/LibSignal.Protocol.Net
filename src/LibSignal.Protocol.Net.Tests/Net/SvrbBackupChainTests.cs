@@ -28,7 +28,7 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 
 /// <summary>Exercises backup chaining, failover and server coordination.</summary>
 [TestClass]
-public sealed class SvrbBackupChainTests
+public sealed partial class SvrbBackupChainTests
 {
     private static readonly BackupKey Key = new(new byte[32]);
 
@@ -87,6 +87,7 @@ public sealed class SvrbBackupChainTests
     [TestMethod]
     [DataRow(0)]
     [DataRow(3)]
+    [DataRow(4)]
     public async Task MetadataPairLimit(int count)
     {
         var backend = new FakeBackend();
@@ -95,6 +96,7 @@ public sealed class SvrbBackupChainTests
         SvrbException error = await Assert.ThrowsExactlyAsync<SvrbException>(() =>
             SvrbBackupChain.RestoreAsync([backend], Key, metadata.ToByteArray()));
         Assert.AreEqual(SvrbError.InvalidMetadata, error.Error);
+        StringAssert.Contains(error.Message, count == 0 ? "No recovery pairs." : "Too many recovery pairs.");
         Assert.AreEqual(0, backend.RestoreCalls);
     }
 
@@ -208,7 +210,7 @@ public sealed class SvrbBackupChainTests
         var random = new Random(seed);
         var clock = new FakeTimeProvider();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        for (int scenario = 0; scenario < 32; scenario++)
+        for (int scenario = 0; scenario < 64; scenario++)
         {
             var plans = new Dictionary<string, byte[]>();
             var backends = new List<FakeBackend> { new(plans) };

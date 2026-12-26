@@ -961,44 +961,44 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `do_backup_fails_with_the_first_error` | open | Body comparison pending. |
-| `do_restore_fails_with_the_first_error` | open | Body comparison pending. |
-| `do_query_fails_with_the_first_error` | open | Body comparison pending. |
-| `do_remove_fails_if_all_connections_failed` | open | Body comparison pending. |
+| `do_backup_fails_with_the_first_error` | ported | `SvrbBackupReferenceTests.OriginalParticipantConnectionErrorOrder`. Backup surfaces the first participant connection error when subsequent connections fail differently. |
+| `do_restore_fails_with_the_first_error` | ported | `SvrbBackupReferenceTests.OriginalParticipantConnectionErrorOrder`. Restore surfaces the original first participant error before decoding the three restore shares. |
+| `do_query_fails_with_the_first_error` | ported | `SvrbBackupReferenceTests.OriginalParticipantConnectionErrorOrder`. Query propagates the original first participant error while peers return a different error. |
+| `do_remove_fails_if_all_connections_failed` | ported | `SvrbBackupReferenceTests.OriginalParticipantConnectionErrorOrder`. Best-effort removal reports the first error when all three participant connections fail. |
 
 ### `rust/net/src/svrb.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `aes_roundtrip` | open | Body comparison pending. |
-| `backup_key_created_and_restored` | open | Body comparison pending. |
-| `backup_key_created_and_restore_failed_due_to_restore_mismatch` | open | Body comparison pending. |
-| `backup_store_restore_store` | open | Body comparison pending. |
-| `restore_primary_success` | open | Body comparison pending. |
-| `restore_primary_error_fallback_success` | open | Body comparison pending. |
-| `restore_primary_error_fallback_error` | open | Body comparison pending. |
-| `backup_deletes_previous` | open | Body comparison pending. |
-| `restore_invalid_metadata_too_many_pairs` | open | Body comparison pending. |
-| `simple_scenario` | open | Body comparison pending. |
-| `multiple_backups` | open | Body comparison pending. |
-| `second_backup_interrupted` | open | Body comparison pending. |
-| `second_and_third_backup_interrupted` | open | Body comparison pending. |
-| `extremely_poorly_timed_power_outage` | open | Body comparison pending. |
-| `extremely_poorly_timed_power_outage_with_next_backup_interrupted` | open | Body comparison pending. |
-| `backup_after_restore` | open | Body comparison pending. |
-| `backup_after_restore_interrupted` | open | Body comparison pending. |
-| `backup_after_restore_second_interrupted` | open | Body comparison pending. |
-| `backup_from_previous_enclave` | open | Body comparison pending. |
-| `backup_after_previous_enclave_removed` | open | Body comparison pending. |
-| `backup_fails_when_one_current_enclave_fails` | open | Body comparison pending. |
-| `backup_succeeds_when_previous_enclave_fails` | open | Body comparison pending. |
-| `backup_restore_succeeds_after_partial_write_failure` | open | Body comparison pending. |
-| `operations_fail_if_all_enclaves_fail` | open | Body comparison pending. |
-| `backup_succeeds_if_multiple_previous_fail` | open | Body comparison pending. |
-| `remove_succeeds_if_multiple_previous_fail` | open | Body comparison pending. |
-| `remove_succeeds_on_working_enclaves` | open | Body comparison pending. |
-| `backup_not_removed_on_upload_after_restore` | open | Body comparison pending. |
-| `proptest_latest_backup_is_always_restored` | open | Body comparison pending. |
+| `aes_roundtrip` | ported | `SvrbBackupReferenceTests.OriginalRecoveryEncryption` checks the original plaintext bytes over production encryption and decryption and rejects a modified ciphertext. |
+| `backup_key_created_and_restored` | ported | `SvrbBackupReferenceTests.OriginalBackupRestoreKey` creates and restores the original key from fixed secret and password material. |
+| `backup_key_created_and_restore_failed_due_to_restore_mismatch` | ported | `SvrbBackupReferenceTests.OriginalBackupRestoreKey` restores with the original divergent participant fixture and checks the key mismatch. |
+| `backup_store_restore_store` | ported | `SvrbBackupReferenceTests.OriginalStoreRestoreStore` restores a stored key and stores it again, checking the restored key and the second payload. |
+| `restore_primary_success` | ported | `SvrbBackupReferenceTests.OriginalPrimaryAndFallback` checks primary success, the remaining attempts and that fallback is untouched. |
+| `restore_primary_error_fallback_success` | ported | `SvrbBackupReferenceTests.OriginalPrimaryAndFallback` checks primary network failure, fallback success and the original tries counts. |
+| `restore_primary_error_fallback_error` | ported | `SvrbBackupReferenceTests.OriginalPrimaryAndFallback` checks both failures and that the original primary error prevails. |
+| `backup_deletes_previous` | ported | `SvrbBackupReferenceTests.OriginalBackupDeletesBothPrevious` checks removal of both previous backups after publishing the new token. |
+| `restore_invalid_metadata_too_many_pairs` | ported | `SvrbBackupChainTests.MetadataPairLimit` rejects the original four pairs before sending restore traffic. |
+| `simple_scenario` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` publishes and restores a single backup and checks the four original slots. |
+| `multiple_backups` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` publishes two backups and restores the latest token. |
+| `second_backup_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts the second backup before publish and restores the first. |
+| `second_and_third_backup_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts the second and third backup and restores the first. |
+| `extremely_poorly_timed_power_outage` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` restores published metadata after losing local recovery state before cleanup. |
+| `extremely_poorly_timed_power_outage_with_next_backup_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts the next backup after metadata publication and restores the last published token. |
+| `backup_after_restore` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` restores the original backup, publishes a replacement and checks the restored latest token. |
+| `backup_after_restore_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts the backup that follows a restore and checks both original slots and the restored token. |
+| `backup_after_restore_second_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts a second subsequent backup and checks that the original token remains restorable. |
+| `backup_from_previous_enclave` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` restores with current enclave slots empty and the original token available on a previous enclave. |
+| `backup_after_previous_enclave_removed` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` moves the backup through a previous enclave change and restores after the previous enclave is removed. |
+| `backup_fails_when_one_current_enclave_fails` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` fails the backup for each current-enclave outage and checks that published slots stay unchanged. |
+| `backup_succeeds_when_previous_enclave_fails` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` backs up and restores while a previous enclave is unreachable. |
+| `backup_restore_succeeds_after_partial_write_failure` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` checks failed replacement publication and recovery of the original token after a partial write. |
+| `operations_fail_if_all_enclaves_fail` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` checks backup, restore and remove errors while all four enclaves are down. |
+| `backup_succeeds_if_multiple_previous_fail` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` publishes and restores while both previous enclaves are unreachable. |
+| `remove_succeeds_if_multiple_previous_fail` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` removes current copies while both previous enclaves are unreachable. |
+| `remove_succeeds_on_working_enclaves` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` removes the copies on reachable enclaves and verifies the four resulting slots. |
+| `backup_not_removed_on_upload_after_restore` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` restores and uploads again while preserving the previous copy required by published metadata. |
+| `proptest_latest_backup_is_always_restored` | ported | `SvrbBackupChainTests.LatestBackupSurvivesSeededSchedules` runs 256 seeded schedules using the original eight actions and checks recovery of the last published token. |
 
 ### `rust/net/src/ws.rs`
 

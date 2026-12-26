@@ -105,8 +105,12 @@ public static class SvrbBackupChain
     {
         ArgumentOutOfRangeException.ThrowIfZero(backends.Count);
         MetadataPb metadata = Parse(MetadataPb.Parser, fileMetadata, SvrbError.InvalidMetadata);
-        if (metadata.Pair.Count is < 1 or > 2 || metadata.Iv.Length != Aes256Ctr32.NonceSize)
-            throw new SvrbException(SvrbError.InvalidMetadata);
+        if (metadata.Pair.Count == 0)
+            throw new SvrbException(SvrbError.InvalidMetadata, detail: "No recovery pairs.");
+        if (metadata.Pair.Count > 2)
+            throw new SvrbException(SvrbError.InvalidMetadata, detail: "Too many recovery pairs.");
+        if (metadata.Iv.Length != Aes256Ctr32.NonceSize)
+            throw new SvrbException(SvrbError.InvalidMetadata, detail: "Invalid nonce length.");
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var attempts = new List<Task<(BackupRestoreResult? Result, Exception? Error)>>();
@@ -176,13 +180,7 @@ public static class SvrbBackupChain
         var (cipherKey, macKey) = backupKey.DeriveForwardSecrecyEncryptionKey(encryptionSalt);
         try
         {
-            byte[] output = new byte[SecretSize + TagSize];
-            token.CopyTo(output);
-            using var ctr = new Aes256Ctr32(cipherKey, nonce, 0);
-            ctr.Process(output.AsSpan(..SecretSize));
-            Span<byte> tag = stackalloc byte[32];
-            ComputeTag(macKey, nonce, output.AsSpan(..SecretSize), tag);
-            tag[..TagSize].CopyTo(output.AsSpan(SecretSize));
+            byte[] output = EncryptRecoveryPayload(cipherKey, macKey, nonce, token);
             return new MetadataPb.Types.Pair { PwSalt = passwordSalt, Ct = ByteString.CopyFrom(output) };
         }
         finally
@@ -241,20 +239,43 @@ public static class SvrbBackupChain
         var (cipherKey, macKey) = backupKey.DeriveForwardSecrecyEncryptionKey(salt);
         try
         {
-            Span<byte> tag = stackalloc byte[32];
-            ComputeTag(macKey, nonce, input[..SecretSize], tag);
-            if (!CryptographicOperations.FixedTimeEquals(tag[..TagSize], input[SecretSize..]))
-                throw new CryptographicException("Invalid backup token authentication tag.");
-            byte[] token = input[..SecretSize].ToArray();
-            using var ctr = new Aes256Ctr32(cipherKey, nonce, 0);
-            ctr.Process(token);
-            return token;
+            return DecryptRecoveryPayload(cipherKey, macKey, nonce, input);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(cipherKey);
             CryptographicOperations.ZeroMemory(macKey);
         }
+    }
+
+    internal static byte[] EncryptRecoveryPayload(ReadOnlySpan<byte> cipherKey, ReadOnlySpan<byte> macKey,
+        ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext)
+    {
+        byte[] output = new byte[checked(plaintext.Length + TagSize)];
+        plaintext.CopyTo(output);
+        Span<byte> ciphertext = output.AsSpan(0, plaintext.Length);
+        using var ctr = new Aes256Ctr32(cipherKey, nonce, 0);
+        ctr.Process(ciphertext);
+        Span<byte> tag = stackalloc byte[32];
+        ComputeTag(macKey, nonce, ciphertext, tag);
+        tag[..TagSize].CopyTo(output.AsSpan(plaintext.Length));
+        return output;
+    }
+
+    internal static byte[] DecryptRecoveryPayload(ReadOnlySpan<byte> cipherKey, ReadOnlySpan<byte> macKey,
+        ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> input)
+    {
+        if (input.Length < TagSize)
+            throw new CryptographicException("Truncated backup recovery ciphertext.");
+        ReadOnlySpan<byte> ciphertext = input[..^TagSize];
+        Span<byte> tag = stackalloc byte[32];
+        ComputeTag(macKey, nonce, ciphertext, tag);
+        if (!CryptographicOperations.FixedTimeEquals(tag[..TagSize], input[^TagSize..]))
+            throw new CryptographicException("Invalid backup token authentication tag.");
+        byte[] plaintext = ciphertext.ToArray();
+        using var ctr = new Aes256Ctr32(cipherKey, nonce, 0);
+        ctr.Process(plaintext);
+        return plaintext;
     }
 
     private static void ComputeTag(ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, Span<byte> output)
