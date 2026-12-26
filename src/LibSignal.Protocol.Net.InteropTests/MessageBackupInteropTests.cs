@@ -58,6 +58,7 @@ public sealed class MessageBackupInteropTests
         CollectionAssert.AreEqual(BackupFrames.ReadFrames(source).ToArray(), BackupFrames.ReadFrames(upstream).ToArray());
         var managed = Validator.Validate(upstreamBytes, key, BackupPurpose.RemoteBackup);
         Assert.IsTrue(managed.IsValid, managed.Error?.Message);
+        Assert.IsEmpty(managed.UnknownFields);
 
         source.Position = 0;
         var backup = BackupContainer.Encrypt(source, key, legacy ? null : BackupFixtures.Metadata());
@@ -142,11 +143,14 @@ public sealed class MessageBackupInteropTests
         {
             source.Position = 0;
             var key = BackupFixtures.Key(legacy);
-            var backup = BackupContainer.Encrypt(source, key, legacy ? null : BackupFixtures.Metadata());
+            byte[] iv = Enumerable.Repeat((byte)'I', 16).ToArray();
+            var backup = BackupContainer.Encrypt(source, key, iv, legacy ? null : BackupFixtures.Metadata());
             var managed = Validator.Validate(backup, key, BackupPurpose.RemoteBackup);
             Assert.IsTrue(managed.IsValid, managed.Error?.Message);
+            Assert.IsEmpty(managed.UnknownFields);
             var result = await Oracle.Instance.callAsync("validateMessageBackup", new { key = KeyArgs(legacy), backup, purpose = RemoteBackup });
             Assert.IsTrue(result.GetProperty("valid").GetBoolean(), name + "\n" + result);
+            Assert.AreEqual(0, result.GetProperty("unknownFields").GetArrayLength());
         }
     }
 

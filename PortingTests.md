@@ -1779,14 +1779,14 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `is_valid_json_proto` | open | Body comparison pending. |
-| `can_serialize_json_proto` | open | Body comparison pending. |
-| `serialized_account_settings_is_valid` | open | Body comparison pending. |
-| `scrambler_smoke_test` | open | Body comparison pending. |
-| `encrypted_proto_matches_source` | open | Body comparison pending. |
-| `encrypt_tool_can_encrypt` | open | Body comparison pending. |
-| `is_valid_encrypted_proto` | open | Body comparison pending. |
-| `invalid_jsonproto` | open | Body comparison pending. |
+| `is_valid_json_proto` | covered | `MessageBackupInteropTests.ValidJsonProto` validates every original JSON protobuf fixture and verifies empty unknown-field lists using the managed library and official Node binding. |
+| `can_serialize_json_proto` | covered | `MessageBackupInteropTests.ValidJsonProto` serializes every original valid JSON protobuf fixture into nonempty canonical JSON. |
+| `serialized_account_settings_is_valid` | covered | `MessageBackupInteropTests.ComparableJson` compares the complete canonical JSON of the original binary fixture, allowing only checkout line-ending differences. |
+| `scrambler_smoke_test` | covered | `BackupWireTests.ScrambledCanonical` scrambles the exact original canonical backup and compares the deterministic JSON to the upstream fixture. |
+| `encrypted_proto_matches_source` | covered | `BackupWireTests.EncryptedMatchesSource` authenticates and decrypts both original containers and compares every protobuf field to the corresponding JSON source. |
+| `encrypt_tool_can_encrypt` | ported | `MessageBackupInteropTests.ValidJsonProto` encrypts each original fixture in both container formats using IV bytes I and verifies validation succeeds with no unknown fields in the managed library and official Node binding. |
+| `is_valid_encrypted_proto` | covered | `MessageBackupInteropTests.ContainerRoundTrip` validates the two original encrypted files and verifies there are no unknown fields. Managed checks invoke the library and official binding in place of Cargo CLI execution. |
+| `invalid_jsonproto` | covered | `MessageBackupInteropTests.SemanticError` checks exact upstream validation error messages for all ten original invalid fixtures using both managed validation and the official binding. |
 
 ## Android src/test
 
