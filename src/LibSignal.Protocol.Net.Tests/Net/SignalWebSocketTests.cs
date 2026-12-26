@@ -5,12 +5,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Threading;
 using System.Threading.Tasks;
+using Google.Protobuf;
 using LibSignal.Net;
+using LibSignal.Net.Proto.Chat;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -153,12 +157,13 @@ public sealed class SignalWebSocketTests
     public async Task Http2UpgradeSurvivesGracefulShutdown()
     {
         using var tls = new LocalSignalWebSocket();
-        var shuttingDown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int readyRequests = 0;
         await using var app = await SignalHttpTests.StartServerAsync(tls, async context =>
         {
             if (context.Request.Path == "/ready")
             {
+                Interlocked.Increment(ref readyRequests);
                 await context.Response.WriteAsync("ready", tls.Token);
                 return;
             }
@@ -171,11 +176,16 @@ public sealed class SignalWebSocketTests
             var lifetime = context.Features.Get<IConnectionLifetimeNotificationFeature>();
             Assert.IsNotNull(lifetime);
             lifetime.RequestClose();
-            shuttingDown.SetResult();
             var second = await peer.ReceiveAsync(buffer.AsMemory(), tls.Token);
             Assert.AreEqual(WebSocketMessageType.Binary, second.MessageType);
             Assert.AreEqual(1, second.Count);
             Assert.AreEqual(42, buffer[0]);
+            var empty = await peer.ReceiveAsync(buffer.AsMemory(), tls.Token);
+            Assert.AreEqual(WebSocketMessageType.Binary, empty.MessageType);
+            Assert.AreEqual(0, empty.Count);
+            var close = await peer.ReceiveAsync(new ArraySegment<byte>(buffer), tls.Token);
+            Assert.AreEqual(WebSocketMessageType.Close, close.MessageType);
+            Assert.AreEqual(WebSocketCloseStatus.NormalClosure, close.CloseStatus);
             await peer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", tls.Token);
             completed.SetResult();
         }, webSockets: true);
@@ -185,19 +195,95 @@ public sealed class SignalWebSocketTests
             new Dictionary<string, string>(), tls.Token, useHttp2: true);
         HttpMessageInvoker? transport = socket.SharedHttp2Transport;
         Assert.IsNotNull(transport);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new UriBuilder(uri) { Scheme = "https", Path = "/ready" }.Uri)
+        Task? shutdown = socket.Http2Shutdown;
+        Assert.IsNotNull(shutdown);
+        using (var request = ReadyRequest())
+        using (HttpResponseMessage response = await transport.SendAsync(request, tls.Token))
+            Assert.AreEqual("ready", await response.Content.ReadAsStringAsync(tls.Token));
+
+        Assert.IsFalse(shutdown.IsCompleted);
+        await socket.SendAsync(ReadOnlyMemory<byte>.Empty, tls.Token);
+        await shutdown.WaitAsync(tls.Token);
+        using (var request = ReadyRequest())
+        {
+            var error = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => transport.SendAsync(request, tls.Token));
+            StringAssert.Contains(error.ToString(), "HTTP/2 peer closed the connection to new streams");
+        }
+        Assert.AreEqual(1, Volatile.Read(ref readyRequests));
+
+        await socket.SendAsync(new byte[] { 42 }, tls.Token);
+        await socket.SendAsync(ReadOnlyMemory<byte>.Empty, tls.Token);
+        await socket.CloseOutputAsync(tls.Token);
+        Assert.AreEqual(WebSocketMessageType.Close, (await socket.ReceiveAsync(tls.Token)).Type);
+        await completed.Task.WaitAsync(tls.Token);
+        using (var request = ReadyRequest())
+            await Assert.ThrowsExactlyAsync<HttpRequestException>(() => transport.SendAsync(request, tls.Token));
+
+        HttpRequestMessage ReadyRequest() => new(HttpMethod.Get, new UriBuilder(uri) { Scheme = "https", Path = "/ready" }.Uri)
         {
             Version = HttpVersion.Version20,
             VersionPolicy = HttpVersionPolicy.RequestVersionExact,
         };
-        using (HttpResponseMessage response = await transport.SendAsync(request, tls.Token))
-            Assert.AreEqual("ready", await response.Content.ReadAsStringAsync(tls.Token));
+    }
 
-        await socket.SendAsync(ReadOnlyMemory<byte>.Empty, tls.Token);
-        await shuttingDown.Task.WaitAsync(tls.Token);
-        await socket.SendAsync(new byte[] { 42 }, tls.Token);
-        Assert.AreEqual(WebSocketMessageType.Close, (await socket.ReceiveAsync(tls.Token)).Type);
-        await completed.Task.WaitAsync(tls.Token);
+    /// <summary>Closes chat as soon as its HTTP/2 transport receives GOAWAY, even while the WebSocket is open.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task OriginalChatClosesOnHttp2GoAway(bool unrelatedTraffic)
+    {
+        using var tls = new LocalSignalWebSocket();
+        var clientDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var app = await SignalHttpTests.StartServerAsync(tls, async context =>
+        {
+            Assert.IsTrue(context.WebSockets.IsWebSocketRequest);
+            using WebSocket peer = await context.WebSockets.AcceptWebSocketAsync();
+            var request = WebSocketMessage.Parser.ParseFrom(await LocalSignalWebSocket.ReceiveAsync(peer, tls.Token)).Request;
+            Assert.AreEqual("/request", request.Path);
+            if (unrelatedTraffic)
+            {
+                await peer.SendAsync(ReadOnlyMemory<byte>.Empty, WebSocketMessageType.Binary, true, tls.Token);
+                var serverRequest = new WebSocketMessage
+                {
+                    Type = WebSocketMessage.Types.Type.Request,
+                    Request = new WebSocketRequestMessage { Id = 555, Verb = "GET", Path = "/other" },
+                };
+                await peer.SendAsync(serverRequest.ToByteArray().AsMemory(), WebSocketMessageType.Binary, true, tls.Token);
+                var ack = WebSocketMessage.Parser.ParseFrom(await LocalSignalWebSocket.ReceiveAsync(peer, tls.Token)).Response;
+                Assert.AreEqual(555UL, ack.Id);
+                Assert.AreEqual(200u, ack.Status);
+            }
+            var lifetime = context.Features.Get<IConnectionLifetimeNotificationFeature>();
+            Assert.IsNotNull(lifetime);
+            Assert.AreEqual(WebSocketState.Open, peer.State);
+            lifetime.RequestClose();
+            await clientDone.Task.WaitAsync(tls.Token);
+        }, webSockets: true);
+        Uri uri = new UriBuilder(app.Urls.Single()) { Scheme = "wss", Host = "localhost" }.Uri;
+        await using var chat = await ChatConnection.ConnectCoreAsync(uri, new ChatConnectionOptions(), Network(tls), [IPAddress.Loopback],
+            useHttp2: true, tls.Token);
+        try
+        {
+            await using var events = chat.ReadEventsAsync(tls.Token).GetAsyncEnumerator();
+            Assert.IsTrue(await events.MoveNextAsync());
+            Assert.IsInstanceOfType<ChatAlerts>(events.Current);
+            var pending = chat.SendAsync(HttpMethod.Get, "/request", cancellationToken: tls.Token);
+            if (unrelatedTraffic)
+            {
+                Assert.IsTrue(await events.MoveNextAsync());
+                var inbound = Assert.IsInstanceOfType<ChatServerRequest>(events.Current);
+                await inbound.RespondAsync(200, tls.Token);
+            }
+            var failure = await Assert.ThrowsExactlyAsync<IOException>(() => pending);
+            Assert.AreEqual("The HTTP/2 connection carrying chat is shutting down.", failure.Message);
+            Assert.AreSame(failure, await chat.Completion.WaitAsync(tls.Token));
+            Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<IOException>(() => events.MoveNextAsync().AsTask()));
+            Assert.IsFalse(chat.IsConnected);
+        }
+        finally
+        {
+            clientDone.TrySetResult();
+        }
     }
 
     private static SignalNetworkOptions Network(LocalSignalWebSocket tls) =>

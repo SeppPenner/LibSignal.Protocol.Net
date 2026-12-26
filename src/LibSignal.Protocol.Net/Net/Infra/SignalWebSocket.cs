@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 
 namespace LibSignal.Net;
 
-internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker invoker, int messageLimit) : IEnclaveTransport
+internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker invoker, int messageLimit) : IChatTransport
 {
     internal IReadOnlyDictionary<string, IEnumerable<string>> Headers =>
         socket.HttpResponseHeaders ?? new Dictionary<string, IEnumerable<string>>();
@@ -25,8 +25,15 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
     internal HttpMessageInvoker? SharedHttp2Transport => socket.HttpStatusCode == HttpStatusCode.OK ? invoker : null;
 
     internal (IPAddress Target, IPAddress Local)? NetworkAddresses { get; private set; }
+    internal Task? Http2Shutdown { get; private init; }
 
     internal bool IsDirect { get; private set; }
+
+    IReadOnlyDictionary<string, IEnumerable<string>> IChatTransport.Headers => Headers;
+    (IPAddress Target, IPAddress Local)? IChatTransport.NetworkAddresses => NetworkAddresses;
+    Task? IChatTransport.Http2Shutdown => Http2Shutdown;
+    bool IChatTransport.IsDirect => IsDirect;
+    Task IChatTransport.CloseOutputAsync(CancellationToken cancellationToken) => CloseOutputAsync(cancellationToken);
 
     internal static async Task<SignalWebSocket> ConnectAsync(Uri uri, SignalSockets routes,
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken,
@@ -154,8 +161,10 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             socket.Options.KeepAliveInterval = keepAlive ? network.KeepAliveInterval : TimeSpan.Zero;
             if (keepAlive)
                 socket.Options.KeepAliveTimeout = network.KeepAliveTimeout;
-            if (useHttp2)
+            var shutdown = useHttp2 ? new Http2Shutdown() : null;
+            if (shutdown is not null)
             {
+                shutdown.Attach(handler);
                 socket.Options.HttpVersion = HttpVersion.Version20;
                 socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
             }
@@ -166,7 +175,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             if (useHttp2 && socket.HttpResponseHeaders is { } response &&
                 response.Keys.Any(name => name.Equals(extensionHeader, StringComparison.OrdinalIgnoreCase)))
                 throw new WebSocketException(WebSocketError.HeaderError, "The peer returned an unsolicited WebSocket extension.");
-            return new SignalWebSocket(socket, invoker, network.MaxWebSocketMessageBytes);
+            return new SignalWebSocket(socket, invoker, network.MaxWebSocketMessageBytes) { Http2Shutdown = shutdown?.Notification };
         }
         catch (Exception error)
         {

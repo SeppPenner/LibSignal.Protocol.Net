@@ -25,7 +25,7 @@ Change history
 
   Deliver server-initiated chat requests with a response callback. Preserve absent bodies and the peer's close classification for subsequent sends.
 
-  Send a normal WebSocket close on local chat disconnect before releasing the transport.
+  Complete the WebSocket close handshake before releasing the chat transport. End chat when a request or acknowledgment write fails, when HTTP/2 begins draining, or when the oldest tracked request stalls after a network interface change.
 
   Require a Self recipient when completing message backup validation. Verify frame identity, completion and global chat item ordering in both backup processing modes.
 

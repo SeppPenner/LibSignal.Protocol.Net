@@ -186,6 +186,10 @@ public sealed class SignalInfrastructureTests
                 Response = new LibSignal.Net.Proto.Chat.WebSocketResponseMessage { Status = 200, Id = ws.Request.Id },
             };
             await socket.SendAsync(Google.Protobuf.MessageExtensions.ToByteArray(reply).AsMemory(), WebSocketMessageType.Binary, true, token);
+            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", token);
+            var close = await socket.ReceiveAsync(new ArraySegment<byte>(new byte[16]), token);
+            Assert.AreEqual(WebSocketMessageType.Close, close.MessageType);
+            Assert.AreEqual(WebSocketCloseStatus.NormalClosure, close.CloseStatus);
         });
 
         bool useOuterTls = !unencrypted && scheme is "https" or "org.signal.tls";
@@ -215,7 +219,7 @@ public sealed class SignalInfrastructureTests
             await adapter.ConnectAsync(service.Token);
             Assert.IsFalse(adapter.IsConnectedDirectly);
             Assert.AreEqual(200, (await adapter.RequestAsync(HttpMethod.Get, "/health", cancellationToken: service.Token)).StatusCode);
-            await server;
+            await Task.WhenAll(server, proxy);
         }
         finally
         {

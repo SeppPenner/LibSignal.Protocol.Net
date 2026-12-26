@@ -119,10 +119,19 @@ public sealed class ChatDisconnectedException : IOException
     };
 }
 
+internal interface IChatTransport : IEnclaveTransport
+{
+    IReadOnlyDictionary<string, IEnumerable<string>> Headers { get; }
+    (IPAddress Target, IPAddress Local)? NetworkAddresses { get; }
+    Task? Http2Shutdown { get; }
+    bool IsDirect { get; }
+    Task CloseOutputAsync(CancellationToken cancellationToken);
+}
+
 /// <summary>An authenticated or unauthenticated Signal chat WebSocket connection.</summary>
 public sealed partial class ChatConnection : IAsyncDisposable
 {
-    private readonly SignalWebSocket socket;
+    private readonly IChatTransport socket;
     private readonly SignalGrpcClient? grpc;
     private readonly IReadOnlyDictionary<string, string> remoteConfiguration;
     private readonly Func<CancellationToken, Task<ChatConnection>> connect;
@@ -139,11 +148,12 @@ public sealed partial class ChatConnection : IAsyncDisposable
         SingleReader = true,
     });
     private readonly Task<Exception?> completion;
+    private Task<ChatResponse>? monitoredRequest;
     private Exception? disconnectCause;
     private long nextId = -1;
     private int stopped;
 
-    private ChatConnection(SignalWebSocket socket, Func<CancellationToken, Task<ChatConnection>> connect,
+    internal ChatConnection(IChatTransport socket, Func<CancellationToken, Task<ChatConnection>> connect,
         SignalNetworkOptions network, SignalGrpcClient? grpc, IReadOnlyDictionary<string, string> remoteConfiguration)
     {
         this.socket = socket;
@@ -283,7 +293,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
             {
                 Type = WebSocketMessage.Types.Type.Request,
                 Request = request,
-            }, wait.Token).ConfigureAwait(false);
+            }, wait.Token, response.Task).ConfigureAwait(false);
             return await WaitForResponseAsync(response.Task, wait.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -300,6 +310,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
         }
         finally
         {
+            _ = Interlocked.CompareExchange(ref monitoredRequest, null, response.Task);
             pending.TryRemove(id, out _);
         }
     }
@@ -307,7 +318,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
     private async Task<ChatResponse> WaitForResponseAsync(Task<ChatResponse> response, CancellationToken token)
     {
         Task<ChatResponse> read = response.WaitAsync(token);
-        if (socket.NetworkAddresses is not { } addresses || interfaceCheckInterval == Timeout.InfiniteTimeSpan)
+        if (!ReferenceEquals(response, Volatile.Read(ref monitoredRequest)) || socket.NetworkAddresses is not { } addresses)
             return await read.ConfigureAwait(false);
 
         while (!read.IsCompleted)
@@ -318,25 +329,34 @@ public sealed partial class ChatConnection : IAsyncDisposable
             await untilResponse.CancelAsync().ConfigureAwait(false);
             if (finished == read || read.IsCompleted || token.IsCancellationRequested)
                 break;
-            if (!RouteInterfaceMonitor.PreferredAddress(addresses.Target).Equals(addresses.Local))
+            if (!network.PreferredChatInterface(addresses.Target).Equals(addresses.Local))
             {
                 var error = new IOException("The chat server did not respond after the preferred network interface changed.");
-                Interlocked.CompareExchange(ref disconnectCause, error, null);
-                await stop.CancelAsync().ConfigureAwait(false);
+                await StopAfterFailureAsync(error).ConfigureAwait(false);
                 break;
             }
         }
         return await read.ConfigureAwait(false);
     }
 
-    private async Task WriteAsync(WebSocketMessage message, CancellationToken token)
+    private async Task WriteAsync(WebSocketMessage message, CancellationToken token, Task<ChatResponse>? response = null)
     {
         byte[] packet = message.ToByteArray();
         await write.WaitAsync(token).ConfigureAwait(false);
         try
         {
             token.ThrowIfCancellationRequested();
-            await socket.SendAsync(packet, stoppedToken).ConfigureAwait(false);
+            try
+            {
+                await socket.SendAsync(packet, stoppedToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or WebSocketException or ObjectDisposedException)
+            {
+                await StopAfterFailureAsync(error).ConfigureAwait(false);
+                throw;
+            }
+            if (response is not null && socket.NetworkAddresses.HasValue && interfaceCheckInterval != Timeout.InfiniteTimeSpan)
+                MonitorIfFirst(response);
         }
         finally
         {
@@ -344,16 +364,41 @@ public sealed partial class ChatConnection : IAsyncDisposable
         }
     }
 
+    private void MonitorIfFirst(Task<ChatResponse> response)
+    {
+        // Later requests in a set do not take over when the first reply arrives.
+        Task<ChatResponse>? current;
+        do
+        {
+            current = Volatile.Read(ref monitoredRequest);
+            if (current is { IsCompleted: false } || response.IsCompleted)
+                return;
+        } while (!ReferenceEquals(Interlocked.CompareExchange(ref monitoredRequest, response, current), current));
+    }
+
+    private async Task StopAfterFailureAsync(Exception error)
+    {
+        if (Interlocked.Exchange(ref stopped, 1) != 0)
+            return;
+        Interlocked.CompareExchange(ref disconnectCause, error, null);
+        await stop.CancelAsync().ConfigureAwait(false);
+    }
+
     private async Task<Exception?> ReadLoopAsync()
     {
         Exception? failure = null;
+        Task? shutdown = socket.Http2Shutdown is { } notified ? WatchHttp2ShutdownAsync(notified) : null;
         try
         {
             while (!stoppedToken.IsCancellationRequested)
             {
                 EnclaveFrame frame = await socket.ReceiveAsync(stoppedToken).ConfigureAwait(false);
                 if (frame.Type == WebSocketMessageType.Close)
+                {
+                    Interlocked.Exchange(ref stopped, 1);
+                    await CloseOutputAsync().ConfigureAwait(false);
                     throw new ChatDisconnectedException(frame.CloseCode);
+                }
                 if (frame.Type != WebSocketMessageType.Binary)
                     continue;
                 WebSocketMessage packet;
@@ -396,6 +441,8 @@ public sealed partial class ChatConnection : IAsyncDisposable
             Interlocked.Exchange(ref stopped, 1);
             failure ??= Volatile.Read(ref disconnectCause);
             await stop.CancelAsync().ConfigureAwait(false);
+            if (shutdown is not null)
+                await shutdown.ConfigureAwait(false);
             events.Writer.TryComplete(failure);
             grpc?.Dispose();
             await socket.DisposeAsync().ConfigureAwait(false);
@@ -403,10 +450,21 @@ public sealed partial class ChatConnection : IAsyncDisposable
         return failure;
     }
 
+    private async Task WatchHttp2ShutdownAsync(Task notified)
+    {
+        try
+        {
+            await notified.WaitAsync(stoppedToken).ConfigureAwait(false);
+            await StopAfterFailureAsync(new IOException("The HTTP/2 connection carrying chat is shutting down.")).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppedToken.IsCancellationRequested)
+        {
+            // The chat connection closed independently of the HTTP/2 peer.
+        }
+    }
+
     private void PublishServerRequest(WebSocketRequestMessage request)
     {
-        if (request.Verb.Length == 0 || !request.Path.StartsWith('/'))
-            return;
         ChatEvent delivery = (request.Verb, request.Path) switch
         {
             ("PUT", "/api/v1/queue/empty") => new ChatQueueEmpty(),

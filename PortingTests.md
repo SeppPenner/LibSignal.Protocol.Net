@@ -818,7 +818,7 @@ The script retains the existing review entries by source path and function.
 | `ws_over_h2_handles_io_error` | ported | `SignalWebSocketTests.Http2UpgradeConnectionLoss` aborts extended CONNECT before a reply and checks the resulting transport exception. |
 | `ws_over_h2_handles_unexpected_ws_extensions` | ported | `SignalWebSocketTests.Http2UnexpectedExtension` checks the original unsolicited extension is rejected as a header error. |
 | `ws_over_h2_applies_path_prefix_correctly` | ported | `SignalWebSocketTests.Http2UpgradeAndPeerClose` checks the front authority, original `/service/chat` path and peer close. |
-| `ws_over_h2_with_graceful_shutdown` | open | `SignalWebSocketTests.Http2UpgradeSurvivesGracefulShutdown` checks a request on the shared HTTP/2 transport and that the WebSocket still exchanges frames after drain starts. The original new-stream rejection and client-initiated close assertions are still missing. |
+| `ws_over_h2_with_graceful_shutdown` | ported | `SignalWebSocketTests.Http2UpgradeSurvivesGracefulShutdown` verifies shared transport before shutdown, rejects new streams after GOAWAY, sends empty and nonempty messages and completes the client-initiated close. |
 
 ### `rust/net/src/cdsi.rs`
 
@@ -858,7 +858,7 @@ The script retains the existing review entries by source path and function.
 | `request_succeeds_even_if_followed_immediately_by_close` | ported | `LiveSignalTests.OriginalReplyBeforeClose` writes the original reply immediately before the close frame and verifies the request succeeds and the close is still recorded. |
 | `disconnects_server_on_client_disconnect` | ported | `ChatCloseAndHealthTests.OriginalChatLocalClose` receives the original normal WebSocket close on the peer after disconnect. |
 | `client_disconnect_twice` | ported | `ChatCloseAndHealthTests.OriginalChatLocalClose` disconnects the same connection twice and verifies it stays closed and rejects a later request. |
-| `send_failure_causes_disconnect` | open | Body comparison pending. |
+| `send_failure_causes_disconnect` | ported | `ChatInterfaceReferenceTests.OriginalChatSendFailureDisconnects` injects the original connection reset on a request or acknowledgment write and checks the closed connection. |
 | `sends_listener_close_on_remote_disconnect` | ported | `ChatCloseAndHealthTests.OriginalChatListenerClose` starts listening before the remote close and verifies the event stream and connection completion report the same close. |
 | `is_not_connected_after_remote_close` | ported | `ChatCloseAndHealthTests.OriginalChatListenerClose` verifies the closed connection and a rejected subsequent request after the normal remote close. |
 | `websocket_close_code_maps_to_correct_error` | ported | `LiveSignalTests.OriginalChatCloseCodes` checks codes 4401, 4409, 1000 and 4499 remain available in the original exception and map to the expected public failure kind. |
@@ -869,16 +869,16 @@ The script retains the existing review entries by source path and function.
 | `reports_alerts_and_the_server_timestamp` | ported | `ChatCloseAndHealthTests.OriginalChatUpgradeNotifications` checks the original four combinations of alerts and timestamp, event order and count, and unrelated headers. |
 | `send_after_ws_close_returns_proper_error` | ported | `LiveSignalTests.OriginalChatCloseCodes` starts a later send after the connection closes and checks it throws the same classified disconnect cause. |
 | `connection_close_with_in_flight_request` | ported | `LiveSignalTests.OriginalChatCloseCodes` closes the peer with a request still pending, preserves the original close code and checks the same error is reported to the pending request and on Completion. |
-| `connection_close_if_no_response_for_x_seconds` | open | Body comparison pending. |
-| `connection_close_if_no_response_for_x_seconds_handles_max_timeout` | open | Body comparison pending. |
-| `connection_close_if_no_response_for_x_seconds_only_if_interface_actually_changed` | open | Body comparison pending. |
-| `connection_close_if_no_response_for_x_seconds_only_does_one_check_per_x_seconds` | open | Body comparison pending. |
-| `connection_close_if_no_response_for_x_seconds_only_waits_for_first_in_set` | open | Body comparison pending. |
-| `connection_close_if_no_response_for_x_seconds_only_checks_first_in_set` | open | Body comparison pending. |
+| `connection_close_if_no_response_for_x_seconds` | ported | `ChatInterfaceReferenceTests.OriginalChatInterfaceTimeouts` checks the interface change and deadline, including unrelated inbound frames and acknowledgment traffic. `SignalWebSocketTests.RepliesToServerPing` checks platform WebSocket control traffic. |
+| `connection_close_if_no_response_for_x_seconds_handles_max_timeout` | ported | `ChatInterfaceReferenceTests.OriginalChatInterfaceTimeouts` checks the maximum timeout without waiting on the wall clock. |
+| `connection_close_if_no_response_for_x_seconds_only_if_interface_actually_changed` | ported | `ChatInterfaceReferenceTests.OriginalChatInterfaceTimeouts` keeps a stalled connection open while the interface snapshot stays stable. |
+| `connection_close_if_no_response_for_x_seconds_only_does_one_check_per_x_seconds` | ported | `ChatInterfaceReferenceTests.OriginalChatInterfaceTimeouts` checks the interface snapshot query count and clock boundaries. |
+| `connection_close_if_no_response_for_x_seconds_only_waits_for_first_in_set` | ported | `ChatInterfaceReferenceTests.OriginalChatMonitorsOnlyFirstRequest` completes the first pending request and lets the preexisting later one wait across the deadline. |
+| `connection_close_if_no_response_for_x_seconds_only_checks_first_in_set` | ported | `ChatInterfaceReferenceTests.OriginalChatMonitorsOnlyFirstRequest` completes a later pending request and closes when the first request stalls across an interface change. |
 | `send_keepalive_on_network_change` | ported | `LiveSignalTests.OriginalNetworkChangeProbe` signals the explicit managed network change while idle and checks the exact GET /v1/keepalive path. |
 | `network_change_sender_can_be_dropped` | not applicable | Drops a Tokio watch producer and checks the stream performs no checks for 300 virtual seconds. Managed chat network changes are explicit calls without a separate producer or watch stream. |
-| `do_not_send_keepalive_on_network_change_if_there_is_already_an_outstanding_request` | open | `LiveSignalTests.OriginalNetworkChangeProbe` verifies that an outstanding request suppresses a probe. The upstream case also injects a changed interface and both interleaved event schedules and verifies the eventual timeout disconnect. |
-| `h2_shutdown_results_in_ws_shutdown` | open | Body comparison pending. |
+| `do_not_send_keepalive_on_network_change_if_there_is_already_an_outstanding_request` | ported | `ChatInterfaceReferenceTests.OriginalChatInterfaceTimeouts` verifies that a pending request suppresses the probe and times out after the interface change with interleaved application frames. |
+| `h2_shutdown_results_in_ws_shutdown` | ported | `SignalWebSocketTests.OriginalChatClosesOnHttp2GoAway` injects a real HTTP/2 GOAWAY, with and without unrelated frames, and verifies the chat closes immediately. |
 
 ### `rust/net/src/chat.rs`
 

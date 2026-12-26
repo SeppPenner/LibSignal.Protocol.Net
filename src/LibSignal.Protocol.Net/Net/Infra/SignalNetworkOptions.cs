@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Net;
 using System.Threading;
 
 namespace LibSignal.Net;
@@ -28,6 +29,8 @@ public sealed class SignalNetworkOptions
 
     internal TlsPreconnectCache<SignalSockets.TlsRoute, SignalSockets.TlsConnection> Preconnected =>
         LazyInitializer.EnsureInitialized(ref preconnected, () => new(TimeProvider));
+
+    internal Func<IPAddress, IPAddress> PreferredChatInterface { get; init; } = RouteInterfaceMonitor.PreferredAddress;
 
     internal void NotifyNetworkChanged()
     {
