@@ -35,6 +35,19 @@ public sealed class BackupSizingProperties
             Assert.AreEqual(BackupSizing.FlushInterval(0, position), BackupSizing.FlushInterval(position, estimate));
         foreach (ulong total in new[] { 1UL << 20, 1UL << 22, 1UL << 24 })
             Assert.AreEqual(Math.Sqrt(2), (double)BackupSizing.FlushInterval(total) / BackupSizing.FlushInterval(0, total), 0.001);
+        Assert.AreEqual(BackupSizing.FlushInterval(estimate), BackupSizing.FlushInterval(estimate, 0));
+    }
+
+    /// <summary>Checks the sampler scale using a deterministic zero standard-normal sample.</summary>
+    [TestMethod]
+    [DataRow(0UL, 4096UL)]
+    [DataRow(BackupSizing.MinimumIntervalBytes, 4096UL)]
+    [DataRow(151348UL, 75674UL)]
+    [DataRow(BackupSizing.MaximumIntervalBytes, 262144UL)]
+    public void PaddingScale(ulong maxInterval, ulong expectedSigma)
+    {
+        ulong padding = BackupSizing.PaddingSize(maxInterval, LargeBackup, randomness => randomness.Fill(0xff));
+        Assert.AreEqual(3 * expectedSigma, padding);
     }
 
     /// <summary>Draws the upstream sample count and checks the expected padding mean and standard deviation.</summary>

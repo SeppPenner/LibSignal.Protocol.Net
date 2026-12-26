@@ -1738,16 +1738,16 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `flush_interval_values` | open | Body comparison pending. |
-| `flush_interval_is_monotone_and_clamped` | open | Body comparison pending. |
-| `estimate_holds_a_fixed_interval_until_the_backup_crosses_it` | open | Body comparison pending. |
-| `the_unknown_length_interval_is_sqrt_2_larger` | open | Body comparison pending. |
-| `an_estimate_of_zero_is_no_estimate` | open | Body comparison pending. |
-| `sigma_values` | open | Body comparison pending. |
-| `padding_is_never_zero` | open | Body comparison pending. |
-| `padding_distribution_matches_sigma` | open | Body comparison pending. |
-| `padding_spreads_sizes` | open | Body comparison pending. |
-| `minimum_backup_size_is_enforced` | open | Body comparison pending. |
+| `flush_interval_values` | covered | `BackupWireTests.FlushInterval` checks the same ten position and estimate combinations against upstream constants. |
+| `flush_interval_is_monotone_and_clamped` | covered | `BackupSizingProperties.BlockIntervals` checks monotonicity and the limits at the original 97,003-byte steps. |
+| `estimate_holds_a_fixed_interval_until_the_backup_crosses_it` | covered | `BackupSizingProperties.BlockIntervals` checks a fixed interval below the estimate and recomputation at and above it. |
+| `the_unknown_length_interval_is_sqrt_2_larger` | covered | `BackupSizingProperties.BlockIntervals` checks the square-root-of-two ratio for the same three totals and tolerance. |
+| `an_estimate_of_zero_is_no_estimate` | ported | `BackupSizingProperties.BlockIntervals` checks explicit zero and omitted estimates produce the same interval for 1,048,576 bytes. |
+| `sigma_values` | ported | `BackupSizingProperties.PaddingScale` checks all four original scales through deterministic sampling, using a sample at the mean. |
+| `padding_is_never_zero` | covered | `BackupSizingProperties.PaddingIsPositiveAndMinimumSizeIsEnforced` checks 100,000 seeded draws with the minimum block and a 10 MiB backup. |
+| `padding_distribution_matches_sigma` | covered | `BackupSizingProperties.PaddingDistribution` checks the original sample count, expected mean, standard deviation and tolerances. |
+| `padding_spreads_sizes` | covered | `BackupSizingProperties.PaddingSpreadsSizes` checks more than 20 distinct results in 25 seeded draws and excludes the unpadded length. |
+| `minimum_backup_size_is_enforced` | covered | `BackupSizingProperties.PaddingIsPositiveAndMinimumSizeIsEnforced` checks 1,000 draws for all four original compressed sizes. |
 
 ### `rust/message-backup/src/parse.rs`
 
