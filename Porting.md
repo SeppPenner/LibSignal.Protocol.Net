@@ -63,8 +63,12 @@ verifies the decrypted name, settings and avatar. A linked device reads and upda
 the encrypted storage manifest and record, and a conflicting write preserves the
 stored version.
 
-Open work includes Groups v2 credentials and state plus sender-key fan-out
-verification, CDSI, SVR, usernames, key
+Three registered accounts verify group creation, invitation acceptance, a direct
+join through an invite link, administrator promotion, signed changes and history.
+Both remote members decrypt the same sender-key message after the mock validates
+the group send token and fans out the sealed sender payload.
+
+Open work includes CDSI, SVR, usernames, key
 transparency, message backup, safety number changes and retry receipt recovery.
 The console client and its usage guide are also pending.
 

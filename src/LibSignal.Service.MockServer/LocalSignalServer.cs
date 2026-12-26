@@ -265,6 +265,8 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
                 ["v1", "profile", .. var rest] when method == "GET" => ProfileRead(rest, query, device, headers),
                 ["v1", "storage", "auth"] when method == "GET" => StorageAuth(device),
                 ["v1", "storage", .. var rest] => StorageRequest(method, rest, query, authorization, body),
+                ["v1", "certificate", "auth", "group"] when method == "GET" => GroupCredentials(query, device),
+                ["v2", "groups", .. var rest] => GroupRequest(method, rest, query, authorization, body),
                 ["v4", "attachments", "form", "upload"] when method == "GET" && device is not null =>
                     CreateAttachmentForm(query),
                 ["v1", "certificate", "delivery"] when device is not null => IssueCertificate(device, query),
@@ -276,7 +278,8 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
                 _ => new(404)
             };
         }
-        catch (Exception error) when (error is JsonException or FormatException or ArgumentException or KeyNotFoundException)
+        catch (Exception error) when (error is JsonException or FormatException or ArgumentException or KeyNotFoundException
+            or CryptographicException or InvalidProtocolBufferException)
         {
             return new(400);
         }

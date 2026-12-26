@@ -17,6 +17,7 @@ using LibSignal.Protocol;
 using LibSignal.Service;
 using LibSignal.Service.Account;
 using LibSignal.Service.Crypto;
+using LibSignal.Service.GroupsV2;
 using LibSignal.Service.Keys;
 using LibSignal.Service.Link;
 using LibSignal.Service.Message;
@@ -241,6 +242,7 @@ public sealed partial class LocalSignalClientTests
             Socket = new PushServiceSocket(http, http, new Dictionary<uint, HttpClient> { [0] = http, [3] = http },
                 () => auth.Credentials, "local-test");
             Profiles = new ProfileService(authenticated, anonymous, server.ZkGroupPublicParams);
+            Groups = new GroupsV2Service(new GroupsV2Api(authenticated, Socket), new(server.ZkGroupPublicParams), 32);
             Account = new SignalServiceAccountManager(new AccountApi(authenticated, grpc), Links, Profiles);
             Storage = new StorageService(new StorageServiceApi(authenticated, Socket),
                 new StorageKey(linkAccount.Entropy!.DeriveSvrKey().DeriveStorageServiceKey()));
@@ -255,6 +257,7 @@ public sealed partial class LocalSignalClientTests
         internal KeysApi Keys { get; }
         internal PushServiceSocket Socket { get; }
         internal ProfileService Profiles { get; }
+        internal GroupsV2Service Groups { get; }
         internal SignalServiceAccountManager Account { get; }
         internal StorageService Storage { get; }
         internal LinkDeviceApi Links { get; }
