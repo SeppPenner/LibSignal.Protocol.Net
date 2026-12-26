@@ -298,12 +298,12 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("empty", "body was empty")]
     [DataRow("maximum bytes", null)]
     [DataRow("over maximum", "body was 131073 bytes")]
-    [DataRow("missing effect", "associatedValue is a oneof but has no value")]
+    [DataRow("missing effect", "associatedValue is a oneof but has no value, with no unknown fields")]
     [DataRow("invalid mention", "mention had invalid ACI")]
     [DataRow("valid mention", null)]
     public void TextBodyRanges(string variant, string? error)
     {
-        var text = new Text { Body = "sample message", BodyRanges = { new BodyRange { Start = 2, Length = 5,
+        var text = new Text { Body = "test message text", BodyRanges = { new BodyRange { Start = 2, Length = 5,
             Style = BodyRange.Types.Style.Monospace } } };
         switch (variant)
         {
@@ -312,9 +312,24 @@ public sealed partial class BackupUpdatePayloadTests
             case "over maximum": text.Body = new string('x', 128 * 1024 + 1); break;
             case "missing effect": text.BodyRanges.Add(new BodyRange()); break;
             case "invalid mention": text.BodyRanges.Add(new BodyRange { MentionAci = ByteString.Empty }); break;
-            case "valid mention": text.BodyRanges.Add(new BodyRange { MentionAci = ByteString.CopyFrom(new byte[16]) }); break;
+            case "valid mention": text.BodyRanges.Add(new BodyRange { MentionAci = ByteString.CopyFrom(Convert.FromHexString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")) }); break;
         }
-        Check(() => MessageRules.Body(text), error);
+        if (error is not null)
+        {
+            Check(() => MessageRules.Body(text), error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(MessageRules.Body(text));
+        Assert.AreEqual(text.Body, result.GetProperty("text").GetString());
+        var ranges = result.GetProperty("ranges");
+        bool hasMention = variant == "valid mention";
+        Assert.AreEqual(hasMention ? 2 : 1, ranges.GetArrayLength());
+        var styled = ranges[hasMention ? 1 : 0];
+        Assert.AreEqual(2U, styled.GetProperty("start").GetUInt32());
+        Assert.AreEqual(5U, styled.GetProperty("length").GetUInt32());
+        Assert.AreEqual("MONOSPACE", styled.GetProperty("effect").GetProperty("Style").GetString());
+        if (hasMention)
+            Assert.AreEqual(new Guid("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), ranges[0].GetProperty("effect").GetProperty("MentionAci").GetGuid());
     }
 
     /// <summary>Produces equal comparable text for ranges supplied in a different order.</summary>
@@ -323,9 +338,9 @@ public sealed partial class BackupUpdatePayloadTests
     {
         var first = new BodyRange { Start = 2, Length = 5, Style = BodyRange.Types.Style.Monospace };
         var second = new BodyRange { Start = 10, Length = 2, Style = BodyRange.Types.Style.Bold };
-        var result = JsonSerializer.SerializeToElement(MessageRules.Body(new Text { Body = "sample message", BodyRanges = { second, first } }));
+        var result = JsonSerializer.SerializeToElement(MessageRules.Body(new Text { Body = "test message text", BodyRanges = { second, first } }));
         Assert.AreEqual(2u, result.GetProperty("ranges")[0].GetProperty("start").GetUInt32());
-        Assert.AreEqual(JsonSerializer.Serialize(MessageRules.Body(new Text { Body = "sample message", BodyRanges = { first, second } })),
+        Assert.AreEqual(JsonSerializer.Serialize(MessageRules.Body(new Text { Body = "test message text", BodyRanges = { first, second } })),
             result.GetRawText());
     }
 

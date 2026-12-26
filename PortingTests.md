@@ -1465,9 +1465,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_text` | open | Body comparison pending. |
-| `text` | open | Body comparison pending. |
-| `ranges_are_sorted_when_serialized` | open | Body comparison pending. |
+| `valid_text` | ported | `BackupUpdatePayloadTests.TextBodyRanges` checks the complete test message text with the original start, length and monospace effect. |
+| `text` | ported | `BackupUpdatePayloadTests.TextBodyRanges` checks all six mutations including exact UTF-8 byte limit and overflow, absent effect without unknown fields, empty mention and the 16-byte reference ACI. |
+| `ranges_are_sorted_when_serialized` | covered | `BackupUpdatePayloadTests.TextRangesSerializeInOrder` reverses the original monospace and bold ranges and compares the resulting JSON, including the first start offset. |
 
 ### `rust/message-backup/src/backup/chat/update_message.rs`
 
