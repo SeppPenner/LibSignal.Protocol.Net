@@ -1329,14 +1329,14 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_individual_call` | open | Body comparison pending. |
-| `individual_call` | open | Body comparison pending. |
-| `valid_group_call` | open | Body comparison pending. |
-| `group_call` | open | Body comparison pending. |
-| `valid_ad_hoc_call` | open | Body comparison pending. |
-| `ad_hoc_call` | open | Body comparison pending. |
-| `valid_call_link` | open | Body comparison pending. |
-| `call_link` | open | Body comparison pending. |
+| `valid_individual_call` | ported | `BackupPollPaymentCallTests.IndividualCallFields` checks ID 33333, video, accepted, outgoing, start timestamp and read status. |
+| `individual_call` | covered | `BackupPollPaymentCallTests.IndividualCallFields` rejects unknown type, state and direction, and the out-of-range start timestamp. |
+| `valid_group_call` | ported | `BackupPollPaymentCallTests.GroupCallFields` checks absent call ID and starter, retained ringer ACI, accepted state, both timestamps and read status. |
+| `group_call` | ported | `BackupPollPaymentCallTests.GroupCallParticipants` checks absent ringer, existing, missing and invalid recipients and deleted and PNI-only contacts. `GroupCallFields` checks unknown state and optional and out-of-range timestamps. |
+| `valid_ad_hoc_call` | ported | `BackupPollPaymentCallTests.AdHocCallFields` checks ID 888888 and the timestamp and call-link recipient projection. |
+| `ad_hoc_call` | covered | `BackupPollPaymentCallTests.AdHocCallFields` rejects unknown state, missing recipient, a contact, a deleted contact and an invalid timestamp. |
+| `valid_call_link` | ported | `BackupPollPaymentCallTests.CallLinkFields` checks the root and admin keys, NONE restrictions, original expiration and empty name. |
+| `call_link` | covered | `BackupPollPaymentCallTests.CallLinkFields` rejects a short root key, an empty present admin key and invalid expiration. It accepts a missing admin key and both unknown restriction representations. |
 
 ### `rust/message-backup/src/backup/chat/admin_deleted.rs`
 

@@ -22,7 +22,10 @@ namespace LibSignal.MessageBackup.Tests;
 public sealed class BackupPollPaymentCallTests
 {
     private const ulong Recorded = 1_715_636_551_000;
+    private const ulong CallRecorded = (2024UL - 1970) * 365 * 24 * 60 * 60 * 1000;
     private const ulong FarFuture = 8_640_000_000_000_001;
+    private const string CallContactAci = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    private const string CallLinkKeyHex = "52525252525252525252525252525252";
 
     /// <summary>Preserves the original MobileCoin decimal spelling and rejects malformed values.</summary>
     [TestMethod]
@@ -254,7 +257,7 @@ public sealed class BackupPollPaymentCallTests
             Type = field == "type" ? default : IndividualCall.Types.Type.VideoCall,
             State = field == "state" ? default : IndividualCall.Types.State.Accepted,
             Direction = field == "direction" ? default : IndividualCall.Types.Direction.Outgoing,
-            StartedCallTimestamp = field == "timestamp" ? FarFuture : Recorded,
+            StartedCallTimestamp = field == "timestamp" ? FarFuture : CallRecorded,
             Read = true,
         };
         if (error is not null)
@@ -267,7 +270,7 @@ public sealed class BackupPollPaymentCallTests
             Assert.AreEqual("Accepted", parsed.GetProperty("state").GetString());
             Assert.IsTrue(parsed.GetProperty("outgoing").GetBoolean());
             Assert.IsTrue(parsed.GetProperty("read").GetBoolean());
-            Assert.AreEqual(Recorded, parsed.GetProperty("started_at").GetUInt64());
+            Assert.AreEqual(CallRecorded, parsed.GetProperty("started_at").GetUInt64());
         }
     }
 
@@ -286,11 +289,14 @@ public sealed class BackupPollPaymentCallTests
     [DataRow(true, 7, "call starter RecipientId(7) has no ACI")]
     public void GroupCallParticipants(bool starter, int id, string? error)
     {
-        var proto = new GroupCall { State = GroupCall.Types.State.Accepted, StartedCallTimestamp = Recorded, Read = true };
+        var proto = new GroupCall { State = GroupCall.Types.State.Accepted, StartedCallTimestamp = CallRecorded,
+            EndedCallTimestamp = CallRecorded + 1000, RingerRecipientId = 2, Read = true };
         if (starter)
             proto.StartedCallRecipientId = (ulong)id;
         else if (id > 0)
             proto.RingerRecipientId = (ulong)id;
+        else
+            proto.ClearRingerRecipientId();
         var rules = new CallRules(Recipients());
         if (error is not null)
             AssertInvalid(() => rules.Group(proto), error);
@@ -299,7 +305,7 @@ public sealed class BackupPollPaymentCallTests
             var parsed = ParseJson(() => rules.Group(proto));
             Assert.AreEqual("Accepted", parsed.GetProperty("state").GetString());
             Assert.IsTrue(parsed.GetProperty("read").GetBoolean());
-            Assert.AreEqual(Recorded, parsed.GetProperty("started_at").GetUInt64());
+            Assert.AreEqual(CallRecorded, parsed.GetProperty("started_at").GetUInt64());
             Assert.AreEqual(id == 0 ? JsonValueKind.Null : id == 6 ? JsonValueKind.String : JsonValueKind.Object,
                 parsed.GetProperty(starter ? "started_call_recipient" : "ringer_recipient").ValueKind);
         }
@@ -317,22 +323,29 @@ public sealed class BackupPollPaymentCallTests
         var proto = new GroupCall
         {
             State = scenario == 2 ? default : GroupCall.Types.State.Accepted,
-            StartedCallTimestamp = scenario == 3 ? FarFuture : Recorded,
+            StartedCallTimestamp = scenario == 3 ? FarFuture : CallRecorded,
             RingerRecipientId = 2,
             Read = true,
         };
         if (scenario != 1)
-            proto.EndedCallTimestamp = scenario == 4 ? FarFuture : Recorded + 1000;
+            proto.EndedCallTimestamp = scenario == 4 ? FarFuture : CallRecorded + 1000;
         var rules = new CallRules(Recipients());
         if (error is not null)
             AssertInvalid(() => rules.Group(proto), error);
         else
         {
-            var end = ParseJson(() => rules.Group(proto)).GetProperty("ended_at");
+            var parsed = ParseJson(() => rules.Group(proto));
+            Assert.AreEqual(JsonValueKind.Null, parsed.GetProperty("id").ValueKind);
+            Assert.AreEqual("Accepted", parsed.GetProperty("state").GetString());
+            Assert.AreEqual(JsonValueKind.Null, parsed.GetProperty("started_call_recipient").ValueKind);
+            Assert.AreEqual(CallContactAci, parsed.GetProperty("ringer_recipient").GetProperty("Contact").GetProperty("aci").GetString());
+            Assert.AreEqual(CallRecorded, parsed.GetProperty("started_at").GetUInt64());
+            Assert.IsTrue(parsed.GetProperty("read").GetBoolean());
+            var end = parsed.GetProperty("ended_at");
             if (scenario == 1)
                 Assert.AreEqual(JsonValueKind.Null, end.ValueKind);
             else
-                Assert.AreEqual(Recorded + 1000, end.GetUInt64());
+                Assert.AreEqual(CallRecorded + 1000, end.GetUInt64());
         }
     }
 
@@ -351,7 +364,7 @@ public sealed class BackupPollPaymentCallTests
             CallId = 888888,
             RecipientId = (ulong)recipient,
             State = scenario == "state" ? default : AdHocCall.Types.State.Generic,
-            CallTimestamp = scenario == "time" ? FarFuture : Recorded,
+            CallTimestamp = scenario == "time" ? FarFuture : CallRecorded,
         };
         var rules = new CallRules(Recipients());
         if (error is not null)
@@ -360,8 +373,8 @@ public sealed class BackupPollPaymentCallTests
         {
             var parsed = ParseJson(() => rules.AdHoc(proto));
             Assert.AreEqual(888888UL, parsed.GetProperty("id").GetUInt64());
-            Assert.AreEqual(Recorded, parsed.GetProperty("timestamp").GetUInt64());
-            Assert.IsTrue(parsed.GetProperty("recipient").TryGetProperty("CallLink", out _));
+            Assert.AreEqual(CallRecorded, parsed.GetProperty("timestamp").GetUInt64());
+            Assert.AreEqual(CallLinkKeyHex, parsed.GetProperty("recipient").GetProperty("CallLink").GetProperty("root_key").GetString());
         }
     }
 
@@ -397,8 +410,12 @@ public sealed class BackupPollPaymentCallTests
         else
         {
             JsonElement parsed = Parse();
-            Assert.AreEqual(Recorded, parsed.GetProperty("expiration").GetUInt64());
-            Assert.AreEqual(scenario != "no admin key", parsed.TryGetProperty("admin_key", out _));
+            Assert.AreEqual(CallRecorded, parsed.GetProperty("expiration").GetUInt64());
+            Assert.AreEqual(CallLinkKeyHex, parsed.GetProperty("root_key").GetString());
+            Assert.AreEqual("", parsed.GetProperty("name").GetString());
+            Assert.AreEqual(scenario != "no admin key", parsed.TryGetProperty("admin_key", out var admin));
+            if (scenario != "no admin key")
+                Assert.AreEqual("41", admin.GetString());
             Assert.AreEqual(scenario is "unknown restriction" or "future restriction" ? "UNKNOWN" : "NONE",
                 parsed.GetProperty("restrictions").GetString());
         }
@@ -423,7 +440,8 @@ public sealed class BackupPollPaymentCallTests
     {
         var recipients = new RecipientRules();
         recipients.Add(new Recipient { Id = 1, Self = new Self() });
-        recipients.Add(new Recipient { Id = 2, Contact = new Contact { Aci = ByteString.CopyFrom(new byte[16]), Registered = new() } });
+        recipients.Add(new Recipient { Id = 2, Contact = new Contact
+            { Aci = ByteString.CopyFrom(new Guid(CallContactAci).ToByteArray(bigEndian: true)), Registered = new() } });
         recipients.Add(new Recipient { Id = 3, Group = new Group { MasterKey = ByteString.CopyFrom(new byte[32]), Snapshot = new() } });
         recipients.Add(new Recipient { Id = 4, CallLink = MakeCallLink() });
         recipients.Add(new Recipient { Id = 5, ReleaseNotes = new ReleaseNotes() });
@@ -435,7 +453,7 @@ public sealed class BackupPollPaymentCallTests
     private static CallLink MakeCallLink() => new()
     {
         RootKey = ByteString.CopyFromUtf8("RRRRRRRRRRRRRRRR"), AdminKey = ByteString.CopyFromUtf8("A"),
-        Restrictions = CallLink.Types.Restrictions.None, ExpirationMs = Recorded,
+        Restrictions = CallLink.Types.Restrictions.None, ExpirationMs = CallRecorded,
     };
 
     private static JsonElement ParseJson(Func<object> parse) => JsonSerializer.SerializeToElement(parse());
