@@ -118,8 +118,11 @@ the test port.
 - The Rust bridge, fuzz, and cross-version harnesses require additional native builds or app
   bindings. The C# suite uses the pinned official library as its wire oracle.
 
-The C# port uses one-shot platform AES-GCM and reports protocol failures through exceptions with
-error codes. It omits Rust's tracing infrastructure. Generated Google.Protobuf storage classes
+The C# port uses one-shot platform AES-GCM. `AesTests.GcmWycheproof` checks all 48 upstream
+vectors with 256-bit keys, 96-bit nonces and 128-bit tags, including associated data.
+`HpkeInteropTests.BaseModeInBothDirections` exchanges base-mode X25519 HPKE ciphertexts with
+the native library using nonempty context and associated data. Protocol failures use exceptions
+with error codes. The port omits Rust's tracing infrastructure. Generated Google.Protobuf storage classes
 retain unknown fields on reserialization. The stage retains `curve25519-dotnet` for arithmetic
 used by the core X25519 and XEdDSA implementation.
 
@@ -1083,7 +1086,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/crypto/AttachmentCipherStreamUtil.kt` | ported | Calculates padded ciphertext sizing and integrity metadata for attachments. |
 | `api/crypto/BetterCipherInputStream.kt` | ported | Managed read streams surface truncation and authentication failures while delivering verified bytes. |
 | `api/crypto/ContentHint.java` | ported | `ServiceCrypto.GetContentHint` maps the wire values for resendable and implicit and falls back to default for unknown values. `EnvelopeContent` includes the hint when sealing. |
-| `api/crypto/Crypto.kt` | ported | `ServiceCrypto.Hkdf` derives SHA-256 HKDF output using the original input key, info, optional salt and requested output length. |
+| `api/crypto/Crypto.kt` | ported | `ServiceCrypto.Hkdf` derives SHA-256 HKDF output using the original input key, info, optional salt and requested output length. `ServiceApiTests.EmptyHkdfOutput` checks zero bytes with omitted or explicit salt. |
 | `api/crypto/DigestingOutputStream.java` | ported | `DigestingOutputStream` forwards writes and accumulates their exact bytes in the SHA-256 digester. The attachment subclasses feed it the IV, ciphertext and authentication trailer. |
 | `api/crypto/DigestValidatingInputStream.kt` | ported | `DigestValidatingInputStream` accumulates SHA-256 and validates the expected wire digest at EOF. The managed tests check short, exact and invalid inputs. |
 | `api/crypto/EnvelopeContent.java` | ported | `EnvelopeContent` chooses protocol-padded service protobufs or exceptional preframed plaintext, preserves hint and group metadata and exposes the correct serialized length. `SignalServiceCipher.EncryptAsync` selects sealed or unsealed delivery for each device. |

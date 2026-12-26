@@ -1,11 +1,14 @@
 // Copyright 2021-2023 Signal Messenger, LLC.
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/crypto/src/aes_cbc.rs and rust/crypto/tests/aes_ctr.rs (libsignal v0.110.0).
+// Port of rust/crypto/src/aes_cbc.rs and rust/crypto/tests/{aes_ctr,aes_gcm}.rs (libsignal v0.110.0).
 
 #nullable enable
 
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Security.Cryptography;
+using System.Text.Json;
 using LibSignal.Crypto;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -65,5 +68,41 @@ public sealed class AesTests
         CollectionAssert.AreEqual(plaintext, Aes256Gcm.Decrypt(ciphertext, key, nonce, tag));
         tag[0] ^= 1;
         Assert.ThrowsExactly<AuthenticationTagMismatchException>(() => Aes256Gcm.Decrypt(ciphertext, key, nonce, tag));
+    }
+
+    /// <summary>Enumerates the upstream Wycheproof vectors for 256-bit keys, 96-bit nonces and 128-bit tags.</summary>
+    public static IEnumerable<object[]> GcmVectors()
+    {
+        using Stream stream = typeof(AesTests).Assembly.GetManifestResourceStream("Crypto.AesGcmWycheproof.json")!;
+        using JsonDocument document = JsonDocument.Parse(stream);
+        foreach (var test in document.RootElement.EnumerateArray())
+            yield return [test.GetProperty("tcId").GetInt32(), test.Clone()];
+    }
+
+    /// <summary>Checks known ciphertexts and tags and rejects invalid authentication tags with the original associated data.</summary>
+    [TestMethod]
+    [DynamicData(nameof(GcmVectors))]
+    public void GcmWycheproof(int caseId, JsonElement vector)
+    {
+        byte[] key = ReadHex("key");
+        byte[] nonce = ReadHex("iv");
+        byte[] aad = ReadHex("aad");
+        byte[] plaintext = ReadHex("msg");
+        byte[] ciphertext = ReadHex("ct");
+        byte[] tag = ReadHex("tag");
+        var (actualCiphertext, actualTag) = Aes256Gcm.Encrypt(plaintext, key, nonce, aad);
+        if (vector.GetProperty("result").GetString() == "valid")
+        {
+            CollectionAssert.AreEqual(ciphertext, actualCiphertext, $"Wycheproof case {caseId}");
+            CollectionAssert.AreEqual(tag, actualTag);
+            CollectionAssert.AreEqual(plaintext, Aes256Gcm.Decrypt(ciphertext, key, nonce, tag, aad));
+        }
+        else
+        {
+            CollectionAssert.AreNotEqual(tag, actualTag, $"Wycheproof case {caseId}");
+            Assert.ThrowsExactly<AuthenticationTagMismatchException>(() => Aes256Gcm.Decrypt(ciphertext, key, nonce, tag, aad));
+        }
+
+        byte[] ReadHex(string field) => Convert.FromHexString(vector.GetProperty(field).GetString()!);
     }
 }

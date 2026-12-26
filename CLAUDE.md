@@ -51,6 +51,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 
 - Mirror the Rust crate structure under the library project. Use PascalCase namespaces and .NET naming under `LibSignal.*`, and enable nullable reference types in new files.
 - Keep the wire and storage rules of the upstream protocol. Preserve crypto derivations, ratchet ordering, version checks, and test vectors. Preserve received message bytes when authentication covers the encoding.
+- Keep Signal base-mode HPKE on the Curve25519 keys and reuse it for linked-device creation timestamps. Preserve the suite type byte and encapsulated-key framing.
 - Keep a candidate session or group update isolated until authentication succeeds. Preserve the upstream ordering of identity callbacks, session writes, and prekey consumption.
 - Comments, commit messages, and configuration comments are English. Use regular hyphens and avoid em dashes and en dashes. German text uses real umlauts and ß.
 - Every file that ports official libsignal code starts with an AGPL-3.0-only header naming the upstream Rust source, for example `// Port of rust/protocol/src/kem.rs (libsignal v0.110.0)`. `License.txt` contains the license text and the package requires license acceptance. Use `//` for license header lines.

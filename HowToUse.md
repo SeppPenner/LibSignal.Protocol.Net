@@ -23,6 +23,7 @@ the public library API with in-memory stores and starts a fresh mock on each run
 | Manage profiles, usernames, contact discovery and PIN recovery | `SignalServiceAccountManager`, `ProfileService`, `UsernameApi`, `CdsiV2Service`, `SecureValueRecoveryV2` |
 | Sync settings and records | `StorageService`, `SignalStorageManifest`, `SignalStorageRecord` |
 | Validate transparency proofs and backups | `ChatKeyTransparency`, `MessageBackup`, `BackupContainer`, `BackupJsonExporter` |
+| Exchange Signal base-mode HPKE ciphertexts | `PublicKey.HpkeSeal`, `PrivateKey.HpkeOpen` |
 
 Use the staging or production `SignalEnvironment` for the corresponding service
 authorities and trust policies. For a private fixture, pass the mock root through

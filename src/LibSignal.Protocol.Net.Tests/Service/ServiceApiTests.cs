@@ -57,6 +57,14 @@ namespace LibSignal.Protocol.Net.Tests.Service;
 [TestClass]
 public sealed class ServiceApiTests
 {
+    /// <summary>Accepts a zero-byte HKDF result with omitted or explicit salt.</summary>
+    [TestMethod]
+    public void EmptyHkdfOutput()
+    {
+        Assert.HasCount(0, ServiceCrypto.Hkdf([1, 2, 3], [4, 5], 0));
+        Assert.HasCount(0, ServiceCrypto.Hkdf([1, 2, 3], [4, 5], 0, [6, 7]));
+    }
+
     private static readonly Guid AccountId = Guid.Parse("12345678-1234-1234-1234-123456789012");
 
     /// <summary>Checks request paths and response conversion across the chat-backed service APIs.</summary>

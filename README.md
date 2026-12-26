@@ -2,7 +2,7 @@
 
 LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](https://github.com/signalapp/libsignal/tree/v0.110.0). It implements PQXDH, the Double Ratchet with SPQR, sender keys, safety numbers, and sealed sender v1 and v2. It also implements zkgroup credentials and endorsements, account and backup key derivation, and username hashes, proofs, and links. It targets .NET 10 and .NET 11.
 
-The library includes v1 and post-quantum v2 device provisioning, device transfer certificates, SGX DCAP and AWS Nitro attestation, and Noise enclave channels. `LibSignal.Net` provides Signal chat WebSocket and HTTP/2 gRPC clients, registration, and live CDSI, SVR2, and SVRB connections. Account PIN recovery handles configured SVR2 enclave rotation, and message backup recovery can use any available SVRB backend. `LibSignal.KeyTrans` verifies key transparency searches and monitoring proofs.
+The library includes v1 and post-quantum v2 device provisioning, base-mode Signal HPKE, device transfer certificates, SGX DCAP and AWS Nitro attestation, and Noise enclave channels. `LibSignal.Net` provides Signal chat WebSocket and HTTP/2 gRPC clients, registration, and live CDSI, SVR2, and SVRB connections. Account PIN recovery handles configured SVR2 enclave rotation, and message backup recovery can use any available SVRB backend. `LibSignal.KeyTrans` verifies key transparency searches and monitoring proofs.
 
 `LibSignal.MessageBackup` derives message backup keys, reads and writes authenticated backup containers, validates backup frames and completed recipient sets, and produces comparable JSON and sanitized JSON Lines exports. The local backup suite reconciles every upstream test function and documents runtime-specific cases in the porting ledger.
 

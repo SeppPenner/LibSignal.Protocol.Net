@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Crypto\MlKem\Vectors\*.json" LogicalName="Kats.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Crypto\AesGcmWycheproof.json" LogicalName="Crypto.AesGcmWycheproof.json" />
     <EmbeddedResource Include="Protocol\Vectors\*.dat" LogicalName="Protocol.Kem.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Spqr\Vectors\*.in" LogicalName="Spqr.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Provisioning\*.jsonl" LogicalName="Provisioning.%(Filename)%(Extension)" />

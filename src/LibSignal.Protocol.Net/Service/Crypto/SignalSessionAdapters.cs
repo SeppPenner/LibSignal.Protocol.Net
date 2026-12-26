@@ -89,6 +89,8 @@ public static class ServiceCrypto
     public static byte[] Hkdf(ReadOnlySpan<byte> inputKeyMaterial, ReadOnlySpan<byte> info, int outputLength,
         ReadOnlySpan<byte> salt = default)
     {
+        if (outputLength == 0)
+            return [];
         var result = new byte[outputLength];
         HKDF.DeriveKey(HashAlgorithmName.SHA256, inputKeyMaterial, result, salt, info);
         return result;

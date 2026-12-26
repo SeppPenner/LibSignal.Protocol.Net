@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using LibSignal.Crypto;
 
 namespace LibSignal.Core;
 
@@ -74,6 +75,10 @@ public sealed class PublicKey : IEquatable<PublicKey>
 
     /// <summary>Returns the public key prefixed by its type byte.</summary>
     public byte[] Serialize() => [(byte)KeyType, .. key];
+
+    /// <summary>Seals plaintext with Signal's base-mode X25519 HPKE suite and the given context and associated data.</summary>
+    public byte[] HpkeSeal(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> info, ReadOnlySpan<byte> associatedData) =>
+        SignalHpke.Seal(this, plaintext, info, associatedData);
 
     /// <summary>Checks whether the key has a canonical representation in the prime-order subgroup.</summary>
     public bool IsCanonical() => CurvePrimitives.IsCanonical(key);
@@ -144,6 +149,10 @@ public sealed class PrivateKey
 
     /// <summary>Derives the corresponding Curve25519 public key.</summary>
     public PublicKey GetPublicKey() => PublicKey.FromDjbPublicKeyBytes(CurvePrimitives.DerivePublicKey(key));
+
+    /// <summary>Authenticates and opens a Signal base-mode HPKE ciphertext with the given context and associated data.</summary>
+    public byte[] HpkeOpen(ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> info, ReadOnlySpan<byte> associatedData) =>
+        SignalHpke.Open(this, ciphertext, info, associatedData);
 
     /// <summary>Creates a randomized Signal XEdDSA signature.</summary>
     public byte[] CalculateSignature(ReadOnlyMemory<byte> message, RandomNumberGenerator? random = null) =>

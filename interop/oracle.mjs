@@ -279,6 +279,15 @@ const operations = {
     const client = clientType.new(decode(measurement), decode(attestation), new Date(timestamp * 1000));
     return { requestLength: client.initialRequest().length };
   },
+  hpkeSeal({ key, plaintext, info, associatedData }) {
+    return { ciphertext: encode(native.PublicKey_HpkeSeal(publicKey(key), decode(plaintext),
+      decode(info), decode(associatedData))) };
+  },
+  hpkeOpen({ key, ciphertext, info, associatedData }) {
+    const recipient = signal.PrivateKey.deserialize(decode(key));
+    return { plaintext: encode(native.PrivateKey_HpkeOpen(recipient, decode(ciphertext),
+      decode(info), decode(associatedData))) };
+  },
   hsmOpen({ key, codeHash }) {
     hsmClient = signal.HsmEnclaveClient.new(decode(key), [decode(codeHash)]);
     return { request: encode(hsmClient.initialRequest()) };
