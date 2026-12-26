@@ -345,7 +345,7 @@ await foreach (ChatEvent item in chat.ReadEventsAsync(cancellationToken))
 }
 ```
 
-`SendMessageAsync` accepts per-device ciphertexts. Use an unauthenticated connection with `SendSealedMessageAsync` or `SendMultiRecipientMessageAsync` for sealed sender. A `ChatDeviceMismatchException` reports missing, extra and stale devices whose sessions need attention. Observe `Completion` for disconnects and call `ReconnectAsync` to open a new connection.
+`SendMessageAsync` accepts per-device ciphertexts. Double Ratchet and prekey messages can share a batch. Send plaintext decryption error envelopes in their own batch. Use an unauthenticated connection with `SendSealedMessageAsync` or `SendMultiRecipientMessageAsync` for sealed sender. A `ChatDeviceMismatchException` reports missing, extra and stale devices whose sessions need attention. Observe `Completion` for disconnects and call `ReconnectAsync` to open a new connection.
 
 Use `RegistrationService` to create or resume a phone verification session, respond to challenges, request or submit a code, and install identity keys through `RegisterAccountAsync`. If a request returns `RegistrationException`, its `Session` property carries the recovered state when the service includes it.
 

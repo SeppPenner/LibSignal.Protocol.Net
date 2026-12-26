@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.WebSockets;
@@ -29,6 +30,54 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 [TestClass]
 public sealed partial class LiveSignalTests
 {
+    /// <summary>Validates each upstream unsealed envelope type combination before sending.</summary>
+    [TestMethod]
+    [DataRow(new ChatEnvelopeType[] { }, false)]
+    [DataRow(new[] { ChatEnvelopeType.DoubleRatchet }, true)]
+    [DataRow(new[] { ChatEnvelopeType.PreKey }, true)]
+    [DataRow(new[] { ChatEnvelopeType.PlaintextContent }, true)]
+    [DataRow(new[] { (ChatEnvelopeType)LibSignal.Protocol.CiphertextMessageType.SenderKey }, false)]
+    [DataRow(new[] { ChatEnvelopeType.DoubleRatchet, ChatEnvelopeType.DoubleRatchet, ChatEnvelopeType.PreKey, ChatEnvelopeType.DoubleRatchet }, true)]
+    [DataRow(new[] { ChatEnvelopeType.PreKey, ChatEnvelopeType.DoubleRatchet, ChatEnvelopeType.DoubleRatchet }, true)]
+    [DataRow(new[] { ChatEnvelopeType.PlaintextContent, ChatEnvelopeType.PlaintextContent, ChatEnvelopeType.PlaintextContent }, true)]
+    [DataRow(new[] { ChatEnvelopeType.PlaintextContent, ChatEnvelopeType.DoubleRatchet }, false)]
+    [DataRow(new[] { ChatEnvelopeType.PreKey, ChatEnvelopeType.PlaintextContent }, false)]
+    public async Task UnsealedEnvelopeTypes(ChatEnvelopeType[] types, bool valid)
+    {
+        using var fake = new LocalSignalWebSocket();
+        var destination = new Aci(new Guid("00000000-0000-0000-0000-000000000033")).ToServiceId();
+        Task server = fake.RunAsync(async (ssl, request, token) =>
+        {
+            using WebSocket peer = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
+            if (valid)
+            {
+                var sent = (await ReadMessageAsync(peer, token)).Request;
+                Assert.AreEqual($"/v1/messages/{destination}", sent.Path);
+                using var body = JsonDocument.Parse(sent.Body.Memory);
+                CollectionAssert.AreEqual(types.Select(type => (int)type).ToArray(),
+                    body.RootElement.GetProperty("messages").EnumerateArray().Select(entry => entry.GetProperty("type").GetInt32()).ToArray());
+                await ReplyAsync(peer, sent, "{}", token);
+            }
+            var marker = (await ReadMessageAsync(peer, token)).Request;
+            Assert.AreEqual("/finished", marker.Path);
+            await ReplyAsync(peer, marker, "{}", token);
+        });
+        await using var client = await ChatConnection.ConnectAsync(fake.Uri,
+            new ChatConnectionOptions { Credentials = new SignalCredentials("abc.1", "pass") },
+            new SignalNetworkOptions { Tls = fake.Trust, UseDnsOverHttps = false }, fake.Token);
+        ChatDeviceMessage[] messages = types.Select(type => new ChatDeviceMessage(type, new DeviceId(1), 1, new byte[] { 1 })).ToArray();
+        if (valid)
+            await client.SendMessageAsync(destination, 1234, messages, cancellationToken: fake.Token);
+        else
+        {
+            var error = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+                client.SendMessageAsync(destination, 1234, messages, cancellationToken: fake.Token));
+            Assert.AreEqual("messages", error.ParamName);
+        }
+        Assert.AreEqual(200, (await client.SendAsync(HttpMethod.Get, "/finished", cancellationToken: fake.Token)).StatusCode);
+        await server;
+    }
+
     /// <summary>Checks authenticated upgrade, concurrent responses, delivery, acknowledgement, alerts and queue empty.</summary>
     [TestMethod]
     public async Task ChatRequestAndPush()

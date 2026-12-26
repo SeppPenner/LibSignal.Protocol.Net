@@ -53,6 +53,8 @@ Change history
 
   Preserve caller cancellation across TCP and TLS connect deadlines, including DNS-over-HTTPS handshakes. Use virtual-clock fixtures for fixed and transport-dependent timeouts.
 
+  Reject unsealed send batches that mix plaintext and encrypted envelopes before selecting WebSocket or gRPC.
+
   Add managed Ristretto255 and Lizard, Poksho proofs, zkcredential issuance and presentation, and zkgroup group parameters, encryption, signatures, credentials and endorsements. Add account entropy pools, SVR and backup key derivation, PIN hashing, MFA metadata, and username hashes, proofs and links. Extend the official interop suite to verify credential flows and deterministic encodings in both directions.
 
   Add v1 and post-quantum v2 provisioning ciphers and the provisioning envelope protobuf. Add device transfer RSA keys and self-signed certificates.

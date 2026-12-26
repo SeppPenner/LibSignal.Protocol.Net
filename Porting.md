@@ -1456,7 +1456,7 @@ reconciled under their declaring function.
 <!-- upstream-test-totals -->
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
-| `rust/net` | 599 | 73 | 29 | 11 | 486 |
+| `rust/net` | 599 | 74 | 29 | 11 | 485 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 25 | 43 | 21 | 150 |

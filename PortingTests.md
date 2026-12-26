@@ -83,7 +83,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_valid_unsealed_sender_message_types` | open | Body comparison pending. |
+| `test_valid_unsealed_sender_message_types` | ported | `LiveSignalTests.UnsealedEnvelopeTypes` sends the six valid Whisper, PreKey and plaintext permutations through the authenticated loopback transport. It rejects an empty batch, SenderKey, and both encrypted/plaintext mixtures before issuing a message request. |
 
 ### `rust/net/chat/src/api/registration/session_id.rs`
 

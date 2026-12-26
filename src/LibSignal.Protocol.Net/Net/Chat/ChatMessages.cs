@@ -131,6 +131,12 @@ public sealed partial class ChatConnection
                 ? message.Type is not (ChatEnvelopeType.DoubleRatchet or ChatEnvelopeType.PreKey or ChatEnvelopeType.PlaintextContent)
                 : message.Type != ChatEnvelopeType.UnidentifiedSender)))
             throw new ArgumentException("Supply at least one device message of an allowed type.", nameof(messages));
+        if (authorization is null)
+        {
+            bool plaintext = messages[0].Type == ChatEnvelopeType.PlaintextContent;
+            if (messages.Skip(1).Any(message => (message.Type == ChatEnvelopeType.PlaintextContent) != plaintext))
+                throw new ArgumentException("Plaintext and encrypted device messages require separate sends.", nameof(messages));
+        }
 
         string grpcOverride = authorization is null ? "grpc.MessagesSendMessage" : "grpc.MessagesAnonymousSendSingleRecipientMessage";
         if (GrpcFor(grpcOverride) is { } grpc)
