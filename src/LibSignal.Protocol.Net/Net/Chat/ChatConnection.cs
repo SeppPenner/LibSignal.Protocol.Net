@@ -428,15 +428,29 @@ public sealed partial class ChatConnection : IAsyncDisposable
             using var httpResponse = new HttpResponseMessage((HttpStatusCode)status);
             string reason = httpResponse.ReasonPhrase ?? throw new ArgumentOutOfRangeException(nameof(status));
             cancellation.ThrowIfCancellationRequested();
+            if (!IsConnected)
+                return Task.FromException(new IOException("The delivery connection closed."));
             if (Interlocked.Exchange(ref sent, 1) != 0)
                 throw new InvalidOperationException("The delivery was already acknowledged.");
 
-            return WriteAsync(new WebSocketMessage
-            {
-                Type = WebSocketMessage.Types.Type.Response,
-                Response = new WebSocketResponseMessage { Id = id, Status = (uint)status, Message = reason },
-            }, stoppedToken);
+            return SendAcknowledgementAsync(status, reason);
         };
+
+        async Task SendAcknowledgementAsync(int status, string reason)
+        {
+            try
+            {
+                await WriteAsync(new WebSocketMessage
+                {
+                    Type = WebSocketMessage.Types.Type.Response,
+                    Response = new WebSocketResponseMessage { Id = id, Status = (uint)status, Message = reason },
+                }, stoppedToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException error) when (stoppedToken.IsCancellationRequested)
+            {
+                throw new IOException("The delivery connection closed.", error);
+            }
+        }
     }
 
     internal static ulong? ReadNumericHeader(IEnumerable<string> headers, string key)

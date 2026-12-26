@@ -271,19 +271,27 @@ public sealed class ServiceTransportTests
     public async Task MessageBatches()
     {
         using var fake = new LocalSignalWebSocket();
-        await using var socket = OpenChat(fake, true);
+        int connections = 0;
+        await using var socket = new SignalWebSocket(token =>
+        {
+            Interlocked.Increment(ref connections);
+            return ChatConnection.ConnectAsync(fake.Uri, new ChatConnectionOptions { Credentials = new SignalCredentials("device", "secret") },
+                NetworkOptions(fake), token);
+        }, true);
         Assert.ThrowsExactly<IOException>(() => socket.ReadMessageBatchAsync(1, TimeSpan.FromSeconds(5),
             (_, _) => Task.CompletedTask, fake.Token));
+        Assert.AreEqual(0, connections);
         Task server = fake.RunAsync(async (ssl, request, token) =>
         {
             using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
-            await PushAsync(peer, "/api/v1/message", 30, new LibSignal.Service.Proto.Envelope().ToByteString(), token);
-            await PushAsync(peer, "/api/v1/message", 31, ByteString.CopyFrom(new byte[] { 255 }), token);
-            await PushAsync(peer, "/api/v1/queue/empty", 32, ByteString.Empty, token);
-            for (ulong id = 30; id < 32; id++)
+            await PushAsync(peer, "/api/v1/message", 7, new LibSignal.Service.Proto.Envelope { ClientTimestamp = 7 }.ToByteString(), token);
+            await PushAsync(peer, "/api/v1/message", 8, ByteString.CopyFrom(new byte[] { 255 }), token);
+            await PushAsync(peer, "/api/v1/queue/empty", 100, ByteString.Empty, token);
+            for (ulong id = 7; id < 9; id++)
             {
                 var ack = WebSocketMessage.Parser.ParseFrom(await LocalSignalWebSocket.ReceiveAsync(peer, token));
                 Assert.AreEqual(id, ack.Response.Id);
+                Assert.AreEqual(200U, ack.Response.Status);
             }
         });
         await socket.ConnectAsync(fake.Token);
@@ -301,6 +309,7 @@ public sealed class ServiceTransportTests
         Assert.IsTrue(await socket.ReadMessageBatchAsync(1, timeout, ProcessAsync, fake.Token));
         Assert.IsFalse(await socket.ReadMessageBatchAsync(1, timeout, ProcessAsync, fake.Token));
         Assert.AreEqual(2, batches);
+        Assert.AreEqual(1, connections);
         await server;
     }
 

@@ -84,7 +84,7 @@ var keys = new KeysApi(identified, unidentified);
 PreKeyCounts counts = await keys.GetPreKeyCountsAsync(ServiceIdKind.Aci, cancellationToken);
 ```
 
-Call `ConnectAsync` before reading deliveries. Use `ReadDeliveriesAsync` to stream raw events or `ReadMessageBatchAsync` to decode batches of envelopes from the existing connection. Acknowledge each `ChatIncomingMessage` through its `AcknowledgeAsync` callback. The stream reports `ChatQueueEmpty`, and the batching method returns false at that point. When you configure an idle timeout, use a named keepalive token to hold the connection open while the application needs it.
+Call `ConnectAsync` before reading deliveries. Use `ReadDeliveriesAsync` to stream raw events or `ReadMessageBatchAsync` to decode batches of envelopes from the existing connection. Acknowledge each `ChatIncomingMessage` through its `AcknowledgeAsync` callback. If its delivering connection closes, the acknowledgement fails with `IOException`, even after a new connection opens. The stream reports `ChatQueueEmpty`, and the batching method returns false at that point. When you configure an idle timeout, use a named keepalive token to hold the connection open while the application needs it.
 
 `MessageApi` sends the ciphertexts from `SignalServiceCipher`. Provide sealed sender authorization on individual anonymous sends. Pass separately prepared identified ciphertexts as `authenticatedFallback` to retry an anonymous HTTP 401 on the identified socket. Use a group-send token or story authorization for multi-recipient envelopes.
 

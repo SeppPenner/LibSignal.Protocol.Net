@@ -2644,16 +2644,16 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `readMessageBatch fails without opening a connection when none exists` | open | Body comparison pending. |
-| `readMessageBatch does not replace a connection that died mid batch` | open | Body comparison pending. |
-| `sendAck responds on the delivering connection` | open | Body comparison pending. |
-| `sendAck throws instead of acking on a replacement connection` | open | Body comparison pending. |
-| `sendAck throws and does not reconnect when the delivering connection is dead` | open | Body comparison pending. |
-| `new connection waits for the previous one to finish closing` | open | Body comparison pending. |
-| `registering a keep alive token without connecting does not open a connection` | open | Body comparison pending. |
-| `registering a keep alive token connects in the background` | open | Body comparison pending. |
-| `scheduled disconnect waits until the queue is drained` | open | Body comparison pending. |
-| `scheduled disconnect waits for the batch in progress to be acked` | open | Body comparison pending. |
+| `readMessageBatch fails without opening a connection when none exists` | ported | `ServiceTransportTests.MessageBatches` checks the read fails with IOException and the connection factory has not run. |
+| `readMessageBatch does not replace a connection that died mid batch` | ported | `ServiceWebSocketLifecycleTests.DrainsClosedConnectionBatch` drains both original buffered messages in order and the queue marker after the original transport closes, without a second factory call. |
+| `sendAck responds on the delivering connection` | ported | `ServiceTransportTests.MessageBatches` receives the original ID 7 acknowledgement with status 200 on the same connection. |
+| `sendAck throws instead of acking on a replacement connection` | ported | `ServiceWebSocketLifecycleTests.ReadAndAcknowledgeAfterInterruption` reconnects once, rejects the old delivery with IOException, and checks that the new peer receives no stale acknowledgement. |
+| `sendAck throws and does not reconnect when the delivering connection is dead` | ported | `ServiceWebSocketLifecycleTests.ReadAndAcknowledgeAfterInterruption` checks IOException after closure and that the factory still has exactly one call. |
+| `new connection waits for the previous one to finish closing` | ported | `ServiceWebSocketLifecycleTests.ReplacementFollowsTransportClose` asserts the first established transport has finished closing when the second factory is entered. |
+| `registering a keep alive token without connecting does not open a connection` | covered | `ServiceTransportTests.IdleLease` checks zero connection attempts on registration and uses a later explicit connection to show the lease is retained. |
+| `registering a keep alive token connects in the background` | ported | `ServiceWebSocketLifecycleTests.KeepAliveTokenOpensConnection` starts exactly one handshake during asynchronous registration and completes it without an explicit connection request. |
+| `scheduled disconnect waits until the queue is drained` | ported | `ServiceWebSocketLifecycleTests.IdleWaitsForEmptyQueue` uses the original 50 ms idle timeout, checks the connection is still open at ten seconds, then drains the empty marker and verifies closure after two seconds. |
+| `scheduled disconnect waits for the batch in progress to be acked` | covered | `ServiceWebSocketLifecycleTests.IdleWaitsForDelivery` drives virtual time before queue drain, through the callback and until the acknowledgement, then checks the exact closure state sequence. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/crypto/PaddingInputStreamTest.kt`
 

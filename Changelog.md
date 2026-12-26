@@ -13,6 +13,8 @@ Change history
 
   Add service result observers that follow transformations and a fetch wrapper that preserves application failures as result values.
 
+  Report a closed delivery connection as an I/O failure when acknowledging a chat message. Keep the acknowledgement bound to the original connection.
+
   Complete forced prekey rotation and persist pending PNI maintenance across partial uploads. Support the separate gRPC key uploads through the existing keys API.
 
   Confirm primary number changes, retry mismatched linked devices, reconcile interrupted attempts, and apply authenticated number updates on linked devices.

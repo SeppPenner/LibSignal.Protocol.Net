@@ -191,6 +191,138 @@ public sealed class ServiceWebSocketLifecycleTests
         }
     }
 
+    /// <summary>Completes the established transport before invoking the next connection factory.</summary>
+    [TestMethod]
+    public async Task ReplacementFollowsTransportClose()
+    {
+        using var first = new LocalSignalWebSocket();
+        using var second = new LocalSignalWebSocket();
+        Task firstServer = Serve(first);
+        Task secondServer = Serve(second);
+        int connections = 0;
+        ChatConnection? original = null;
+        await using var socket = new SignalWebSocket(token =>
+        {
+            if (Interlocked.Increment(ref connections) == 1)
+                return Connect(first, token);
+            Assert.IsNotNull(original);
+            Assert.IsTrue(original.Completion.IsCompleted);
+            return Connect(second, token);
+        }, true);
+        original = await socket.GetChatConnectionAsync(first.Token);
+        Assert.AreEqual(1, connections);
+        Task shutdown = socket.DisconnectAsync(first.Token);
+        Task replacement = socket.ConnectAsync(second.Token);
+        await Task.WhenAll(shutdown, replacement);
+        Assert.AreEqual(2, connections);
+        await socket.DisconnectAsync(second.Token);
+        await Task.WhenAll(firstServer, secondServer);
+
+        static Task Serve(LocalSignalWebSocket server) => server.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            await ObserveCloseAsync(peer, token);
+        });
+    }
+
+    /// <summary>Starts a connection when the caller registers a keep-alive lease with the default connect option.</summary>
+    [TestMethod]
+    public async Task KeepAliveTokenOpensConnection()
+    {
+        using var fake = new LocalSignalWebSocket();
+        var upgradeStarted = NewGate();
+        var finishUpgrade = NewGate();
+        Task server = fake.RunAsync(async (ssl, upgrade, token) =>
+        {
+            upgradeStarted.SetResult();
+            await finishUpgrade.Task.WaitAsync(token);
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            await ObserveCloseAsync(peer, token);
+        });
+        int connections = 0;
+        await using var socket = new SignalWebSocket(token =>
+        {
+            Interlocked.Increment(ref connections);
+            return Connect(fake, token);
+        }, true);
+        Task registration = socket.RegisterKeepAliveTokenAsync("test", cancellationToken: fake.Token);
+        await upgradeStarted.Task.WaitAsync(fake.Token);
+        Assert.AreEqual(1, connections);
+        Assert.AreEqual(State.Connecting, socket.State);
+        finishUpgrade.SetResult();
+        await registration;
+        Assert.AreEqual(State.Connected, socket.State);
+        await socket.DisconnectAsync(fake.Token);
+        await server;
+    }
+
+    /// <summary>Leaves the authenticated socket open until the server reports that its delivery queue is empty.</summary>
+    [TestMethod]
+    public async Task IdleWaitsForEmptyQueue()
+    {
+        using var fake = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider();
+        var drain = NewGate();
+        Task server = fake.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            await drain.Task.WaitAsync(token);
+            await ServiceTransportTests.PushAsync(peer, "/api/v1/queue/empty", 100, ByteString.Empty, token);
+            await ObserveCloseAsync(peer, token);
+        });
+        await using var socket = new SignalWebSocket(token => Connect(fake, token), true, timeProvider: clock,
+            idleTimeout: TimeSpan.FromMilliseconds(50));
+        await socket.ConnectAsync(fake.Token);
+        await using var states = socket.WatchStateAsync(fake.Token).GetAsyncEnumerator();
+        await ExpectAsync(states, State.Connected);
+        clock.Advance(TimeSpan.FromSeconds(10));
+        Assert.AreEqual(State.Connected, socket.State);
+        drain.SetResult();
+        Assert.IsFalse(await socket.ReadMessageBatchAsync(30, TimeSpan.FromSeconds(1), (_, _) =>
+            throw new AssertFailedException("The empty queue must not emit a message batch."), fake.Token));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await server;
+        await ExpectAsync(states, State.Disconnecting);
+        await ExpectAsync(states, State.Disconnected);
+        Assert.AreEqual(State.Disconnected, socket.State);
+    }
+
+    /// <summary>Drains both buffered messages and their queue marker from the original connection after it closes.</summary>
+    [TestMethod]
+    public async Task DrainsClosedConnectionBatch()
+    {
+        using var fake = new LocalSignalWebSocket();
+        Task server = fake.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            for (ulong id = 1; id <= 2; id++)
+            {
+                var envelope = new LibSignal.Service.Proto.Envelope { ClientTimestamp = id };
+                await ServiceTransportTests.PushAsync(peer, "/api/v1/message", id, envelope.ToByteString(), token);
+            }
+            await ServiceTransportTests.PushAsync(peer, "/api/v1/queue/empty", 100, ByteString.Empty, token);
+            await peer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", token);
+        });
+        int connections = 0;
+        await using var socket = new SignalWebSocket(token =>
+        {
+            Interlocked.Increment(ref connections);
+            return Connect(fake, token);
+        }, true);
+        ChatConnection transport = await socket.GetChatConnectionAsync(fake.Token);
+        Assert.IsInstanceOfType<ChatDisconnectedException>(await transport.Completion.WaitAsync(fake.Token));
+        var timestamps = new List<ulong>();
+        Task RecordAsync(IReadOnlyList<EnvelopeResponse> batch, CancellationToken _)
+        {
+            timestamps.AddRange(batch.Select(item => ((EnvelopeResponse.Parsed)item).Envelope.ClientTimestamp));
+            return Task.CompletedTask;
+        }
+        while (await socket.ReadMessageBatchAsync(30, TimeSpan.FromSeconds(1), RecordAsync, fake.Token)) { }
+        CollectionAssert.AreEqual(new ulong[] { 1, 2 }, timestamps);
+        Assert.AreEqual(1, connections);
+        await server;
+    }
+
     /// <summary>Preserves the queue and in-flight callbacks past the idle deadline.</summary>
     [TestMethod]
     [DataRow(false)]
@@ -303,11 +435,15 @@ public sealed class ServiceWebSocketLifecycleTests
         Assert.AreEqual(failure, error.Kind);
         await ExpectAsync(listener, State.Disconnected);
         Assert.AreEqual(1, connections);
+        var dead = await Assert.ThrowsExactlyAsync<IOException>(() => message.AcknowledgeAsync(200, first.Token));
+        Assert.AreEqual("The delivery connection closed.", dead.Message);
+        Assert.AreEqual(1, connections);
 
         Assert.AreEqual(200, (await socket.RequestAsync(HttpMethod.Get, "/replacement", cancellationToken: second.Token)).StatusCode);
         await ExpectAsync(listener, State.Connecting);
         await ExpectAsync(listener, State.Connected);
-        await Assert.ThrowsAsync<OperationCanceledException>(() => message.AcknowledgeAsync(200, first.Token));
+        var replaced = await Assert.ThrowsExactlyAsync<IOException>(() => message.AcknowledgeAsync(200, first.Token));
+        Assert.AreEqual("The delivery connection closed.", replaced.Message);
         Assert.AreEqual(2, connections);
         await socket.DisconnectAsync(second.Token);
         await Task.WhenAll(firstServer, secondServer);
