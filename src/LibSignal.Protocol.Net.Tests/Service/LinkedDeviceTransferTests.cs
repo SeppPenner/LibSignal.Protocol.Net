@@ -12,16 +12,23 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using LibSignal.Core;
 using LibSignal.MessageBackup;
 using LibSignal.MessageBackup.Tests;
 using LibSignal.Net;
+using LibSignal.Net.Proto.Chat;
+using LibSignal.Service.Provisioning;
+using Microsoft.Extensions.Time.Testing;
+using Google.Protobuf;
 using LibSignal.Protocol.Net.Tests.Net;
 using LibSignal.Service;
 using LibSignal.Service.Link;
 using LibSignal.Service.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SignalWebSocket = LibSignal.Service.WebSocket.SignalWebSocket;
+using ProvisioningAddress = LibSignal.Service.Proto.Provisioning.ProvisioningAddress;
 
 namespace LibSignal.Protocol.Net.Tests.Service;
 
@@ -58,11 +65,193 @@ public sealed class LinkedDeviceTransferTests
         await server;
     }
 
-    /// <summary>Publishes an encrypted backup and authenticates the same frames on the receiving device.</summary>
+    /// <summary>Continues polling after nonterminal statuses and waits only until the overall deadline.</summary>
+    [TestMethod]
+    [DataRow(404u, 2)]
+    [DataRow(429u, 2)]
+    [DataRow(400u, 0)]
+    public async Task PollsAfterServiceStatus(uint status, int delaySeconds)
+    {
+        using var remote = new LocalSignalWebSocket();
+        await using var chat = ServiceTransportTests.OpenChat(remote, true);
+        var clock = new PollClock();
+        int budget = status == 429 ? 10 : 2;
+        var transfer = new LinkedDeviceTransfer(new LinkDeviceApi(chat, null!), null!, null!, clock);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var first = await ServiceTransportTests.ReadRequestAsync(peer, token);
+            Assert.AreEqual($"/v1/devices/wait_for_linked_device/token?timeout={budget}", first.Path);
+            await ServiceTransportTests.ReplyAsync(peer, first, status, null, token, "Retry-After: 2");
+            if (status == 429)
+            {
+                var second = await ServiceTransportTests.ReadRequestAsync(peer, token);
+                Assert.AreEqual("/v1/devices/wait_for_linked_device/token?timeout=8", second.Path);
+                await ServiceTransportTests.ReplyAsync(peer, second, 200, """{"id":2,"registrationId":42}""", token);
+            }
+            await release.Task.WaitAsync(token);
+        });
+        var result = transfer.WaitForDeviceAsync("token", TimeSpan.FromSeconds(budget), remote.Token);
+        if (delaySeconds > 0)
+        {
+            var delay = await clock.Delays.Reader.ReadAsync(remote.Token);
+            Assert.AreEqual(TimeSpan.FromSeconds(delaySeconds), delay);
+            Assert.IsFalse(result.IsCompleted);
+            clock.Advance(delay);
+        }
+
+        try
+        {
+            if (status == 429)
+                Assert.AreEqual(42, (await result)!.RegistrationId);
+            else
+                Assert.IsNull(await result);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await server;
+    }
+
+    /// <summary>Waits until the overall deadline after the connection factory reports an I/O failure.</summary>
+    [TestMethod]
+    public async Task PollsThroughConnectionFailure()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var chat = new SignalWebSocket(_ => throw new IOException("Offline."), true);
+        var clock = new PollClock();
+        var transfer = new LinkedDeviceTransfer(new LinkDeviceApi(chat, null!), null!, null!, clock);
+        var result = transfer.WaitForArchiveAsync(TimeSpan.FromSeconds(2), deadline.Token);
+        var delay = await clock.Delays.Reader.ReadAsync(deadline.Token);
+        Assert.AreEqual(TimeSpan.FromSeconds(2), delay);
+        clock.Advance(delay);
+        Assert.IsNull(await result);
+    }
+
+    /// <summary>Handles an unanswered poll and tries again when there is time remaining.</summary>
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task PublishesAndOpensArchive(bool large)
+    public async Task PollsThroughRequestTimeout(bool anotherPoll)
+    {
+        using var remote = new LocalSignalWebSocket();
+        var chatTime = new FakeTimeProvider();
+        var options = new SignalNetworkOptions
+        {
+            Tls = remote.Trust,
+            UseDnsOverHttps = false,
+            UseIpv6 = false,
+            TimeProvider = chatTime
+        };
+        await using var chat = new SignalWebSocket(token => ChatConnection.ConnectAsync(remote.Uri,
+            new ChatConnectionOptions { Credentials = new SignalCredentials("device", "secret") }, options, token), true);
+        var clock = new PollClock();
+        var transfer = new LinkedDeviceTransfer(new LinkDeviceApi(chat, null!), null!, null!, clock);
+        var unanswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int requestSeconds = anotherPoll ? 60 : 2;
+        Task server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var first = await ServiceTransportTests.ReadRequestAsync(peer, token);
+            Assert.AreEqual($"/v1/devices/wait_for_linked_device/token?timeout={requestSeconds}", first.Path);
+            unanswered.SetResult();
+            if (anotherPoll)
+            {
+                var second = await ServiceTransportTests.ReadRequestAsync(peer, token);
+                Assert.AreEqual("/v1/devices/wait_for_linked_device/token?timeout=3", second.Path);
+                await ServiceTransportTests.ReplyAsync(peer, second, 200, """{"id":2,"registrationId":42}""", token);
+            }
+            await release.Task.WaitAsync(token);
+        });
+        var result = transfer.WaitForDeviceAsync("token", TimeSpan.FromSeconds(anotherPoll ? 68 : 2), remote.Token);
+        try
+        {
+            await unanswered.Task.WaitAsync(remote.Token);
+            clock.Advance(TimeSpan.FromSeconds(requestSeconds));
+            chatTime.Advance(TimeSpan.FromSeconds(requestSeconds));
+            if (anotherPoll)
+            {
+                var delay = await clock.Delays.Reader.ReadAsync(remote.Token);
+                Assert.AreEqual(TimeSpan.FromSeconds(5), delay);
+                clock.Advance(delay);
+                Assert.AreEqual(42, (await result)!.RegistrationId);
+            }
+            else
+                Assert.IsNull(await result);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await server;
+    }
+
+    /// <summary>Expires provisioning at 90 seconds after the server allocates an address.</summary>
+    [TestMethod]
+    public async Task ProvisioningExpiresAtNinetySeconds()
+    {
+        using var remote = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider();
+        var options = new SignalNetworkOptions
+        {
+            Tls = remote.Trust,
+            UseDnsOverHttps = false,
+            UseIpv6 = false,
+            TimeProvider = clock
+        };
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            await ServiceTransportTests.PushAsync(peer, "/v1/address", 20,
+                new ProvisioningAddress { Address = "provision-test" }.ToByteString(), token);
+            await release.Task.WaitAsync(token);
+        });
+        await using var socket = await ProvisioningSocket.ConnectAsync(new UriBuilder(remote.Uri) { Scheme = "https" }.Uri,
+            options, remote.Token);
+        try
+        {
+            var qr = await socket.GetLinkUriAsync(false, remote.Token);
+            StringAssert.Contains(qr.Query, "uuid=provision-test");
+            var pending = socket.ReceiveLinkMessageAsync(remote.Token);
+            clock.Advance(TimeSpan.FromSeconds(89));
+            Assert.IsFalse(pending.IsCompleted);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() => pending);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await server;
+    }
+
+    private sealed class PollClock : TimeProvider
+    {
+        private readonly FakeTimeProvider clock = new();
+        internal Channel<TimeSpan> Delays { get; } = Channel.CreateUnbounded<TimeSpan>();
+        public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
+        public override long GetTimestamp() => clock.GetTimestamp();
+        public override long TimestampFrequency => clock.TimestampFrequency;
+        internal void Advance(TimeSpan by) => clock.Advance(by);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = clock.CreateTimer(callback, state, dueTime, period);
+            Delays.Writer.TryWrite(dueTime);
+            return timer;
+        }
+    }
+
+    /// <summary>Publishes an encrypted backup and authenticates the same frames on the receiving device.</summary>
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task PublishesAndOpensArchive(bool large, bool dropFirstPublish)
     {
         using var fake = new LocalSignalWebSocket();
         await using var chat = ServiceTransportTests.OpenChat(fake, true);
@@ -74,6 +263,7 @@ public sealed class LinkedDeviceTransferTests
         var account = new Aci(Guid.Parse(BackupFixtures.AciString));
         var key = LinkedDeviceTransfer.GenerateArchiveKey();
         using var frames = BackupFixtures.ReadJsonProto(Path.Combine(BackupFixtures.TestCases, "valid", "account-data.jsonproto"));
+        byte[]? firstPublish = null;
         Task exchange = fake.RunAsync(async (ssl, upgrade, token) =>
         {
             using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
@@ -88,12 +278,32 @@ public sealed class LinkedDeviceTransferTests
             Assert.AreEqual(2, json["destinationDeviceId"]!.GetValue<int>());
             Assert.AreEqual(42, json["destinationDeviceRegistrationId"]!.GetValue<int>());
             Assert.AreEqual("archive", json["transferArchive"]!["key"]!.GetValue<string>());
-            await ServiceTransportTests.ReplyAsync(peer, publish, 204, null, token);
+            if (dropFirstPublish)
+                firstPublish = publish.Body.ToByteArray();
+            else
+                await ServiceTransportTests.ReplyAsync(peer, publish, 204, null, token);
         });
+        Task? retry = dropFirstPublish ? RetryPublishAsync() : null;
+        async Task RetryPublishAsync()
+        {
+            await exchange.WaitAsync(fake.Token);
+            await fake.RunAsync(async (ssl, upgrade, token) =>
+            {
+                using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+                var publish = await ServiceTransportTests.ReadRequestAsync(peer, token);
+                Assert.AreEqual("PUT", publish.Verb);
+                Assert.AreEqual("/v1/devices/transfer_archive", publish.Path);
+                CollectionAssert.AreEqual(firstPublish, publish.Body.ToByteArray());
+                await ServiceTransportTests.ReplyAsync(peer, publish, 204, null, token);
+            });
+        }
 
         var uploaded = await transfers.PublishArchiveAsync(new DeviceId(2), 42, account, key, frames, fake.Token);
         Assert.AreEqual("archive", uploaded.Key);
         await exchange;
+        if (retry is not null)
+            await retry;
+        Assert.AreEqual(1, cdn.Uploads);
         if (large)
         {
             var backupKey = MessageBackupKey.Derive(key, key.DeriveBackupId(account));
@@ -197,6 +407,7 @@ public sealed class LinkedDeviceTransferTests
 
     private sealed class ArchiveCdn : HttpMessageHandler
     {
+        internal int Uploads { get; private set; }
         private byte[]? uploaded;
 
         internal void ReplaceArchive(byte[] bytes) => uploaded = bytes;
@@ -206,6 +417,7 @@ public sealed class LinkedDeviceTransferTests
             if (request.Method == HttpMethod.Post)
             {
                 Assert.AreEqual("/transfer", request.RequestUri!.AbsolutePath);
+                Uploads++;
                 uploaded = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
                 var accepted = new HttpResponseMessage(HttpStatusCode.Created);
                 accepted.Headers.Add("Upload-Offset", uploaded.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));

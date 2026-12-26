@@ -131,6 +131,7 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
         .RefreshAsync(stores, force, forcePni, cancellationToken);
 
     /// <summary>Requests a link code and provisions the secondary's legacy session.</summary>
+    /// <remarks>Set the primary account store's linked-device flag after success, or use the store-aware overload.</remarks>
     public async Task<PendingLinkedDevice> AddDeviceAsync(string address, ReadOnlyMemory<byte> publicKey,
         ProvisioningAccount source, string? userAgent = null, CancellationToken cancellationToken = default)
     {
@@ -140,7 +141,19 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
         return new(link.TokenIdentifier);
     }
 
+    /// <summary>Provisions a legacy link and records successful provisioning in the primary account store.</summary>
+    public async Task<PendingLinkedDevice> AddDeviceAsync(ISignalServiceDataStore stores, string address,
+        ReadOnlyMemory<byte> publicKey, ProvisioningAccount source, string? userAgent = null,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateLinkAccount(stores, source);
+        var link = await AddDeviceAsync(address, publicKey, source, userAgent, cancellationToken).ConfigureAwait(false);
+        stores.AciStore.IsMultiDevice = true;
+        return link;
+    }
+
     /// <summary>Requests a link code and provisions the secondary's post-quantum session.</summary>
+    /// <remarks>Set the primary account store's linked-device flag after success, or use the store-aware overload.</remarks>
     public async Task<PendingLinkedDevice> AddDeviceAsync(ProvisioningQrCode qr, ProvisioningAccount source,
         string? userAgent = null, CancellationToken cancellationToken = default)
     {
@@ -148,6 +161,22 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
         var exchange = await linkedDevices.ProvisionPostQuantumAsync(qr, source.ToMessage(link.VerificationCode, userAgent),
             cancellationToken).ConfigureAwait(false);
         return new(link.TokenIdentifier, exchange);
+    }
+
+    /// <summary>Provisions a post-quantum link and records successful provisioning in the primary account store.</summary>
+    public async Task<PendingLinkedDevice> AddDeviceAsync(ISignalServiceDataStore stores, ProvisioningQrCode qr,
+        ProvisioningAccount source, string? userAgent = null, CancellationToken cancellationToken = default)
+    {
+        ValidateLinkAccount(stores, source);
+        var link = await AddDeviceAsync(qr, source, userAgent, cancellationToken).ConfigureAwait(false);
+        stores.AciStore.IsMultiDevice = true;
+        return link;
+    }
+
+    private static void ValidateLinkAccount(ISignalServiceDataStore stores, ProvisioningAccount source)
+    {
+        if (stores.Aci != source.Aci)
+            throw new ArgumentException("The provisioning identity does not match the account store.", nameof(source));
     }
 
     /// <summary>Waits for the secondary to finish linking.</summary>

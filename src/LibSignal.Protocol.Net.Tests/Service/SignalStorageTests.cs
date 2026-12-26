@@ -248,4 +248,18 @@ public sealed class SignalStorageTests
             return (200, "", response.ToByteArray());
         });
     }
+    /// <summary>Rejects authenticated storage manifests with conflicting encrypted and outer versions.</summary>
+    [TestMethod]
+    public void RejectsMismatchedManifestVersions()
+    {
+        var key = new StorageKey(new byte[32]);
+        var inner = new ManifestRecord { Version = 6, SourceDevice = 1 };
+        var outer = new StorageManifest
+        {
+            Version = 7,
+            Value = ByteString.CopyFrom(SignalStorageCipher.Encrypt(key.DeriveManifestKey(7), inner.ToByteArray()))
+        };
+        Assert.ThrowsExactly<System.IO.InvalidDataException>(() => SignalStorageManifest.Decrypt(outer, key));
+    }
+
 }

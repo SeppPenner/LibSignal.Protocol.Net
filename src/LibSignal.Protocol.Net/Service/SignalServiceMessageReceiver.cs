@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/SignalServiceMessageReceiver.java,
-// api/crypto/SignalServiceCipher.java, and src/main/protowire/MessageProcessing.proto (Signal-Android v8.40.2).
+// api/crypto/SignalServiceCipher.java, src/main/protowire/MessageProcessing.proto and
+// app/src/main/java/org/thoughtcrime/securesms/messages/MessageDecryptor.kt (Signal-Android v8.40.2).
 
 #nullable enable
 
@@ -22,6 +23,15 @@ using EnvelopeMetadata = LibSignal.Service.Crypto.EnvelopeMetadata;
 using RetryReceipt = LibSignal.Protocol.DecryptionErrorMessage;
 
 namespace LibSignal.Service;
+
+/// <summary>Account maintenance requested after a message could not be decrypted.</summary>
+public enum MessageDecryptionFollowUp
+{
+    /// <summary>Force a phone identity prekey rotation.</summary>
+    RotatePniPreKeys,
+    /// <summary>Schedule a session reset for the authenticated sender device in the result.</summary>
+    ResetLinkedDeviceSession
+}
 
 /// <summary>The outcome of processing a delivered service envelope.</summary>
 public abstract record ReceivedServiceMessage
@@ -50,7 +60,11 @@ public abstract record ReceivedServiceMessage
     /// <param name="Hint">The hint describing the original sender's resend expectations.</param>
     /// <param name="RetryReceipt">A retry receipt the app can elect to send to this device.</param>
     public sealed record Undecryptable(SignalProtocolException Error, EnvelopeMetadata? Metadata,
-        ContentHint Hint, RetryReceipt? RetryReceipt) : ReceivedServiceMessage;
+        ContentHint Hint, RetryReceipt? RetryReceipt) : ReceivedServiceMessage
+    {
+        /// <summary>Account maintenance to schedule instead of sending a retry receipt, when indicated.</summary>
+        public MessageDecryptionFollowUp? FollowUp { get; init; }
+    }
 }
 
 /// <summary>Processes chat envelopes and retrieves their associated CDN content.</summary>
@@ -65,14 +79,25 @@ public sealed class SignalServiceMessageReceiver(ISignalServiceDataStore stores,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(envelope);
+        var target = ServiceIdentifiers.Parse(envelope.DestinationServiceId, envelope.DestinationServiceIdBinary.Span);
+        var local = stores.Aci.ToServiceId();
+        if (target is not { } destination || (destination != local && destination != stores.Pni?.ToServiceId()))
+            return Invalid("Invalid envelope destination.");
+
+        bool hasSource = envelope.HasSourceServiceId || envelope.HasSourceServiceIdBinary;
+        var source = ServiceIdentifiers.Parse(envelope.SourceServiceId, envelope.SourceServiceIdBinary.Span);
+        if (destination.Kind == ServiceIdKind.Pni && !hasSource)
+            return Invalid("The phone identity requires an identified sender.");
+        if (source is { Kind: ServiceIdKind.Pni } && envelope.Type != Envelope.Types.Type.ServerDeliveryReceipt)
+            return Invalid("A phone identity may only send a server delivery receipt.");
         if (!envelope.HasContent)
             return new ReceivedServiceMessage.Empty(envelope.Clone());
-
-        var target = envelope.HasDestinationServiceIdBinary || envelope.HasDestinationServiceId
-            ? ServiceIdentifiers.Parse(envelope.DestinationServiceId, envelope.DestinationServiceIdBinary.Span)
-            : stores.Aci.ToServiceId();
-        if (target is not { } destination || (destination != stores.Aci.ToServiceId() && destination != stores.Pni?.ToServiceId()))
-            return new ReceivedServiceMessage.Invalid(new EnvelopeContentValidator.Result.Invalid("Invalid envelope destination."));
+        if (envelope.Type is not (Envelope.Types.Type.UnidentifiedSender or Envelope.Types.Type.DoubleRatchet or
+            Envelope.Types.Type.PrekeyMessage or Envelope.Types.Type.PlaintextContent))
+            return Invalid("Unexpected service envelope type.");
+        if (envelope.Type != Envelope.Types.Type.UnidentifiedSender &&
+            (source is null || source.Value.Uuid == Guid.Empty || envelope.SourceDeviceId is < 1 or > 127))
+            return Invalid("The identified envelope is missing a valid source address.");
 
         var account = stores.Get(destination);
         var gate = sessionLock ?? SignalSessionLock.ForStore(account);
@@ -90,37 +115,57 @@ public sealed class SignalServiceMessageReceiver(ISignalServiceDataStore stores,
         }
         catch (SignalProtocolException error)
         {
+            if (destination.Kind == ServiceIdKind.Pni || metadata?.SourceServiceId == local)
+            {
+                MessageDecryptionFollowUp? followUp = null;
+                if (IsRetryableDecryptionError(error))
+                {
+                    if (destination.Kind == ServiceIdKind.Pni && envelope.Type == Envelope.Types.Type.PrekeyMessage)
+                        followUp = MessageDecryptionFollowUp.RotatePniPreKeys;
+                    else if (destination == local && metadata?.SourceServiceId == local)
+                        followUp = MessageDecryptionFollowUp.ResetLinkedDeviceSession;
+                }
+                return new ReceivedServiceMessage.Undecryptable(error, metadata, hint, null) { FollowUp = followUp };
+            }
+
             return new ReceivedServiceMessage.Undecryptable(error, metadata, hint,
                 CreateRetryReceipt(error, metadata, originalCiphertext, envelope.ClientTimestamp));
         }
         catch (IOException)
         {
-            return new ReceivedServiceMessage.Invalid(new EnvelopeContentValidator.Result.Invalid("Invalid envelope content."));
+            return Invalid("Invalid envelope content.");
         }
 
         if (decrypted is null)
             return new ReceivedServiceMessage.Empty(envelope.Clone());
+        var authenticatedEnvelope = envelope.Clone();
+        authenticatedEnvelope.SourceServiceIdBinary = ByteString.CopyFrom(decrypted.Metadata.SourceServiceId.ToBinary());
+        authenticatedEnvelope.SourceDeviceId = decrypted.Metadata.SourceDeviceId.Value;
         var content = decrypted.Content;
-        var validation = EnvelopeContentValidator.Validate(envelope, content, stores.Aci, decrypted.Metadata.CiphertextMessageType);
+        var validation = EnvelopeContentValidator.Validate(authenticatedEnvelope, content, stores.Aci, decrypted.Metadata.CiphertextMessageType);
         if (validation is not EnvelopeContentValidator.Result.Valid)
             return new ReceivedServiceMessage.Invalid(validation);
 
         if (content.HasSenderKeyDistributionMessage)
         {
             var remote = decrypted.Metadata.SourceServiceId.ToProtocolAddress(decrypted.Metadata.SourceDeviceId);
-            await new SignalGroupSessionBuilder(account).ProcessAsync(remote,
+            var aciStore = stores.AciStore;
+            var aciGate = sessionLock ?? SignalSessionLock.ForStore(aciStore);
+            using var aciLease = ReferenceEquals(gate, aciGate) ? null :
+                await aciGate.AcquireAsync(cancellationToken).ConfigureAwait(false);
+            await new SignalGroupSessionBuilder(aciStore).ProcessAsync(remote,
                 SenderKeyDistributionMessage.Deserialize(content.SenderKeyDistributionMessage.Span)).ConfigureAwait(false);
         }
 
         var complete = new CompleteMessage
         {
-            Envelope = envelope.ToByteString(),
+            Envelope = authenticatedEnvelope.ToByteString(),
             Content = content.ToByteString(),
             Metadata = decrypted.Metadata.ToProto(),
             ServerDeliveredTimestamp = checked((long)serverDeliveredTimestamp)
         };
         return new ReceivedServiceMessage.Success(complete, content,
-            SignalServiceMetadata.FromEnvelope(envelope, decrypted.Metadata, serverDeliveredTimestamp),
+            SignalServiceMetadata.FromEnvelope(authenticatedEnvelope, decrypted.Metadata, serverDeliveredTimestamp),
             content.HasDecryptionErrorMessage ? RetryReceipt.Deserialize(content.DecryptionErrorMessage.Span) : null);
     }
 
@@ -244,13 +289,19 @@ public sealed class SignalServiceMessageReceiver(ISignalServiceDataStore stores,
         return SignalServiceStickerManifest.FromProto(Pack.Parser.ParseFrom(plaintext));
     }
 
+    private static ReceivedServiceMessage.Invalid Invalid(string reason) =>
+        new(new EnvelopeContentValidator.Result.Invalid(reason));
+
+    private static bool IsRetryableDecryptionError(SignalProtocolException error) => error.Error is
+        SignalProtocolError.SessionNotFound or SignalProtocolError.InvalidMessage or SignalProtocolError.InvalidSessionStructure or
+        SignalProtocolError.NoSenderKeyState or SignalProtocolError.InvalidPreKeyId or SignalProtocolError.InvalidSignedPreKeyId or
+        SignalProtocolError.InvalidKyberPreKeyId;
+
     private static RetryReceipt? CreateRetryReceipt(SignalProtocolException error, EnvelopeMetadata? metadata,
         ByteString? ciphertext, ulong timestamp)
     {
         if (metadata is null || ciphertext is null || metadata.CiphertextMessageType == CiphertextMessageType.Plaintext ||
-            error.Error is not (SignalProtocolError.SessionNotFound or SignalProtocolError.InvalidMessage or
-                SignalProtocolError.InvalidSessionStructure or SignalProtocolError.NoSenderKeyState or
-                SignalProtocolError.InvalidPreKeyId or SignalProtocolError.InvalidSignedPreKeyId or SignalProtocolError.InvalidKyberPreKeyId))
+            !IsRetryableDecryptionError(error))
             return null;
         try
         {

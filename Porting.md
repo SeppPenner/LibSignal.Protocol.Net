@@ -43,6 +43,33 @@ interop tests against the official library green, then commit and push to master
 | 10 | Verify complete client workflows against a local Signal service and run the console client | Signal-Android service contracts and libsignal wire formats | Public API scenarios over loopback HTTPS, HTTP/2 and WebSocket | done |
 | 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
 
+## Stage 11 service review
+
+The message pipeline checks the envelope destination and identified sender before using
+the protocol store. Sealed envelopes use the authenticated source and device in validation
+and in the processed envelope. A sealed certificate must name an ACI. Sender-key distributions
+update the ACI store after content validation, including distributions received at the PNI.
+Retry receipts are offered only for eligible decryption errors from another account to the
+ACI. PNI prekey failures and failures from another own device carry explicit maintenance actions.
+
+The legacy sender retains recipient outcomes when linked-device sync fails and exposes a
+sync-only retry through `LinkedDeviceSyncException`. Group sends and individual fan-out sync
+completed data, edit and story sends on multi-device accounts, including sends with no successful
+recipient. Recipient status entries in legacy transcripts use the Android flag value. Notes
+to self include an entry for the account. Blocked-list sync writes both field sets, and
+attachment uploads derive the incremental MAC when fast start is requested.
+
+Linked-device polling retries network failures and statuses through its deadline, honors
+`Retry-After` on HTTP 429 and returns early on HTTP 400. Publishing an already uploaded
+archive retries network errors on the same form. Store-aware provisioning records the
+linked-device flag on the primary after submission succeeds. Legacy profile responses
+retain the profile when a credential fails proof verification.
+
+`ServiceMessagingPipelineTests`, `GroupsV2OperationsTests`, `SignalStorageTests`,
+`NumberChangeWorkflowTests`, `LinkedDeviceTransferTests` and `CdnEndpointTests` include
+targeted regressions for the checks exercised by the review mutations. Keep Stage 11 open
+for the remaining review reports.
+
 ## Stage 10 verification
 
 The shared loopback server and public client test cover phone verification, account
@@ -870,8 +897,8 @@ Android UI, database integration, job scheduling and RxJava adapters are app con
 | `api/storage/SignalStorageCipherTest.java` | ported | Checks cipher symmetry and wrong-key rejection. |
 | `api/storage/SignalContactRecordTest.java` | ported | Checks contact equality and hash behavior using distinct key buffers. |
 | `api/kbs/MasterKeyTest.java` | ported | Uses the existing `SvrKey` type. The span constructor rejects both missing and incorrectly sized input with `ArgumentException`. |
-| `api/SignalServiceMessageSender.java` | ported | Individual and sender-key fan-out, direct and group data, edits, stories, receipts, typing and calls, attachment uploads, retries, transcripts and linked-device sync. Supports request progress, session notifications and cancelling its REST fallback. Uses .NET tasks, callbacks and cancellation in place of RxJava. |
-| `api/SignalServiceMessageReceiver.java` | ported | Downloads attachments, archived media, profiles, group avatars, stickers, backups, and link and sync data. The C# receiver also processes delivered envelopes. |
+| `api/SignalServiceMessageSender.java` | ported | Individual and sender-key fan-out, direct and group data, edits, stories, receipts, typing and calls, attachment uploads, retries, transcripts and linked-device sync. Reports the outcome of each recipient request and exposes a sync-only retry after recipient sends complete. Uses .NET tasks, callbacks and cancellation in place of RxJava. |
+| `api/SignalServiceMessageReceiver.java` | ported | Downloads attachments, archived media, profiles, group avatars, stickers, backups, and link and sync data. The C# receiver also applies the pinned app’s destination and source checks, validates authenticated content, and returns decryption follow-up actions. |
 | `api/crypto/SignalServiceCipher.java` | ported | Stage 9a cipher extended with shared session locking and sender metadata for retry receipts. |
 | `api/crypto/SignalServiceCipherResult.kt` | ported | Returns decrypted content and authenticated metadata. |
 | `api/crypto/EnvelopeContent.java` | ported | Stage 9a encrypted and exceptional plaintext content. |
@@ -1044,7 +1071,7 @@ Android UI, database integration, job scheduling and RxJava adapters are app con
 | `api/link/TransferArchiveResponse.kt` | ported | Uses the returned CDN location for authenticated archive download. |
 | `api/link/WaitForLinkedDeviceResponse.kt` | ported | Preserves the registration identifier and decrypts device metadata after confirmation. |
 | `app/.../registration/data/RegistrationRepository.kt` | ported | Starts and resumes verification, registers with a code or recovery proof, installs device keys and exposes restore selection. Apps supply UI and Android push integration and persist their registration and backup state. |
-| `app/.../linkdevice/LinkDeviceRepository.kt` | ported | Provisions and confirms a link, decodes encrypted metadata and exchanges validated link archives. `LinkedDeviceTransferTests.PublishesAndOpensArchive` checks the frames and bounded allocation during archive download. Apps import authenticated backup frames into their database and schedule device maintenance. |
+| `app/.../linkdevice/LinkDeviceRepository.kt` | ported | Provisions and confirms a link, records its acceptance on the primary and exchanges validated link archives. `LinkedDeviceTransferTests.PublishesAndOpensArchive` checks frame recovery, bounded download allocation and a publish retry after one upload. Apps import authenticated backup frames into their database and schedule device maintenance. |
 | `app/.../linkdevice/LinkDeviceRepositoryTest.kt` | ported | Checks replacement forms for expired locations, continued uploads after transient failures and immediate return of rejected uploads. |
 | `app/.../jobs/AccountConsistencyWorkerJob.kt` | ported | Checks the registered ACI and optional PNI against their profile identities. Apps schedule checks and decide how to persist a re-registration requirement. |
 | `app/.../components/settings/app/changenumber/ChangeNumberRepository.kt` | ported | Prepares distinct per-device registrations, persists the attempt before sending, repairs linked sessions and installs the confirmed number and PNI through a replaceable store. Apps own database updates and scheduling after commit. |
@@ -1295,8 +1322,8 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/SignalServiceAccountManager.java` | ported | Builds on the existing account, Groups v2, registration and SVR APIs. The facade supplies account setup, identity consistency, network checks and cancellation of active REST requests. |
 | `api/SignalServiceDataStore.java` | ported | Resolves separate ACI and PNI stores. |
 | `api/SignalServiceKyberPreKeyStore.kt` | ported | Handles last-resort prekeys, one-time consumption, and stale key pruning. |
-| `api/SignalServiceMessageReceiver.java` | ported | Downloads attachments, archived media, profiles, group avatars, stickers, backups, and link and sync data. The C# receiver also processes delivered envelopes. |
-| `api/SignalServiceMessageSender.java` | ported | Individual and sender-key fan-out, direct and group data, edits, stories, receipts, typing and calls, attachment uploads, retries, transcripts and linked-device sync. Supports request progress, session notifications and cancelling its REST fallback. Uses .NET tasks, callbacks and cancellation in place of RxJava. |
+| `api/SignalServiceMessageReceiver.java` | ported | Downloads attachments, archived media, profiles, group avatars, stickers, backups, and link and sync data. The C# receiver also applies the pinned app’s destination and source checks, validates authenticated content, and returns decryption follow-up actions. |
+| `api/SignalServiceMessageSender.java` | ported | Individual and sender-key fan-out, direct and group data, edits, stories, receipts, typing and calls, attachment uploads, retries, transcripts and linked-device sync. Reports the outcome of each recipient request and exposes a sync-only retry after recipient sends complete. Uses .NET tasks, callbacks and cancellation in place of RxJava. |
 | `api/SignalServicePreKeyStore.kt` | ported | Tracks superseded one-time Curve25519 prekeys and prunes them by age. |
 | `api/SignalServiceSenderKeyStore.java` | ported | Stores sender keys and per-device distribution history. |
 | `api/SignalServiceSessionStore.java` | ported | Finds active sessions and archives superseded sessions. |

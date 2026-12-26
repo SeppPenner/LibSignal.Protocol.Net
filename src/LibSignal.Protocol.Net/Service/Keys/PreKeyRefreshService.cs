@@ -243,7 +243,7 @@ public sealed class PreKeyRefreshService(IServicePreKeyUpload upload, IPreKeyRef
                 await store.GetKyberPreKeyAsync(last).ConfigureAwait(false), token).ConfigureAwait(false);
             return true;
         }
-        catch (RepeatedUseKeysMismatchException)
+        catch (ServiceStatusException error) when (error.StatusCode is >= 400 and < 500 and not 429)
         {
             return false;
         }

@@ -111,6 +111,27 @@ public sealed class NumberChangeWorkflowTests
         }
     }
 
+    /// <summary>Keeps private identity material when a lost response precedes a late registration change.</summary>
+    [TestMethod]
+    public async Task KeepsPendingNumberChangeWhileOldNumberIsReported()
+    {
+        var storage = new LocalChanges();
+        var prepared = Prepare();
+        bool applied = false;
+        var workflow = new NumberChangeWorkflow(storage,
+            _ => Task.FromResult(applied ? WhoAmI(Replacement, NewNumber) : WhoAmI(Previous, OldNumber)),
+            (_, _) => Task.FromResult(prepared.LocalIdentity.Identity.IdentityKey));
+        var lost = new IOException("Response lost.");
+        Assert.AreSame(lost, await Assert.ThrowsExactlyAsync<IOException>(() => workflow.ChangeAsync(
+            Account, Previous, OldNumber, NewNumber, _ => Task.FromResult(prepared),
+            (_, _) => throw lost, (_, _) => throw new AssertFailedException("Unexpected repair."), default)));
+        Assert.AreEqual(prepared.LocalIdentity, storage.Pending?.LocalIdentity);
+        Assert.IsNull(storage.Committed);
+        applied = true;
+        Assert.AreEqual(Replacement, (await workflow.ReconcileAsync(default))!.Pni);
+        Assert.IsNull(storage.Pending);
+    }
+
     /// <summary>Reloads the saved attempt after a restart and clears it when the old number and PNI are confirmed.</summary>
     [TestMethod]
     [DataRow(true)]

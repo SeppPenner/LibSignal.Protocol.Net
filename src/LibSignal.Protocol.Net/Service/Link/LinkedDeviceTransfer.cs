@@ -8,6 +8,7 @@
 using System;
 using System.IO;
 using System.Net.Http;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -51,15 +52,35 @@ public sealed class LinkedDeviceTransfer(LinkDeviceApi devices, AttachmentUpload
         Validate(container, key);
         using var encrypted = new MemoryStream(container, writable: false);
         var form = await uploader.UploadPreparedArchiveAsync(encrypted, cancellationToken).ConfigureAwait(false);
-        await devices.SetTransferArchiveAsync(destination, registrationId, form.Cdn, form.Key, cancellationToken)
-            .ConfigureAwait(false);
+        await PublishAsync(token => devices.SetTransferArchiveAsync(destination, registrationId, form.Cdn, form.Key, token),
+            cancellationToken).ConfigureAwait(false);
         return form;
     }
 
     /// <summary>Reports that the linked device should retry linking or continue without syncing an archive.</summary>
     public Task ReportArchiveErrorAsync(DeviceId destination, uint registrationId, bool relink,
         CancellationToken cancellationToken = default) =>
-        devices.SetTransferArchiveErrorAsync(destination, registrationId, relink, cancellationToken);
+        PublishAsync(token => devices.SetTransferArchiveErrorAsync(destination, registrationId, relink, token), cancellationToken);
+
+    private static async Task PublishAsync(Func<CancellationToken, Task> publish, CancellationToken token)
+    {
+        const int attempts = 5;
+        for (int attempt = 1; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                await publish(token).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception error) when (attempt < attempts && IsNetworkError(error))
+            {
+            }
+        }
+    }
+
+    private static bool IsNetworkError(Exception error) => error is not (ServiceStatusException or MalformedServiceResponseException) &&
+        error is IOException or HttpRequestException or WebSocketException or TimeoutException;
 
     /// <summary>Downloads and validates the transfer archive and opens its length-delimited frame stream.</summary>
     public async Task<Stream> OpenArchiveAsync(TransferArchiveResponse archive, Aci account, BackupKey ephemeralKey,
@@ -118,8 +139,7 @@ public sealed class LinkedDeviceTransfer(LinkDeviceApi devices, AttachmentUpload
             {
                 delay = TimeSpan.FromSeconds(Math.Min(error.RetryAfterSeconds.Value, maximumWait.TotalSeconds));
             }
-            catch (Exception error) when (error is ChatResponseException or ChatDisconnectedException or HttpRequestException ||
-                error is ServiceStatusException { StatusCode: 204 or 429 or >= 500 and <= 599 })
+            catch (Exception error) when (error is ServiceStatusException || IsNetworkError(error))
             {
             }
 
@@ -128,6 +148,7 @@ public sealed class LinkedDeviceTransfer(LinkDeviceApi devices, AttachmentUpload
                 await Task.Delay(delay < remaining ? delay : remaining, clock, token).ConfigureAwait(false);
             remaining = maximumWait - clock.GetElapsedTime(start);
         }
+        token.ThrowIfCancellationRequested();
         return null;
     }
 }

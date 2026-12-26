@@ -392,7 +392,7 @@ public sealed class ChatServiceEndpointTests
         await server;
     }
 
-    /// <summary>Separates an absent or undecodable credential from a valid response with a failed proof.</summary>
+    /// <summary>Preserves the profile when credential bytes or proof verification fail.</summary>
     [TestMethod]
     [DataRow("missing")]
     [DataRow("malformed bytes")]
@@ -440,11 +440,10 @@ public sealed class ChatServiceEndpointTests
 
         var profile = api.GetProfileAsync(Destination, scenario == "unversioned" ? null : ProfileKey,
             requestCredential: true, cancellationToken: remote.Token);
-        if (scenario is "invalid base64" or "wrong issuer")
+        if (scenario == "invalid base64")
         {
             var error = await Assert.ThrowsExactlyAsync<MalformedServiceResponseException>(() => profile);
-            Assert.AreEqual(scenario == "invalid base64" ? "The profile credential is not valid base64." :
-                "The profile credential could not be verified.", error.Message);
+            Assert.AreEqual("The profile credential is not valid base64.", error.Message);
         }
         else
         {

@@ -346,15 +346,15 @@ public sealed class SignalWebSocket : IAsyncDisposable
             pending = pendingConnection = new(TaskCreationOptions.RunContinuationsAsynchronously);
             generation = connectionGeneration;
         }
-        _ = ResolveConnectionAsync(pending, generation, token);
-        return pending.Task;
+        _ = ResolveConnectionAsync(pending, generation);
+        return pending.Task.WaitAsync(token);
     }
 
-    private async Task ResolveConnectionAsync(TaskCompletionSource<LibSignalChatConnection> pending, long generation, CancellationToken token)
+    private async Task ResolveConnectionAsync(TaskCompletionSource<LibSignalChatConnection> pending, long generation)
     {
         try
         {
-            var connection = await OpenConnectionAsync(generation, token).ConfigureAwait(false);
+            var connection = await OpenConnectionAsync(generation).ConfigureAwait(false);
             ClearPending();
             pending.TrySetResult(connection);
         }
@@ -367,6 +367,7 @@ public sealed class SignalWebSocket : IAsyncDisposable
         {
             ClearPending();
             pending.TrySetException(error);
+            _ = pending.Task.Exception;
         }
 
         void ClearPending()
@@ -377,9 +378,9 @@ public sealed class SignalWebSocket : IAsyncDisposable
         }
     }
 
-    private async Task<LibSignalChatConnection> OpenConnectionAsync(long generation, CancellationToken token)
+    private async Task<LibSignalChatConnection> OpenConnectionAsync(long generation)
     {
-        await lifecycle.WaitAsync(token).ConfigureAwait(false);
+        await lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -396,7 +397,7 @@ public sealed class SignalWebSocket : IAsyncDisposable
             }
 
             await CloseConnectionAsync().ConfigureAwait(false);
-            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var attempt = new CancellationTokenSource();
             lock (connectionAttemptLock)
             {
                 if (generation != connectionGeneration)

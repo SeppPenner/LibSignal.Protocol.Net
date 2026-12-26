@@ -277,7 +277,8 @@ public sealed class ProfileService(SignalWebSocket authenticated, SignalWebSocke
         }
         catch (Exception error) when (error is CryptographicException or System.IO.InvalidDataException)
         {
-            throw new MalformedServiceResponseException("The profile credential could not be verified.", error);
+            Trace.TraceWarning("The profile credential could not be verified. Ignoring it.");
+            return result;
         }
     }
 

@@ -140,7 +140,9 @@ public abstract record SendMessageResult(ServiceId Destination)
         /// <summary>The destination supplied an invalid prekey.</summary>
         InvalidPreKey,
         /// <summary>The caller canceled the send.</summary>
-        Canceled
+        Canceled,
+        /// <summary>The service rejected the recipient's request with an otherwise unmapped status.</summary>
+        ServiceRejected
     }
 }
 

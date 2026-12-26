@@ -327,6 +327,20 @@ The stream overloads read from the current position through EOF and leave the in
 
 Use `BackupFrames.Write` to write a header and frames, then pass the length-delimited stream to `BackupContainer.Encrypt`. Include one account frame and a Self recipient for a complete backup. Supply the forward secrecy metadata for the modern container format. `LibSignal.MessageBackup.Json.BackupJsonExporter` sanitizes keys and disappearing content from a takeout export. Comparable JSON contains private backup data. Its `backup_level` field uses the validated numeric tier when present.
 
+## Handle messaging follow-up
+
+When a send throws `LinkedDeviceSyncException`, use `RecipientResults` to record
+the delivery outcomes and `SyncFailure` to inspect the failed linked-device
+request. Call `RetrySyncAsync` on the exception to retry that request independently.
+
+When `ReceiveAsync` returns `Undecryptable`, a populated `RetryReceipt` can be
+sent to the source device. Schedule the account maintenance indicated by
+`FollowUp`. `RotatePniPreKeys` requests a forced PNI rotation, and
+`ResetLinkedDeviceSession` identifies the linked device through `Metadata`.
+
+Set `SignalServiceAttachmentStream.IsFastStart` for fast-start attachments to
+include an incremental MAC in the sent pointer.
+
 ## Provision a secondary device
 
 After obtaining and displaying the provisioning QR code, use
@@ -335,10 +349,12 @@ secondary's own registration IDs and prekeys. Persist the prepared device materi
 before calling `RegisterAsync`. In-memory clients can call `CreateStoresAsync`
 after the service assigns the device ID.
 
-For hybrid provisioning, persist `PreparedDeviceLink.LinkingSecretsBlob` on
-the secondary. On the primary, after `LinkDeviceApi.ProvisionPostQuantumAsync`
-succeeds, call `AppendLinkingSecrets` on the returned message with the existing
-blob and persist the result.
+On the primary, call the `SignalServiceAccountManager.AddDeviceAsync` overload
+that takes the account store. After the provisioning request succeeds, it marks
+the account as multi-device. For hybrid provisioning, persist
+`PreparedDeviceLink.LinkingSecretsBlob` on the secondary. On the primary, call
+`AppendLinkingSecrets` on the returned `PendingLinkedDevice.EncryptedMessage`
+with the existing blob and persist the result.
 
 For primary phone registration, call `ServiceRegistrationSession.StartAsync`, submit
 any requested challenge, then call `RequestCodeAsync` and `VerifyCodeAsync`.
@@ -363,7 +379,7 @@ with the new PNI and request PNI rotation through `RefreshPreKeysAsync`.
 For link and sync, generate a key with `LinkedDeviceTransfer.GenerateArchiveKey`
 and put its serialized bytes in `ProvisioningAccount.EphemeralBackupKey`. After
 the secondary registers, call `PublishArchiveAsync` with that key and a stream of
-length-delimited backup frames. The secondary uses `WaitForArchiveAsync` and
+length-delimited backup frames. Publication retries transient network failures after upload. The secondary uses `WaitForArchiveAsync` and
 `OpenArchiveAsync` to validate and open the frame stream before importing it.
 The downloaded archive is held in an encrypted temporary file until the frame
 stream is disposed.

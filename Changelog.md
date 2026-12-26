@@ -7,6 +7,12 @@ Change history
 
   Add replaceable service account stores, session and sender-key message pipelines, linked-device transcripts, sealed sender, device reconciliation, and retry receipts. Exercise the pipelines with in-process clients.
 
+  Preserve recipient outcomes after a linked-device sync failure and expose a sync-only retry. Sync completed group sends with no successful recipient, include legacy blocked-list fields, and apply fast-start attachment MACs.
+
+  Validate envelope routing and sealed sender metadata before processing content. Store distributions in the ACI store and expose linked-device session reset and PNI prekey rotation in eligible receive failures.
+
+  Add store-aware provisioning overloads, retry archive publication and polling, retain profiles when credential proof verification fails, and parse username links in shared text.
+
   Queue sender-key distributions with a fresh timestamp and restore missing primary sessions before group fan-out.
 
   Add stream overloads for opening and validating encrypted backups with bounded memory. Validate the first gzip member, preserve avatar URL path semantics, match canonical group update JSON, and scrub optional payment amounts and fees.

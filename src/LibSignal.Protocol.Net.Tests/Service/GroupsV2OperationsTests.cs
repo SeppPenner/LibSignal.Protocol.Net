@@ -543,6 +543,22 @@ public sealed class GroupsV2OperationsTests
         Assert.IsNull(operations.DecryptChange(change));
     }
 
+    /// <summary>Rejects a correctly signed change whose explicit group ID differs from the decryption group.</summary>
+    [TestMethod]
+    public void SignedGroupIdRejectsOtherwiseDecryptableChange()
+    {
+        var group = GroupSecretParams.Generate();
+        var operations = Operations.ForGroup(group);
+        var actions = operations.ModifyTitle("new");
+        actions.SourceUserId = operations.EncryptServiceId(Alice.ToServiceId());
+        actions.Version = 9;
+        actions.GroupId = ByteString.CopyFrom(GroupSecretParams.Generate().GetGroupIdentifier());
+        var change = Sign(actions);
+
+        Assert.AreEqual("new", operations.DecryptChange(change, verify: false)!.NewTitle.Value);
+        Assert.ThrowsExactly<CryptographicException>(() => operations.DecryptChange(change));
+    }
+
     /// <summary>Passes through link policies and termination and clears only the damaged member label field.</summary>
     [TestMethod]
     [DataRow(true)]

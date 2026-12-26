@@ -177,7 +177,7 @@ public sealed class SignalServiceMessageSender
         {
             var verified = verification.ToProto();
             verified.NullMessage = padding.ToByteString();
-            await SendSyncAsync(new SyncMessage { Verified = verified }, timestamp, false, cancellationToken).ConfigureAwait(false);
+            await SendAssociatedSyncAsync(new SyncMessage { Verified = verified }, timestamp, false, [result], cancellationToken).ConfigureAwait(false);
         }
         return result;
     }
@@ -348,7 +348,7 @@ public sealed class SignalServiceMessageSender
                     results.Add(failure);
                 }
                 if (working.Count == 0)
-                    return results;
+                    break;
 
                 var access = groupAccess(working);
                 IReadOnlyDictionary<ProtocolAddress, SessionRecord> sessions;
@@ -383,10 +383,8 @@ public sealed class SignalServiceMessageSender
                             sessions.Keys.Where(address => address.Name == recipient.ToString()).Select(address => address.DeviceId).ToArray(),
                             true, account.IsMultiDevice, clock.GetElapsedTime(start), content.Clone()));
                 }
-                if (account.IsMultiDevice && (content.DataMessage is not null || content.EditMessage is not null || content.StoryMessage is not null))
-                    await SendTranscriptAsync(null, timestamp, content, results.OfType<SendMessageResult.Success>().ToArray(),
-                        options with { Urgent = false }, cancellationToken).ConfigureAwait(false);
-                return results;
+                working.Clear();
+                break;
             }
             catch (ChatDeviceMismatchException error) when (attempt + 1 < Attempts)
             {
@@ -408,9 +406,12 @@ public sealed class SignalServiceMessageSender
             }
         }
 
-        if (working.Count == 0)
-            return results;
-        throw new IOException("Unable to reconcile recipient devices for a group send.");
+        if (working.Count != 0)
+            throw new IOException("Unable to reconcile recipient devices for a group send.");
+        if (account.IsMultiDevice && HasTranscriptContent(content))
+            await SendTranscriptAsync(null, timestamp, content, results, options with { Urgent = false }, cancellationToken)
+                .ConfigureAwait(false);
+        return results;
     }
 
     /// <summary>Sends a data message to a group using member endorsements for distribution and sealed fan-out.</summary>
@@ -476,17 +477,29 @@ public sealed class SignalServiceMessageSender
             }
         };
         foreach (var (destination, authorization) in sends)
-            results.Add(await SendContentAsync(destination, timestamp, content, recipientOptions with
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
             {
-                Access = authorization
-            }, cancellationToken).ConfigureAwait(false));
+                results.Add(await SendContentAsync(destination, timestamp, content, recipientOptions with { Access = authorization },
+                    cancellationToken).ConfigureAwait(false));
+            }
+            catch (ServiceStatusException error)
+            {
+                results.Add(new SendMessageResult.Failure(destination, SendMessageResult.FailureKind.ServiceRejected, error));
+            }
+        }
         if (results.OfType<SendMessageResult.Success>().Any(result => result.Devices.Count != 0))
             progress?.Invoke(ServiceSendStage.MessageSent);
-        if (results.OfType<SendMessageResult.Success>().Any(result => result.NeedsSync) &&
-            (content.DataMessage?.GroupV2 is not null || content.EditMessage?.DataMessage?.GroupV2 is not null ||
-             content.StoryMessage?.Group is not null || options.StoryRecipients is { Count: > 0 }))
-            await SendTranscriptAsync(null, timestamp, content, results.OfType<SendMessageResult.Success>().ToArray(),
-                options with { Urgent = false }, cancellationToken).ConfigureAwait(false);
+        if ((account.IsMultiDevice || results.OfType<SendMessageResult.Success>().Any(result => result.NeedsSync)) &&
+            HasTranscriptContent(content))
+        {
+            ServiceId? destination = sends.Length == 1 && content.DataMessage?.GroupV2 is null &&
+                content.EditMessage?.DataMessage?.GroupV2 is null && content.StoryMessage?.Group is null
+                ? sends[0].Recipient : null;
+            await SendTranscriptAsync(destination, timestamp, content, results, options with { Urgent = false }, cancellationToken)
+                .ConfigureAwait(false);
+        }
         return results;
     }
 
@@ -499,12 +512,6 @@ public sealed class SignalServiceMessageSender
         var content = new Content { StoryMessage = await BuildStoryAsync(story, cancellationToken).ConfigureAwait(false) };
         var options = new ServiceSendOptions(Hint: ContentHint.Implicit, GroupId: story.GroupContext?.GroupId, Urgent: false,
             Story: true, StoryRecipients: manifest, RecipientUpdate: recipientUpdate);
-        if (recipients.All(recipient => recipient == local))
-        {
-            if (account.IsMultiDevice && (manifest.Count != 0 || story.GroupContext is not null))
-                await SendTranscriptAsync(null, timestamp, content, [], options, cancellationToken).ConfigureAwait(false);
-            return [];
-        }
         return await SendGroupAsync(distributionId, recipients, timestamp, content, _ => SealedSenderAccess.ForStory(certificate),
             individualAccess, options, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -519,7 +526,7 @@ public sealed class SignalServiceMessageSender
         var content = new Content();
         if (story is not null)
             content.StoryMessage = await BuildStoryAsync(story, cancellationToken).ConfigureAwait(false);
-        return await SendTranscriptAsync(null, timestamp, content, [],
+        return await SendTranscriptAsync(null, timestamp, content, null,
             new(Urgent: false, StoryRecipients: manifest, RecipientUpdate: recipientUpdate), cancellationToken).ConfigureAwait(false);
     }
 
@@ -528,6 +535,7 @@ public sealed class SignalServiceMessageSender
         bool incremental = false, CancellationToken cancellationToken = default)
     {
         var service = uploader ?? throw new InvalidOperationException("An attachment uploader is required.");
+        incremental |= attachment.IsFastStart;
         var resume = attachment.ResumableUpload;
         byte[] key = resume?.AttachmentKey.ToByteArray() ?? RandomNumberGenerator.GetBytes(AttachmentCipherOutputStream.KeySize);
         ChatUploadForm form;
@@ -685,6 +693,8 @@ public sealed class SignalServiceMessageSender
                 }
             }
             sessions = await account.LoadActiveSessionsAsync([recipient], now).ConfigureAwait(false);
+            if (recipient == local && bundles.All(bundle => bundle.DeviceId == device))
+                account.IsMultiDevice = false;
         }
         if (recipient != local && !sessions.ContainsKey(recipient.ToProtocolAddress(Primary)))
             throw new SignalProtocolException(SignalProtocolError.InvalidPreKeyId, "No usable prekey bundle for the recipient.");
@@ -845,10 +855,17 @@ public sealed class SignalServiceMessageSender
         await PrefetchSessionsAsync(sends, story, token).ConfigureAwait(false);
         foreach (var (recipient, access) in sends)
         {
-            var result = await SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Encrypted(body, ContentHint.Implicit, options.GroupId),
-                options with { Access = access, Story = story, Online = false, Progress = null },
-                token, distributionId).ConfigureAwait(false);
-            results.Add(result);
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                results.Add(await SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Encrypted(body, ContentHint.Implicit, options.GroupId),
+                    options with { Access = access, Story = story, Online = false, Progress = null },
+                    token, distributionId).ConfigureAwait(false));
+            }
+            catch (ServiceStatusException error)
+            {
+                results.Add(new SendMessageResult.Failure(recipient, SendMessageResult.FailureKind.ServiceRejected, error));
+            }
         }
         return results;
     }
@@ -857,7 +874,7 @@ public sealed class SignalServiceMessageSender
         ServiceSendOptions options, CancellationToken token)
     {
         if (recipient == local)
-            return await SendTranscriptAsync(recipient, timestamp, content, [], options with { Urgent = false }, token).ConfigureAwait(false);
+            return await SendTranscriptAsync(recipient, timestamp, content, null, options with { Urgent = false }, token).ConfigureAwait(false);
         var result = await SendContentAsync(recipient, timestamp, content, options, token).ConfigureAwait(false);
         if (result is SendMessageResult.Success { NeedsSync: true } success)
             await SendTranscriptAsync(recipient, timestamp, content, [success], options with { Urgent = false }, token).ConfigureAwait(false);
@@ -865,7 +882,7 @@ public sealed class SignalServiceMessageSender
     }
 
     private async Task<SendMessageResult> SendTranscriptAsync(ServiceId? recipient, ulong timestamp,
-        Content content, IReadOnlyList<SendMessageResult.Success> successes, ServiceSendOptions options, CancellationToken token)
+        Content content, IReadOnlyList<SendMessageResult>? recipientResults, ServiceSendOptions options, CancellationToken token)
     {
         var sent = new Sent
         {
@@ -884,9 +901,11 @@ public sealed class SignalServiceMessageSender
             if (data.IsViewOnce)
                 data.Attachments.Clear();
         }
-        foreach (var delivery in successes)
+        if (recipientResults is null && recipient == local)
+            sent.UnidentifiedStatus.Add(new TranscriptDeliveryStatus(local, false, null).ToProto());
+        foreach (var delivery in (recipientResults ?? []).OfType<SendMessageResult.Success>())
         {
-            var status = new TranscriptDeliveryStatus(delivery.Destination, delivery.Unidentified,
+            var status = new TranscriptDeliveryStatus(delivery.Destination, false,
                 delivery.Destination.Kind == ServiceIdKind.Pni &&
                 await account.GetIdentityAsync(delivery.Destination.ToProtocolAddress(Primary)).ConfigureAwait(false) is { } identity
                     ? ByteString.CopyFrom(identity.Serialize()) : null);
@@ -894,12 +913,43 @@ public sealed class SignalServiceMessageSender
         }
         if (options.StoryRecipients is { } recipients)
             sent.StoryMessageRecipients.Add(recipients.Select(recipient => recipient.ToProto()));
-        return await SendSyncAsync(new SyncMessage { Sent = sent }, timestamp, options.Urgent, token, options.Progress).ConfigureAwait(false);
+        var sync = new SyncMessage { Sent = sent };
+        return recipientResults is null
+            ? await SendSyncAsync(sync, timestamp, options.Urgent, token, options.Progress).ConfigureAwait(false)
+            : await SendAssociatedSyncAsync(sync, timestamp, options.Urgent, recipientResults, token, options.Progress)
+                .ConfigureAwait(false);
+    }
+
+    private static bool HasTranscriptContent(Content content) =>
+        content.DataMessage is not null || content.EditMessage is not null || content.StoryMessage is not null;
+
+    private async Task<SendMessageResult> SendAssociatedSyncAsync(SyncMessage sync, ulong timestamp, bool urgent,
+        IReadOnlyList<SendMessageResult> recipientResults, CancellationToken token, Action<ServiceSendStage>? progress = null)
+    {
+        SendMessageResult result;
+        try
+        {
+            result = await SendSyncAsync(sync, timestamp, urgent, token, progress).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException or TimeoutException or SignalProtocolException)
+        {
+            result = new SendMessageResult.Failure(local, FailureFor(error) ?? SendMessageResult.FailureKind.ServiceRejected, error);
+        }
+
+        if (result is SendMessageResult.Failure failure)
+            throw new LinkedDeviceSyncException(recipientResults, failure,
+                cancellation => SendAssociatedSyncAsync(sync, timestamp, urgent, recipientResults, cancellation));
+        return result;
     }
 
     private Task<SendMessageResult> SendSyncAsync(SyncMessage sync, ulong timestamp, bool urgent, CancellationToken token,
         Action<ServiceSendStage>? progress = null)
     {
+        token.ThrowIfCancellationRequested();
+        if (!account.IsMultiDevice)
+            return Task.FromResult<SendMessageResult>(new SendMessageResult.Success(local, [], false, false, TimeSpan.Zero, null));
+
+        sync = sync.Clone();
         sync.Padding = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(RandomNumberGenerator.GetInt32(1, 513)));
         return SendContentAsync(local, timestamp, new Content { SyncMessage = sync },
             new(Hint: ContentHint.Implicit, Urgent: urgent) { Progress = progress }, token);
@@ -981,7 +1031,8 @@ public sealed class SignalServiceMessageSender
         SignalProtocolException { Error: SignalProtocolError.UntrustedIdentity } => SendMessageResult.FailureKind.Identity,
         SignalProtocolException { Error: SignalProtocolError.InvalidPreKeyId or SignalProtocolError.SignatureValidationFailed } =>
             SendMessageResult.FailureKind.InvalidPreKey,
-        ChatDisconnectedException or HttpRequestException => SendMessageResult.FailureKind.Network,
+        ChatDisconnectedException or HttpRequestException or TimeoutException or System.Net.WebSockets.WebSocketException =>
+            SendMessageResult.FailureKind.Network,
         ChatResponseException { Kind: ChatFailureKind.Closed or ChatFailureKind.Transport or ChatFailureKind.Timeout or ChatFailureKind.ServerSideError } =>
             SendMessageResult.FailureKind.Network,
         _ => null

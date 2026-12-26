@@ -172,12 +172,14 @@ public sealed record BlockedListMessage(IReadOnlyList<BlockedIndividual> Individ
             {
                 var account = new SyncMessage.Types.Blocked.Types.BlockedAci { AciBinary = MessageConversions.EncodeAci(aci) };
                 if (individual.BlockedAt is { } time) account.Timestamp = time;
+                value.AcisBinary.Add(account.AciBinary);
                 value.BlockedAcis.Add(account);
             }
             if (individual.E164 is not null)
             {
                 var number = new SyncMessage.Types.Blocked.Types.BlockedE164 { E164 = individual.E164 };
                 if (individual.BlockedAt is { } time) number.Timestamp = time;
+                value.Numbers.Add(number.E164);
                 value.BlockedE164S.Add(number);
             }
         }
@@ -185,6 +187,7 @@ public sealed record BlockedListMessage(IReadOnlyList<BlockedIndividual> Individ
         {
             var group = new SyncMessage.Types.Blocked.Types.BlockedGroup { GroupId = blocked.GroupId };
             if (blocked.BlockedAt is { } time) group.Timestamp = time;
+            value.GroupIds.Add(group.GroupId);
             value.BlockedGroups.Add(group);
         }
         return value;

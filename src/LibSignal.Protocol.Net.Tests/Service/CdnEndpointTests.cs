@@ -54,6 +54,25 @@ public sealed class CdnEndpointTests
         await server;
     }
 
+    /// <summary>Rejects a CDN 2 range that rolls back previously confirmed bytes.</summary>
+    [TestMethod]
+    public async Task Cdn2RejectsOffsetBelowConfirmedOffset()
+    {
+        using var remote = new LocalSignalWebSocket();
+        using HttpClient client = ServiceApiTests.CreateHttpClient(remote);
+        var uploads = new CdnUploads(new PushServiceSocket(client, client, new Dictionary<uint, HttpClient> { [2] = client }));
+        using var data = new MemoryStream([6, 7]);
+        Task server = ServiceApiTests.RunHttpAsync(remote, (head, bytes) =>
+        {
+            StringAssert.Contains(head, "Content-Range: bytes 5-6/8");
+            CollectionAssert.AreEqual(new byte[] { 6, 7 }, bytes);
+            return (308, "Range: bytes=0-3\r\n", []);
+        });
+        await Assert.ThrowsExactlyAsync<MalformedServiceResponseException>(() => uploads.WriteAsync(2,
+            new Uri(client.BaseAddress!, "upload"), data, 5, 2, 8, cancellationToken: remote.Token));
+        await server;
+    }
+
     /// <summary>Enumerates instance upload methods and their supported CDN versions.</summary>
     public static IEnumerable<object[]> Endpoints => typeof(CdnUploads)
         .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)

@@ -30,7 +30,7 @@ namespace LibSignal.Protocol.Net.Tests.Service;
 
 /// <summary>Exchanges service messages between in-process clients without contacting a Signal server.</summary>
 [TestClass]
-public sealed class ServiceMessagingPipelineTests
+public sealed partial class ServiceMessagingPipelineTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
     private const ulong Timestamp = 1_750_000_000_000;
@@ -70,13 +70,31 @@ public sealed class ServiceMessagingPipelineTests
         var linked = network.Add(alice.Identity, device: 2);
         var bob = network.Add();
         var stages = new List<ServiceSendStage>();
-        var result = await alice.Sender.SendDataAsync(bob.Id, new() { Timestamp = Timestamp, Body = "transcript", IsViewOnce = true },
-            new() { Progress = stages.Add });
+        var attachment = new SignalServiceAttachmentPointer
+        {
+            CdnNumber = 3, Key = ByteString.CopyFrom(new byte[64]), RemoteId = new SignalServiceAttachmentRemoteId.V4("view-once")
+        };
+        var result = await alice.Sender.SendDataAsync(bob.Id, new()
+        {
+            Timestamp = Timestamp,
+            Body = "transcript",
+            IsViewOnce = true,
+            ExpiresInSeconds = 30,
+            Attachments = [attachment]
+        }, new(Access: SealedSenderAccess.Unrestricted(alice.Certificate)) { Progress = stages.Add });
         CollectionAssert.AreEqual(new[] { ServiceSendStage.MessageEncrypted, ServiceSendStage.MessageSent,
             ServiceSendStage.SyncMessageEncrypted, ServiceSendStage.SyncMessageSent }, stages);
         Assert.IsTrue(Assert.IsInstanceOfType<SendMessageResult.Success>(result).NeedsSync);
         var received = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox.Single());
         Assert.AreEqual("transcript", received.Content.SyncMessage.Sent.Message.Body);
+        Assert.IsTrue(Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox.Single()).Content.DataMessage
+            .Attachments.Single().HasCdnKey);
+        Assert.IsEmpty(received.Content.SyncMessage.Sent.Message.Attachments);
+        Assert.AreEqual(Timestamp, received.Content.SyncMessage.Sent.ExpirationStartTimestamp);
+        var status = received.Content.SyncMessage.Sent.UnidentifiedStatus.Single();
+        Assert.AreEqual(ByteString.CopyFrom(bob.Id.ToBinary()), status.DestinationServiceIdBinary);
+        Assert.IsTrue(status.HasUnidentified);
+        Assert.IsFalse(status.Unidentified);
         Assert.AreEqual(bob.Id, ServiceId.ParseBinary(received.Content.SyncMessage.Sent.DestinationServiceIdBinary.Span));
         Assert.IsTrue(received.Content.SyncMessage.HasPadding);
         Assert.IsEmpty(alice.Inbox);
@@ -488,6 +506,7 @@ public sealed class ServiceMessagingPipelineTests
         internal SignalServiceMessageSender Sender { get; set; } = null!;
         internal SenderCertificate Certificate { get; set; } = null!;
         internal SignalServiceMessageReceiver Receiver { get; set; } = null!;
+        internal bool UseOneTimeKeys { get; set; }
         private uint keyId;
 
         internal void Initialize(PublicKey root, ServerCertificate signer, PrivateKey signerKey)
@@ -509,7 +528,10 @@ public sealed class ServiceMessagingPipelineTests
             var pq = KyberPreKeyRecord.Generate(KemKeyType.Kyber1024, id, Identity.Key.PrivateKey);
             await Store.SaveSignedPreKeyAsync(id, signed);
             await Store.SaveLastResortKyberPreKeyAsync(id, pq);
-            return new PreKeyBundle(Registration, Device, null, id, key.PublicKey, signed.Signature.Span,
+            PreKeyRecord? oneTime = UseOneTimeKeys ? new PreKeyRecord(id, KeyPair.Generate()) : null;
+            if (oneTime is not null)
+                await Store.SavePreKeyAsync(id, oneTime);
+            return new PreKeyBundle(Registration, Device, oneTime is null ? null : (id, oneTime.PublicKey), id, key.PublicKey, signed.Signature.Span,
                 id, pq.PublicKey, pq.Signature.Span, Identity.Key.IdentityKey);
         }
     }
@@ -522,6 +544,11 @@ public sealed class ServiceMessagingPipelineTests
         internal Dictionary<(ServiceId Id, DeviceId Device), Client> Clients { get; } = [];
         internal int DeviceErrors { get; set; }
         internal int? RejectedStatus { get; init; }
+        internal Func<ServiceId, Exception?>? RejectSend { get; set; }
+        internal Action<ServiceId>? FetchingKeys { get; set; }
+        internal Func<Envelope, Task>? BeforeDelivery { get; set; }
+        internal Func<ServiceId, Task>? AfterSend { get; set; }
+        internal IReadOnlyList<ChatDeviceMismatch>? GroupMismatch { get; set; }
         internal int RejectAnonymousSends { get; init; }
         internal int RejectedAnonymousSends { get; set; }
         internal bool LastUrgency { get; set; }
@@ -535,6 +562,19 @@ public sealed class ServiceMessagingPipelineTests
             Clients[(client.Id, client.Device)] = client;
             return client;
         }
+
+        internal Pni AttachPhoneIdentity(Client owner, Client phone)
+        {
+            var pni = new Pni(phone.Identity.Aci.Uuid);
+            Clients[(pni.ToServiceId(), owner.Device)] = phone;
+            var stores = new InMemorySignalServiceDataStore(owner.Identity.Aci, owner.Store, pni, phone.Store);
+            phone.Receiver = new SignalServiceMessageReceiver(stores, owner.Device, [root.PublicKey]);
+            return pni;
+        }
+
+        internal SenderCertificate IssueCertificate(Client client, string subject) =>
+            SenderCertificate.Create(subject, null, client.Identity.Key.PublicKey, client.Device,
+                new Timestamp(Timestamp + 600_000), ServerCertificate.Create(1, signer.PublicKey, root.PrivateKey), signer.PrivateKey);
 
         internal GroupSendEndorsements Endorse(Client sending, params Client[] targets)
         {
@@ -553,8 +593,9 @@ public sealed class ServiceMessagingPipelineTests
         public async Task<IReadOnlyList<PreKeyBundle>> GetPreKeysAsync(ServiceId destination, DeviceId device,
             SealedSendAuthorization? authorization = null, CancellationToken cancellationToken = default)
         {
+            FetchingKeys?.Invoke(destination);
             var bundles = new List<PreKeyBundle>();
-            foreach (var client in Clients.Values.Where(client => client.Id == destination && (device.Value == 1 || client.Device == device)))
+            foreach (var (_, client) in Clients.Where(entry => entry.Key.Id == destination && (device.Value == 1 || entry.Key.Device == device)))
                 bundles.Add(await client.BundleAsync());
             return bundles;
         }
@@ -572,6 +613,8 @@ public sealed class ServiceMessagingPipelineTests
         {
             network.LastUrgency = urgent;
             network.IndividualSends.Add((timestamp, online));
+            if (network.RejectSend?.Invoke(destination) is { } error)
+                throw error;
             if (network.RejectedStatus is { } rejection)
                 throw Status(destination, rejection, """{"token":"challenge","options":["captcha"]}""");
             if (authorization is not null && network.RejectedAnonymousSends < network.RejectAnonymousSends)
@@ -597,8 +640,10 @@ public sealed class ServiceMessagingPipelineTests
             foreach (var message in messages)
             {
                 var target = network.Clients[(destination, message.DeviceId)];
-                await DeliverAsync(target, message.Type, message.Content, timestamp, story, cancellationToken);
+                await DeliverAsync(target, destination, message.Type, message.Content, timestamp, story, cancellationToken);
             }
+            if (network.AfterSend is { } afterSend)
+                await afterSend(destination);
             return new SendMessageResponse(false, authorization is not null);
         }
 
@@ -606,6 +651,11 @@ public sealed class ServiceMessagingPipelineTests
             SealedSendAuthorization authorization, bool online = false, bool urgent = true,
             CancellationToken cancellationToken = default)
         {
+            if (network.GroupMismatch is { } changes)
+            {
+                network.GroupMismatch = null;
+                throw new ChatDeviceMismatchException(changes);
+            }
             var payload = SealedSenderV2SentMessage.Parse(body.Span);
             network.GroupSends.Add((timestamp, online, urgent,
                 payload.Recipients.Values.SelectMany(recipient => recipient.Devices).Select(target => target.DeviceId).ToArray()));
@@ -632,19 +682,19 @@ public sealed class ServiceMessagingPipelineTests
             {
                 var ciphertext = payload.GetReceivedMessage(recipient);
                 foreach (var target in recipient.Devices)
-                    await DeliverAsync(network.Clients[(id, target.DeviceId)], ChatEnvelopeType.UnidentifiedSender, ciphertext,
+                    await DeliverAsync(network.Clients[(id, target.DeviceId)], id, ChatEnvelopeType.UnidentifiedSender, ciphertext,
                         timestamp, false, cancellationToken);
             }
             return [];
         }
 
-        private async Task DeliverAsync(Client target, ChatEnvelopeType type, ReadOnlyMemory<byte> ciphertext, ulong timestamp,
+        private async Task DeliverAsync(Client target, ServiceId destination, ChatEnvelopeType type, ReadOnlyMemory<byte> ciphertext, ulong timestamp,
             bool story, CancellationToken token)
         {
             var env = new Envelope
             {
                 Type = (Envelope.Types.Type)type,
-                DestinationServiceIdBinary = ByteString.CopyFrom(target.Id.ToBinary()),
+                DestinationServiceIdBinary = ByteString.CopyFrom(destination.ToBinary()),
                 Content = ByteString.CopyFrom(ciphertext.Span),
                 ClientTimestamp = timestamp,
                 ServerTimestamp = timestamp + 1,
@@ -655,6 +705,8 @@ public sealed class ServiceMessagingPipelineTests
                 env.SourceServiceIdBinary = ByteString.CopyFrom(sender.Id.ToBinary());
                 env.SourceDeviceId = (uint)sender.Device.Value;
             }
+            if (network.BeforeDelivery is { } beforeDelivery)
+                await beforeDelivery(env);
             target.Inbox.Add(await target.Receiver.ReceiveAsync(env, timestamp + 2, token));
         }
 

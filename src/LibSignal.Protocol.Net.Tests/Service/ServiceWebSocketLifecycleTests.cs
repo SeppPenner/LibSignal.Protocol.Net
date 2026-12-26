@@ -88,6 +88,40 @@ public sealed partial class ServiceWebSocketLifecycleTests
         await server;
     }
 
+    /// <summary>Canceling the first caller leaves one shared connection attempt for the queued request.</summary>
+    [TestMethod]
+    public async Task StartingCallerCanCancelWithoutCancelingConnection()
+    {
+        using var remote = new LocalSignalWebSocket();
+        var allowConnect = NewGate();
+        int attempts = 0;
+        Task server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var request = await ServiceTransportTests.ReadRequestAsync(peer, token);
+            Assert.AreEqual("/remaining", request.Path);
+            await ServiceTransportTests.ReplyAsync(peer, request, 200, null, token);
+            await ObserveCloseAsync(peer, token);
+        });
+        await using var socket = new SignalWebSocket(async token =>
+        {
+            Interlocked.Increment(ref attempts);
+            await allowConnect.Task.WaitAsync(token);
+            return await Connect(remote, token);
+        }, false);
+        using var cancel = new CancellationTokenSource();
+        Task first = socket.ConnectAsync(cancel.Token);
+        Assert.AreEqual(1, attempts);
+        var remaining = socket.RequestAsync(HttpMethod.Get, "/remaining", cancellationToken: remote.Token);
+        cancel.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => first.WaitAsync(remote.Token));
+        allowConnect.SetResult();
+        Assert.AreEqual(200, (await remaining).StatusCode);
+        Assert.AreEqual(1, attempts);
+        await socket.DisconnectAsync(remote.Token);
+        await server;
+    }
+
     /// <summary>Checks that queued sends observe the initial connection failure and that a later call can reconnect.</summary>
     [TestMethod]
     public async Task FailedConnectionAndRetry()

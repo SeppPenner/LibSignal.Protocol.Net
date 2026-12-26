@@ -29,7 +29,6 @@ internal sealed class ConsoleDevice : IAsyncDisposable
     private readonly ServiceSocket authenticated;
     private readonly ServiceSocket anonymous;
     private readonly SignalGrpcClient grpc;
-    private readonly LinkDeviceApi links;
     private readonly SignalServiceAccountManager account;
     private readonly InMemorySignalServiceDataStore stores;
     private readonly ProvisioningAccount provisioningAccount;
@@ -52,7 +51,7 @@ internal sealed class ConsoleDevice : IAsyncDisposable
         authenticated = new(token => ChatConnection.ConnectAsync(uri, auth, options, token), identified: true);
         anonymous = new(token => ChatConnection.ConnectAsync(uri, new(), options, token), identified: false);
         grpc = new SignalNetwork(SignalEnvironment.Production, options).CreateGrpcClientForEndpoint(endpoint, auth);
-        links = new LinkDeviceApi(authenticated, grpc);
+        var links = new LinkDeviceApi(authenticated, grpc);
         var socket = new PushServiceSocket(http, http, new Dictionary<uint, HttpClient> { [0] = http, [3] = http },
             () => auth.Credentials, "SignalConsoleClient");
         keys = new KeysApi(authenticated, anonymous);
@@ -109,18 +108,17 @@ internal sealed class ConsoleDevice : IAsyncDisposable
         var query = QueryHelpers.ParseQuery(qr.Query);
         string encoded = query["pub_key"].ToString();
         var publicKey = Convert.FromBase64String(encoded.PadRight((encoded.Length + 3) / 4 * 4, '='));
-        var code = await links.GetVerificationCodeAsync(token);
-        await links.ProvisionAsync(query["uuid"].ToString(), publicKey, provisioningAccount.ToMessage(code.VerificationCode), token);
+        var link = await account.AddDeviceAsync(stores, query["uuid"].ToString(), publicKey, provisioningAccount,
+            cancellationToken: token);
         var prepared = await PreparedDeviceLink.ReceiveAsync(provisioning, token);
         var secondaryHttp = CreateHttpClient(server);
         ConsoleDevice? linked = null;
         try
         {
             var id = await prepared.RegisterAsync(Registration(secondaryHttp), name, fetchesMessages: true, cancellationToken: token);
-            var confirmed = await links.WaitForLinkedDeviceAsync(code.TokenIdentifier, cancellationToken: token);
+            var confirmed = await account.WaitForLinkedDeviceAsync(link, cancellationToken: token);
             if (confirmed.Id != id.Value)
                 throw new InvalidOperationException("The service returned a different linked device ID.");
-            ((InMemorySignalServiceAccountDataStore)stores.AciStore).IsMultiDevice = true;
             var metadata = new InMemoryPreKeyRefreshStateStore();
             var secondaryStores = await prepared.CreateStoresAsync(metadata);
             linked = new ConsoleDevice(server, secondaryHttp, secondaryStores, id, prepared.Password, prepared.Account);

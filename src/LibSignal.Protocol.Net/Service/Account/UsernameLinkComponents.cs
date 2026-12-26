@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Text.RegularExpressions;
 using Google.Protobuf;
 using LibSignal.Core;
 using LibSignal.Usernames;
@@ -14,6 +15,8 @@ namespace LibSignal.Service.Account;
 public sealed record UsernameLinkComponents
 {
     private const string Prefix = "https://signal.me/#eu/";
+    private static readonly Regex LinkPattern = new(@"(?:https://)?signal\.me/?#eu/([a-zA-Z0-9+\-_/]+)",
+        RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
 
     /// <summary>Creates link material from a server handle and its 32-byte entropy.</summary>
     public UsernameLinkComponents(Guid handle, ByteString entropy)
@@ -44,19 +47,12 @@ public sealed record UsernameLinkComponents
     public static UsernameLinkComponents? Parse(string url)
     {
         ArgumentNullException.ThrowIfNull(url);
-        var link = url.Trim().AsSpan();
-        if (link.StartsWith("https://", StringComparison.Ordinal))
-            link = link[8..];
-        if (!link.StartsWith("signal.me", StringComparison.Ordinal))
-            return null;
-        link = link[9..];
-        if (link.StartsWith("/", StringComparison.Ordinal))
-            link = link[1..];
-        if (!link.StartsWith("#eu/", StringComparison.Ordinal) || link.Length != 68)
+        var payload = LinkPattern.Match(url).Groups[1].ValueSpan;
+        if (payload.Length != 64)
             return null;
 
         Span<char> encoded = stackalloc char[64];
-        link[4..].CopyTo(encoded);
+        payload.CopyTo(encoded);
         encoded.Replace('-', '+');
         encoded.Replace('_', '/');
         Span<byte> bytes = stackalloc byte[48];

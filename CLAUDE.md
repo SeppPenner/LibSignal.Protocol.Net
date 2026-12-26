@@ -36,7 +36,7 @@ dotnet run --project examples/SignalConsoleClient
 - `src/Directory.Build.props` enables XML documentation. Document all public and protected types and members, using `<inheritdoc/>` for interface implementations and overrides. Generated protobuf classes carry their own generated-code header and pragma.
 - Package versions come from GitVersion and git tags. Keep version changes in the normal release workflow.
 - If a registered private feed causes `NU1301`, restore with `dotnet restore src/LibSignal.Protocol.Net.sln --source https://api.nuget.org/v3/index.json`.
-- Report actual test results. Keep the official acceptance tests enabled.
+- Report actual test results. Keep the official acceptance tests enabled. Write a TRX file for every full run and diagnose any intermittent failure by test name.
 - Run `python tools/audit_upstream_tests.py <reference directory> --check` after reviewing the upstream function ledger. Update evidence only after comparing test bodies and checking all parameters.
 - Keep network tests local. Use loopback servers with a test root supplied through `SignalTlsPolicy`, or replay recorded data at its recorded verification time.
 - Keep Stage 10 client scenarios on the public API and the mock's actual HTTPS, HTTP/2 or WebSocket endpoints. Assert decrypted content and relevant server state. Keep local Noise responder keys and recorded transparency proofs scoped to their fixtures.
@@ -61,7 +61,9 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Keep decrypted profile avatar bytes private until the final GCM tag has been verified. Exercise the rolling tag buffer at the original Android read sizes.
 - Keep oversized content diagnostics limited to protobuf field names and byte counts. Use seeded input lengths for attachment boundary fixtures.
 - Keep single-pass attachment uploads bounded and forward-only. Digest bytes already acknowledged during a resume and require each one-shot HTTP body to be accepted before sending the next chunk.
-- Validate the sender certificate before decrypting sealed inner content or mutating session state. Keep service model conversion and envelope validation independent of network I/O.
+- Validate the envelope route before decrypting and the sender certificate before processing sealed inner content. Use the authenticated source for content validation. Install sender-key distributions in the ACI store only after validation.
+- Offer retry receipts only to another account for eligible ACI decryption failures. Expose linked-device session reset and PNI prekey maintenance as follow-up actions.
+- Keep recipient send results when linked-device sync fails. Allow a sync-only retry, and serialize status entries and blocked-list fields for the originating Android send path.
 - Share the session lock across sender and receiver operations for each account store. After a successful distribution send, mark only the devices whose session base key and registration ID still match.
 - Restore a missing primary session before sender-key fan-out. Queue the distribution with its own current timestamp, including when the payload is online-only.
 - Fetch prekey bundles in bounded parallel batches before fan-out. Recheck each session under the account lock before installing the bundle and report session changes after releasing the lock.
@@ -78,7 +80,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Preserve null field presence, explicit Basic credentials and proof selection in the current Android registration requests. Anonymous session requests must omit the device's ambient credentials.
 - Keep the legacy WebSocket registration deadline on the in-flight request. Require a recovery password for numberless registration and recovery, and generate temporary signed phone identity keys for recovery by ACI when omitted.
 - Reuse `LibSignal.Net` for chat framing, gRPC, TLS, and attested enclave connections. Preserve the originating connection on delivery acknowledgements. Exercise service request shapes and replies with in-process loopback services.
-- Publish WebSocket state transitions in order, share the active connection attempt among queued callers, and defer idle shutdown while identified deliveries are outstanding.
+- Publish WebSocket state transitions in order. Let the socket own the shared connection attempt and cancel individual waits independently. Defer idle shutdown while identified deliveries are outstanding.
 - Send subscriber and payment requests over the unauthenticated WebSocket. Preserve donation permits on their intended requests and retain status details when decoding payment failures. Derive donation endpoint cases from the public API surface.
 - Acquire the single-use donation permit before opening a payment request that requires it. Scope localized mandate caching by locale and bank transfer type, and preserve subscription timestamps expressed as integral JSON numbers with fractional zeros.
 - Preserve binary service identifier precedence and UTF-16 body ranges in Android message conversions. For contact sync, advance past the entire raw avatar before reading the next delimited contact.
@@ -100,7 +102,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Enforce authentication on typed chat calls and apply backpressure on the event queue. Preserve terminal socket causes and keep registration request deadlines distinct from disconnects.
 - Keep the bundled gRPC method paths and protobuf types aligned with the service descriptors. Apply the descriptor's authentication requirement when constructing requests and verify service-specific conversions with local fakes.
 - Preserve optional field presence and oneof outcomes in account, backup and profile conversions. Keep MFA metadata errors local to the affected key, reuse the signed presentation across a backup media batch sequence, and verify profile authentication before decoding fields.
-- In the legacy profile path, retain the credential request flag and distinguish absent or malformed credential bytes from a parsed response that fails proof verification. Default omitted group credential and device mismatch arrays to empty.
+- In the legacy profile path, retain the credential request flag and return the decoded profile when the credential is missing, unparseable or fails proof verification. Default omitted group credential and device mismatch arrays to empty.
 - Authenticate the message backup container before opening its compressed payload. At completion, require an account frame and a Self recipient. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Serialize a present backup tier as its validated numeric value. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
 - Keep unusual timestamp warning counts per backup and reject timestamps beyond the upstream hard limit. Update the upstream test module inventory in `Porting.md` when coverage changes.
 - Require a complete first gzip member and ignore bytes after its footer. Keep encrypted stream reads bounded and authenticate the same private snapshot used for decryption.

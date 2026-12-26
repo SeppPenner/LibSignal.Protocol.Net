@@ -87,6 +87,10 @@ public sealed class AccountWorkflowTests
         var link = new UsernameLinkComponents(handle, entropy);
         string url = link.ToUrl();
         Assert.AreEqual(link, UsernameLinkComponents.Parse(url));
+        Assert.AreEqual(link, UsernameLinkComponents.Parse("Add me: " + url));
+        Assert.AreEqual(link, UsernameLinkComponents.Parse(url + " thanks"));
+        Assert.AreEqual(link, UsernameLinkComponents.Parse(url + "?x=1"));
+        Assert.AreEqual(link, UsernameLinkComponents.Parse(url.Replace("https://", "http://")));
         Assert.AreEqual(link, UsernameLinkComponents.Parse(url[8..].Replace("/#eu/", "#eu/")));
         Assert.IsNull(UsernameLinkComponents.Parse(url.Replace("signal.me", "signal.me.invalid")));
         Assert.IsNull(UsernameLinkComponents.Parse(url[..^1]));
@@ -338,6 +342,26 @@ public sealed class AccountWorkflowTests
         Assert.AreEqual(accepted.SignedPreKey.Id, (await metadata.LoadAsync(Aci.ToServiceId()))!.ActiveSignedEc);
     }
 
+    /// <summary>Rotates both repeated-use keys after an unmapped consistency status.</summary>
+    [TestMethod]
+    public async Task ForcedRefreshRotatesAfterUnmappedConsistencyStatus()
+    {
+        var clock = new FakeTimeProvider(Now);
+        var identity = PreparedDeviceIdentity.Generate(timeProvider: clock);
+        var account = new InMemorySignalServiceAccountDataStore(identity.Identity, identity.RegistrationId);
+        await identity.InstallAsync(account);
+        var metadata = new InMemoryPreKeyRefreshStateStore();
+        var original = identity.CreateRegisteredPreKeyState();
+        await metadata.SaveAsync(Aci.ToServiceId(), original);
+        var transport = new PreKeyTransport { Counts = new(100, 100), UnknownStatus = ServiceIdKind.Aci };
+        await new PreKeyRefreshService(transport, metadata, clock).RefreshAsync(new InMemorySignalServiceDataStore(Aci, account), force: true);
+
+        CollectionAssert.AreEqual(new[] { "ec", "kem", "signed", "last" }, transport.Uploads.Select(UploadKind).ToArray());
+        var refreshed = (await metadata.LoadAsync(Aci.ToServiceId()))!;
+        Assert.AreNotEqual(original.ActiveSignedEc, refreshed.ActiveSignedEc);
+        Assert.AreNotEqual(original.ActiveLastResort, refreshed.ActiveLastResort);
+    }
+
     /// <summary>Exercises the upstream force flag, recent refresh gate, consistency mismatch and partial upload cases.</summary>
     [TestMethod]
     [DataRow("force-pni", false, true)]
@@ -450,6 +474,7 @@ public sealed class AccountWorkflowTests
         internal Func<PreKeyUpload, bool>? RejectUpload { get; set; }
         internal ServiceIdKind? CountsFailure { get; init; }
         internal ServiceIdKind? Mismatch { get; init; }
+        internal ServiceIdKind? UnknownStatus { get; init; }
         internal List<ServiceIdKind> ConsistencyChecks { get; } = [];
 
         public Task SetPreKeysAsync(PreKeyUpload upload, CancellationToken cancellationToken = default)
@@ -465,6 +490,8 @@ public sealed class AccountWorkflowTests
             KyberPreKeyRecord lastResortPreKey, CancellationToken cancellationToken = default)
         {
             ConsistencyChecks.Add(identityType);
+            if (identityType == UnknownStatus)
+                return Task.FromException(new ServiceStatusException(new ChatResponse(422, null, [], null)));
             return identityType == Mismatch
                 ? Task.FromException(new RepeatedUseKeysMismatchException(new ChatResponse(409, null, [], null)))
                 : Task.CompletedTask;
