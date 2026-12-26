@@ -2771,3 +2771,530 @@ The script retains the existing review entries by source path and function.
 | `sendRequestSuspend logs libsignal request failures without a stack trace` | not applicable | Inspects the installed Android logger for a warning from the coroutine sendRequestSuspend wrapper and verifies its JVM throwable argument is null. The managed async request path has no coroutine wrapper or Android warning callback. |
 | `sendRequestSuspend logs unexpected failures with a stack trace` | not applicable | Inspects the Android logger's throwable argument for an injected JVM IllegalStateException in the coroutine wrapper. The managed request leaves the exception on the task and does not use this logger. |
 | `sendRequest logs libsignal request failures without a stack trace` | not applicable | Inspects the warning emitted by the RxJava Single sendRequest wrapper after a native exception. Managed Task-based sends have no RxJava warning callback or throwable argument. |
+
+<!-- upstream-file-inventory -->
+## Function totals
+
+Totals count test declarations. Parameter rows and property samples are
+reconciled under their declaring function.
+
+<!-- upstream-test-totals -->
+| Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
+|---|---:|---:|---:|---:|---:|
+| `rust/net` | 599 | 500 | 71 | 28 | 0 |
+| `rust/attest` | 110 | 5 | 98 | 7 | 0 |
+| `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
+| `rust/message-backup` | 239 | 154 | 63 | 22 | 0 |
+| `Android src/test` | 727 | 490 | 220 | 17 | 0 |
+<!-- /upstream-test-totals -->
+
+## Android service file inventory
+
+File paths are relative to the indicated tree under `lib/libsignal-service`. The common
+prefix `java/org/whispersystems/signalservice/` is omitted.
+
+### `src/main`
+
+| Upstream file | Status | Managed counterpart or reason |
+|---|---|---|
+| `java/com/squareup/wire/internal/CountNonDefault.kt` | intentionally replaced | Google.Protobuf generates its own field and oneof serialization. The Wire runtime shim has no C# call site. |
+| `api/account/AccountApi.kt` | ported | `AccountApi` uses WebSocket for attributes, capabilities, identity, report, number change, account deletion and username confirmation. Push tokens, discoverability, registration lock and other username mutations use `SignalGrpcClient`. `SignalServiceAccountManager` pairs returned link handles with the local entropy. |
+| `api/account/AccountAttributes.kt` | ported | `AccountAttributes` retains separate ACI and PNI registration IDs, the optional signaling key, name, lock, recovery password and access key, plus the original voice and video defaults. The capability dictionary carries the eight deployed wire flags. |
+| `api/account/ChangePhoneNumberRequest.kt` | ported | `ChangePhoneNumberRequest.ToWire` writes `reglock`, the unpadded PNI identity and both per-device prekey maps, including `devicePniPqLastResortPrekeys`. `NumberChangeWorkflow` prepares the private keys and encrypted device messages. |
+| `api/account/DeviceAttributes.kt` | ported | `DeviceAttributes` supplies the polling flag, both registration IDs, name and capabilities in `RegistrationApi.RegisterLinkedDeviceAsync` under `accountAttributes`. |
+| `api/account/PreKeyCollection.kt` | ported | `PreparedDeviceIdentity` retains the signed EC and last-resort KEM private records. `ToRegistrationKeys` copies their public entries and the identity key, and `InstallAsync` checks the destination identity before saving private material. |
+| `api/account/PreKeyUpload.kt` | ported | `PreKeyUpload` preserves the target ACI or PNI and the four nullable key families. `KeysApi.SetPreKeysAsync` writes only supplied families to either the legacy key state endpoint or the corresponding gRPC upload. |
+| `api/archive/ArchiveCredentialPresentation.kt` | ported | `BackupAuthentication` signs the serialized presentation. The legacy archive methods send padded base64 in `X-Signal-ZK-Auth` and `X-Signal-ZK-Auth-Signature`. |
+| `api/archive/ArchiveServiceAccess.kt` | ported | `ArchiveServiceAccess.Authenticate` binds an issued response and its redemption time to the chosen key and archive type, verifies it against the server parameters and derives the signing key. |
+| `api/archive/ArchiveServiceAccessPair.kt` | intentionally replaced | `ArchiveCredentials` keeps the message and media credentials in separate lists. Each `ArchiveServiceAccess` binds one credential to its backup key. |
+| `api/archive/ArchiveServiceCredential.kt` | ported | `ArchiveServiceCredential` retains the serialized credential bytes and its Unix redemption time. `ArchiveApi.GetCredentialsAsync` decodes the base64 response for messages and media separately. |
+| `api/archive/GetArchiveCdnCredentialsResponse.kt` | ported | `ArchiveApi.GetCdnCredentialsAsync` returns the complete header map for the requested CDN. The gRPC reply exposes the temporary credentials as header entries. |
+| `api/cds/CdsiV2Service.java` | ported | `SignalServiceAccountManager.DiscoverContactsAsync` obtains enclave authorization and supplies the prior numbers, new numbers, profile-key pairs and prior token to `CdsiClient`. The token callback runs before continuation. Typed results preserve the PNI, optional ACI, quota and invalid-argument, invalid-token and retry outcomes. |
+| `api/ContentTooLargeException.java` | intentionally replaced | `SignalServiceMessageSender` keeps `InvalidDataException` for envelope limits and includes encoded byte counts and the protobuf size tree. Inline text is measured as UTF-8 before attachment uploads. |
+| `api/crypto/AttachmentCipherInputStream.kt` | ported | `AttachmentCipherInputStream` verifies HMAC and optional ciphertext SHA-256, applies incremental MACs to authenticated chunks, trims bucket padding and checks the optional plaintext hash. It handles regular attachments, both backup media layers, thumbnails and sticker key derivation. |
+| `api/crypto/AttachmentCipherOutputStream.kt` | ported | `AttachmentCipherOutputStream` uses the 32-byte AES and MAC halves, writes the 16-byte IV, AES-CBC with PKCS padding and a 32-byte HMAC. `AttachmentDigest` captures the complete ciphertext SHA-256 and optional chunk MAC. |
+| `api/crypto/AttachmentCipherStreamUtil.kt` | ported | Calculates padded ciphertext sizing and integrity metadata for attachments. |
+| `api/crypto/BetterCipherInputStream.kt` | ported | Managed read streams surface truncation and authentication failures while delivering verified bytes. |
+| `api/crypto/ContentHint.java` | ported | `ServiceCrypto.GetContentHint` maps the wire values for resendable and implicit and falls back to default for unknown values. `EnvelopeContent` includes the hint when sealing. |
+| `api/crypto/Crypto.kt` | ported | `ServiceCrypto.Hkdf` derives SHA-256 HKDF output using the original input key, info, optional salt and requested output length. `ServiceApiTests.EmptyHkdfOutput` checks zero bytes with omitted or explicit salt. |
+| `api/crypto/DigestingOutputStream.java` | ported | `DigestingOutputStream` forwards writes and accumulates their exact bytes in the SHA-256 digester. The attachment subclasses feed it the IV, ciphertext and authentication trailer. |
+| `api/crypto/DigestValidatingInputStream.kt` | ported | `DigestValidatingInputStream` accumulates SHA-256 and validates the expected wire digest at EOF. The managed tests check short, exact and invalid inputs. |
+| `api/crypto/EnvelopeContent.java` | ported | `EnvelopeContent` chooses protocol-padded service protobufs or exceptional preframed plaintext, preserves hint and group metadata and exposes the correct serialized length. `SignalServiceCipher.EncryptAsync` selects sealed or unsealed delivery for each device. |
+| `api/crypto/EnvelopeMetadata.kt` | ported | `EnvelopeMetadata` converts source and destination binary service IDs, device, sealed-sender bit, optional E.164 and group fields and ciphertext type to and from the local metadata protobuf. |
+| `api/crypto/IncrementalMacAdditionalValidationsInputStream.kt` | ported | Uses incremental MAC validation with the declared MAC, encrypted digest and plaintext hash. |
+| `api/crypto/MacValidatingInputStream.kt` | ported | `MacValidatingInputStream` accumulates HMAC over the covered ciphertext, buffers the authentication trailer and distinguishes a truncated trailer from an incorrect MAC. |
+| `api/crypto/NoCipherOutputStream.java` | ported | `NoCipherOutputStream` writes unmodified bytes through `DigestingOutputStream`; the reported SHA-256 covers the complete transmitted input. |
+| `api/crypto/ProfileCipher.java` | ported | `ProfileCipher` applies the 53/257 UTF-8 name buckets, 128/254/512 about buckets and fixed emoji padding. It preserves AES-GCM nonce and tag layout, little-endian payment length, optional booleans and constant-time unidentified-access verification. |
+| `api/crypto/ProfileCipherInputStream.java` | intentionally replaced | `ProfileAvatarCiphertextReader` reads the 12-byte nonce and preserves the 16-byte rolling authentication tag. It reads one source byte per ciphertext byte delivered to the decryptor. The public `ProfileCipherInputStream` waits for authentication before serving its plaintext snapshot. |
+| `api/crypto/ProfileCipherOutputStream.java` | ported | `ProfileCipherOutputStream` writes the 12-byte nonce immediately, encrypts writes and appends the remaining ciphertext and 16-byte tag on disposal. The digest covers all transmitted bytes, and the length helper adds exactly 28 bytes. |
+| `api/crypto/SignalGroupCipher.java` | ported | `SignalGroupCipher` invokes `GroupCipher` with the sender key store, distribution ID and transport-padded content, and returns authenticated plaintext on decrypt. |
+| `api/crypto/SignalGroupSessionBuilder.java` | ported | `SignalGroupSessionBuilder` creates sender key distribution messages and installs verified incoming distributions under the sender's protocol address. |
+| `api/crypto/SignalSealedSessionCipher.java` | ported | `SignalSealedSessionCipher` wraps single-recipient and multi-recipient ciphertext using the identity store and session records. `SignalServiceCipher` owns the session lock, validates the outer sender certificate and checks the authenticated inner sender before decrypting. |
+| `api/crypto/SignalServiceCipher.java` | ported | `SignalServiceCipher` uses the destination identity's protocol store, locks operations that update sessions, dispatches normal, prekey, sender key and sealed envelopes and retains authenticated sender metadata. It reverses transport padding before protobuf parsing. |
+| `api/crypto/SignalServiceCipherResult.kt` | ported | `SignalServiceCipherResult` returns the decoded service `Content` and authenticated `EnvelopeMetadata`, preserving the underlying ciphertext type for retry handling. |
+| `api/crypto/SignalSessionBuilder.java` | ported | `SignalSessionBuilder.ProcessAsync` initiates or refreshes the session using the supplied bundle and time. The prekey repository acquires the service session lock around store updates. |
+| `api/crypto/SignalSessionCipher.java` | ported | Session adapter exposes encryption, decryption and peer registration and session version. |
+| `api/crypto/SkippingOutputStream.java` | ported | `SkippingOutputStream` consumes the requested prefix across arbitrary write boundaries, then forwards the remaining bytes unchanged. |
+| `api/crypto/UntrustedIdentityException.java` | ported | The protocol exception carries the untrusted identity and the sender preserves it in its failure result. |
+| `api/donations/BoostReceiptCredentialRequestJson.kt` | intentionally replaced | `DonationsApi.ReadReceiptAsync` and its request methods serialize padded base64 credentials at the endpoint boundary and validate the issued response. |
+| `api/donations/DonationPermitProvider.kt` | ported | `DonationsService` obtains permits and caches localized configuration. `DonationsApi` supplies the anonymous payment and subscriber calls and authenticated issuance and redemption. |
+| `api/donations/DonationsApi.kt` | ported | `DonationsService` obtains permits and caches localized configuration. `DonationsApi` supplies the anonymous payment and subscriber calls and authenticated issuance and redemption. |
+| `api/donations/PayPalConfirmOneTimePaymentIntentPayload.kt` | intentionally replaced | `DonationsApi` serializes the payload inline at each payment endpoint. `DonationsApiTests` asserts the body and permit or locale headers. |
+| `api/donations/PayPalCreateOneTimePaymentIntentPayload.kt` | intentionally replaced | `DonationsApi` serializes the payload inline at each payment endpoint. `DonationsApiTests` asserts the body and permit or locale headers. |
+| `api/donations/PayPalCreatePaymentMethodPayload.kt` | intentionally replaced | `DonationsApi` serializes the payload inline at each payment endpoint. `DonationsApiTests` asserts the body and permit or locale headers. |
+| `api/donations/ReceiptCredentialRequestJson.kt` | intentionally replaced | `DonationsApi.ReadReceiptAsync` and its request methods serialize padded base64 credentials at the endpoint boundary and validate the issued response. |
+| `api/donations/ReceiptCredentialResponseJson.kt` | intentionally replaced | `DonationsApi.ReadReceiptAsync` and its request methods serialize padded base64 credentials at the endpoint boundary and validate the issued response. |
+| `api/donations/RedeemArchivesReceiptRequest.kt` | intentionally replaced | `DonationsApi` encodes the receipt presentation and the endpoint-specific badge options inline. |
+| `api/donations/RedeemDonationReceiptRequest.kt` | intentionally replaced | `DonationsApi` encodes the receipt presentation and the endpoint-specific badge options inline. |
+| `api/donations/StripeOneTimePaymentIntentPayload.kt` | intentionally replaced | `DonationsApi` serializes the payload inline at each payment endpoint. `DonationsApiTests` asserts the body and permit or locale headers. |
+| `api/groupsv2/ChangeSetModifier.java` | ported | Shared change reconciliation operates on the corresponding encrypted and decrypted actions. |
+| `api/groupsv2/ClientZkOperations.java` | ported | Creates auth, profile, and receipt presentations with existing zkgroup APIs. |
+| `api/groupsv2/CredentialResponse.kt` | ported | `CredentialResponse` carries group and call-link credential lists independently and defaults omitted lists to empty. `StorageEndpointTests.Endpoint` checks the issued bytes, redemption day and omitted lists. |
+| `api/groupsv2/DecryptChangeVerificationMode.kt` | ported | Verifies the server signature and group identifier or accepts actions from authenticated history. |
+| `api/groupsv2/DecryptedGroupChangeActionsBuilderChangeSetModifier.kt` | ported | Decrypted protobuf changes are cloned and reconciled with current state. |
+| `api/groupsv2/DecryptedGroupChangeLog.kt` | ported | `DecryptedGroupChangeLog` accepts a snapshot, an action change or both at the same revision. Missing and conflicting revision data produce a local data error. |
+| `api/groupsv2/DecryptedGroupExtensions.kt` | ported | Queries members, reports named action fields, classifies silent changes and builds tombstones. |
+| `api/groupsv2/DecryptedGroupResponse.kt` | ported | `DecryptedGroupResponse` carries the decrypted snapshot and the optional server-issued endorsement response. Group operations decode the endorsement bytes for the snapshot membership. |
+| `api/groupsv2/DecryptedGroupUtil.java` | ported | Applies membership and attribute changes to a clone, queries pending and requesting members, extracts identifier lists and removes a departed member from local state. |
+| `api/groupsv2/GroupAvatarUploader.kt` | ported | Encrypts avatars as group attribute blobs and uses the CDN 0 upload form. |
+| `api/groupsv2/GroupCandidate.java` | ported | `GroupCandidate` compares and hashes by service ID, supports removing or replacing a credential and checks its strict expiration boundary. Group operations validate credential ownership before choosing a direct add or invitation. |
+| `api/groupsv2/GroupChangeActionsBuilderChangeSetModifier.kt` | ported | The matching encrypted actions are removed or rewritten in order. |
+| `api/groupsv2/GroupChangeReconstruct.java` | ported | GroupChangeReconstruct takes the new revision, compares attributes and access policies, and derives membership changes by ACI. It distinguishes a direct add from invitation acceptance and request approval, and reconstructs edits to labels, credentials and bans. |
+| `api/groupsv2/GroupChangeUtil.java` | ported | Both ResolveConflict overloads compare against decrypted group state, keep encrypted and decrypted actions aligned, convert existing invitations into promotions, and remove redundant member, access, label and termination changes. |
+| `api/groupsv2/GroupHistoryPage.kt` | ported | Decrypted entries and endorsement response with the next revision from the transport range. |
+| `api/groupsv2/GroupLinkNotActiveException.java` | ported | `GroupStatusException.IsBanned` recognizes `banned` case-insensitively on HTTP 403 responses to group join attempts. The optional raw reason and the original response are retained. |
+| `api/groupsv2/GroupSendEndorsements.kt` | ported | `GroupSendEndorsements` combines the verified tokens for the exact send targets, rejects a missing group recipient and provides per-recipient tokens for sender-key distribution. |
+| `api/groupsv2/GroupsV2Api.java` | ported | `GroupsV2Api` supplies credential and storage operations. `GroupsV2Service` decodes both credential maps by redemption day, authorizes group requests, decrypts snapshots and history, uploads avatars and retains signed patch bytes and renewed endorsements. |
+| `api/groupsv2/GroupsV2ApiHelper.kt` | ported | `GroupsV2Api.GetCredentialsAsync` requests `v101=true` from `/v1/certificate/auth/group`, starting at the supplied Unix second and ending seven days later. |
+| `api/groupsv2/GroupsV2AuthorizationString.java` | ported | Encodes scoped Basic authorization using a verified temporal credential. |
+| `api/groupsv2/GroupsV2Operations.java` | ported | Creates and decrypts group snapshots and changes through epoch 7 and handles endorsements. |
+| `api/groupsv2/InvalidGroupStateException.java` | ported | Managed exceptions cover malformed identifiers, payloads and revision mismatches. |
+| `api/groupsv2/NoCredentialForRedemptionTimeException.java` | ported | Returns an explicit missing-credential error when the requested day is absent. |
+| `api/groupsv2/NotAbleToApplyGroupV2ChangeException.java` | ported | `GroupChangeApplicationException` reports invalid application or revision. |
+| `api/groupsv2/ReceivedGroupSendEndorsements.kt` | ported | `GroupsV2Operations.ReceiveEndorsements` pairs each verified endorsement with the corresponding member ACI and retains the shared expiration for token derivation. |
+| `api/groupsv2/TemporalCredential.kt` | ported | `TemporalCredential` carries the decoded credential bytes and Unix redemption-day seconds. The group and call-link lists share the wire shape. |
+| `api/InvalidMessageStructureException.java` | intentionally replaced | Managed service protobuf conversion reports malformed input through its data and protocol exceptions. |
+| `api/InvalidPreKeyException.kt` | intentionally replaced | `KeysApi` handles invalid key lengths and encodings through `MalformedServiceResponseException`. |
+| `api/keys/KeysApi.kt` | ported | `KeysApi` writes key families per identity, sends the wildcard fetch for primary devices and exact fetches for linked devices, supports anonymous access and converts valid ordered device entries to typed bundles. It retains the prekey HTTP status for absent recipients. |
+| `api/keys/PreKeyRepository.kt` | ported | Fetches missing bundles in bounded parallel batches, establishes sessions under the account lock, and reports new sessions after releasing the lock. The Android database batch wrapper is app-specific. |
+| `api/link/LinkedDeviceVerificationCodeResponse.kt` | ported | `LinkDeviceApi.GetVerificationCodeAsync` reads `verificationCode` and `tokenIdentifier` for provisioning and polling device registration. |
+| `api/link/SetLinkedDeviceTransferArchiveRequest.kt` | ported | Publishes an archive or a transfer decision for a specific linked registration. |
+| `api/link/TransferArchiveError.kt` | ported | `LinkDeviceApi.SetTransferArchiveErrorAsync` writes exactly `RELINK_REQUESTED` or `CONTINUE_WITHOUT_UPLOAD` with the device ID and registration ID. |
+| `api/link/TransferArchiveResponse.kt` | ported | `TransferArchiveResponse.HasArchive` checks presence of both CDN and key. The response retains both known error codes and missing fields. `LinkedDeviceTransfer` validates and decrypts the archive at the returned location. |
+| `api/link/WaitForLinkedDeviceResponse.kt` | ported | Preserves the registration identifier and decrypts device metadata after confirmation. |
+| `api/message/MessageApi.kt` | ported | `Service.Message.MessageApi` sends individual and multi-recipient messages and reports spam. |
+| `api/message/SpamTokenMessage.kt` | intentionally replaced | `MessageApi` serializes the optional spam token in the request body. |
+| `api/messages/AttachmentUploader.kt` | ported | `AttachmentUploader` prepares and encrypts the attachment, obtains the upload form, persists resumable metadata and sends the remaining chunks. `UploadPreparedArchiveAsync` applies the same resume protocol to an already encrypted link archive. |
+| `api/messages/calls/AnswerMessage.java` | ported | `AnswerMessage.ToProto` and `FromProto` carry the call ID and opaque answer bytes. The managed model preserves field presence for decoded messages. |
+| `api/messages/calls/BusyMessage.java` | ported | `BusyMessage.ToProto` and `FromProto` preserve the call identifier and its presence. |
+| `api/messages/calls/CallingResponse.java` | ported | `PushServiceSocket.MakeCallingRequestAsync` retains the request ID and returns the status and bytes of any final HTTP reply. It follows at most 20 requests for HTTP 307, keeps the verb and body, and reports missing redirect locations, I/O errors and timeouts as `CallingResponse.Error`. |
+| `api/messages/calls/HangupMessage.java` | ported | `HangupMessage` preserves call ID, reason and device ID. Its code helpers match all five legacy strings, including `need_permission`, and reject unknown codes. |
+| `api/messages/calls/IceUpdateMessage.java` | ported | `IceUpdateMessage` preserves each call ID and opaque candidate bytes. `SignalServiceCallMessage` retains the candidate order in the repeated wire field. |
+| `api/messages/calls/OfferMessage.java` | ported | `OfferMessage` preserves call ID, type and opaque offer bytes. Its code helpers support the exact `audio_call` and `video_call` strings. |
+| `api/messages/calls/OpaqueMessage.java` | ported | `OpaqueMessage` preserves data and optional urgency. `SignalServiceCallMessage.IsUrgent` recognizes `HandleImmediately` alongside offers and hangups. |
+| `api/messages/calls/SignalServiceCallMessage.java` | ported | `SignalServiceCallMessage` selects offer, answer, ICE, hangup, busy or opaque content in the pinned receive order, preserving the destination device. Group sends use the stored group ID and timestamp, with the original high-priority cases. |
+| `api/messages/calls/TurnServerInfo.kt` | ported | `TurnServerInfo` preserves username, password, hostname, URLs, URLs with IPs and TTL. The gRPC calling client also returns typed TURN relay entries. |
+| `api/messages/EnvelopeContentValidator.kt` | ported | `EnvelopeContentValidator.Validate` gates plaintext on a decryption error and rejects unrelated story payloads. Its data and edit validators enforce matching timestamps, UTF-8 limits, valid ranges, attachment limits and group fields. Its sync validator checks the local source, sent destinations and story manifests, read and blocked-list identifiers, payment fields and call metadata. |
+| `api/messages/EnvelopeResponse.kt` | ported | Retains the delivery callback and timestamp even when parsing fails. |
+| `api/messages/multidevice/BlockedListMessage.kt` | ported | `BlockedListMessage` represents optional ACI or E.164 and block timestamps separately from groups. It combines legacy identifier lists and current timestamped entries, preferring the current value for each identifier. |
+| `api/messages/multidevice/ConfigurationMessage.java` | ported | `ConfigurationMessage` preserves presence for all four linked-device settings, including an explicit false value. |
+| `api/messages/multidevice/ContactsMessage.java` | ported | `ContactsMessage` converts the signed attachment pointer and completion flag. The sender uploads a contact stream before publishing the pointer. |
+| `api/messages/multidevice/DeviceContact.kt` | ported | DeviceContact preserves the optional E164 and ACI, name, timer and timer version, inbox position and avatar. A contact needs at least one address. |
+| `api/messages/multidevice/DeviceContactAvatar.kt` | ported | DeviceContactAvatar exposes the declared length, content type and bounded payload stream. The reader can advance after disposal or a partial read. |
+| `api/messages/multidevice/DeviceContactsReader.kt` | ported | DeviceContactsReader parses sized ContactDetails records, prefers binary ACI to legacy text, keeps explicit inbox position zero, counts addressless skips and drains unread inline avatars. |
+| `api/messages/multidevice/DeviceContactsWriter.kt` | ported | DeviceContactsWriter emits delimited ContactDetails and appends exactly the avatar bytes read. It owns the input avatar stream and omits the avatar entry when the stream is empty. |
+| `api/messages/multidevice/DeviceInfo.kt` | ported | Typed device data and authenticated name and creation-time decoding. |
+| `api/messages/multidevice/KeysMessage.kt` | ported | `KeysMessage` preserves the account entropy pool and media root backup key independently. The upstream sender only writes those fields. Field 1 for the obsolete storage key is reserved in the pinned schema. |
+| `api/messages/multidevice/MessageRequestResponseMessage.java` | ported | `MessageRequestResponseMessage` preserves the individual ACI or group ID and the wire decision, including combined block and delete and block and spam. The pinned validator requires an ACI for individual requests. |
+| `api/messages/multidevice/OutgoingPaymentMessage.java` | ported | `OutgoingPaymentMessage` preserves the recipient and note. Its MobileCoin protobuf retains the amount, fee, recipient address, receipt, block timestamp and index, public keys and key images. |
+| `api/messages/multidevice/ReadMessage.java` | ported | `SyncedMessageReference.ToRead` writes the binary sender ACI and original timestamp. Read syncs are urgent. |
+| `api/messages/multidevice/RegisterAsSecondaryDeviceResponse.kt` | ported | `RegisterAsSecondaryDeviceResponse` carries the ACI and PNI plus the assigned device ID. `RegistrationApi.RegisterLinkedDeviceAsync` uses the pinned response shape and the provisioning workflow validates the resulting identifiers. |
+| `api/messages/multidevice/RequestMessage.java` | ported | `RequestMessage` preserves the contacts, blocked, configuration and keys requests. `SendSyncAsync` uses urgent delivery for contacts and keys by default and exposes an explicit priority override. |
+| `api/messages/multidevice/SentTranscriptMessage.java` | ported | Converts and sends direct, group, edit and story transcripts. |
+| `api/messages/multidevice/SignalServiceSyncMessage.java` | ported | `SignalServiceSyncMessage` has typed projections for contacts, read and view references, preferences, requests, keys, blocks, verification, payments and transcripts. The full protobuf retains the remaining call, sticker, attachment-backfill and device variants. The sender preserves per-variant urgency. |
+| `api/messages/multidevice/StickerPackOperationMessage.java` | ported | Converts sticker pack sync operations. |
+| `api/messages/multidevice/VerifiedMessage.java` | ported | Sends the cover message and syncs verification state. |
+| `api/messages/multidevice/ViewedMessage.java` | ported | `SyncedMessageReference.ToViewed` writes the sender ACI and original timestamp. The pinned receiver requires an ACI. Viewed syncs use normal priority. |
+| `api/messages/multidevice/ViewOnceOpenMessage.java` | ported | `SyncedMessageReference.ToViewOnceOpen` writes the sender ACI and timestamp. The pinned receiver requires an ACI. View-once-open syncs use normal priority. |
+| `api/messages/SendMessageResult.java` | ported | Typed delivery results with device IDs, unidentified state, sync eligibility and failures. |
+| `api/messages/shared/SharedContact.java` | ported | Converts shared contact details and avatar pointers in data messages. |
+| `api/messages/SignalServiceAttachment.kt` | ported | Shared attachment contract for local sources and remote pointers. |
+| `api/messages/SignalServiceAttachmentPointer.kt` | ported | Converts attachment pointers, integrity metadata and CDN references. |
+| `api/messages/SignalServiceAttachmentRemoteId.kt` | ported | Models numeric v2 IDs and v4 object keys. |
+| `api/messages/SignalServiceAttachmentStream.kt` | ported | Holds upload source, size, progress, metadata and cancellation. |
+| `api/messages/SignalServiceDataMessage.kt` | ported | `SignalServiceDataMessage` converts attachment and rich-payload fields, preserves the timer revision and required protocol version, derives the group ID and classifies signed-group updates and empty group messages using the original renderable fields. |
+| `api/messages/SignalServiceEditMessage.kt` | ported | Carries the target timestamp and modified data message. |
+| `api/messages/SignalServiceGroupV2.java` | ported | Uses the group master key, revision and optional signed change in the message context. |
+| `api/messages/SignalServiceMessageLimits.kt` | ported | Checks message size and inline body limits. |
+| `api/messages/SignalServiceMetadata.java` | ported | Converts authenticated service IDs, device, timing and delivery metadata. |
+| `api/messages/SignalServicePreview.java` | ported | Linked preview metadata and its optional attachment. |
+| `api/messages/SignalServiceReceiptMessage.java` | ported | Distinguishes delivery, read and viewed receipts and preserves message timestamps. |
+| `api/messages/SignalServiceStickerManifest.java` | ported | Typed sticker manifest and CDN retrieval. |
+| `api/messages/SignalServiceStoryMessage.java` | ported | Builds stories with media, text, group context and reply permissions. |
+| `api/messages/SignalServiceStoryMessageRecipient.java` | ported | Preserves distribution membership and reply permissions when syncing stories. |
+| `api/messages/SignalServiceTextAttachment.java` | ported | Converts story text, style, gradients, colors and previews. |
+| `api/messages/SignalServiceTypingMessage.java` | ported | Sends and validates online-only typing updates. |
+| `api/NetworkResultExtensions.kt` | intentionally replaced | `NetworkResult<T>` captures, maps and chains managed API results and keeps the response status and body. WebSocket conversion uses `ServiceResponseMapper`. |
+| `api/NetworkResultUtil.kt` | intentionally replaced | `NetworkResult<T>` captures, maps and chains managed API results and keeps the response status and body. WebSocket conversion uses `ServiceResponseMapper`. |
+| `api/payments/Currency.java` | intentionally replaced | `MobileCoin` exposes the currency code and precision. Fiat formatting uses the currency culture's own symbol and minor-unit precision. |
+| `api/payments/CurrencyConversion.kt` | ported | `CurrencyConversion` and `CurrencyConversionResponse` carry the base, rates and timestamp. |
+| `api/payments/CurrencyConversions.kt` | ported | `CurrencyConversion` and `CurrencyConversionResponse` carry the base, rates and timestamp. |
+| `api/payments/Formatter.java` | ported | `CurrencyFormatting.FormatFiat` sets the currency symbol and precision from the currency culture. `MobileCoin.Format` groups amounts and applies the optional sign, space and code after half-even rounding. Both apply the absolute-value and fractional-digit options. |
+| `api/payments/FormatterOptions.java` | ported | `CurrencyFormatOptions` carries locale, sign, spacing, unit and fractional-digit settings with the original defaults. Formatting clamps the requested precision to the currency range. |
+| `api/payments/Money.java` | ported | `MobileCoin` stores signed picomob values as `BigInteger`, preserves the `MOB:` storage encoding and plain backup decimals, and checks the unsigned transaction range. Its value-type operators, comparisons and parser cover the MobileCoin variant, including canonical zero by value. |
+| `api/payments/PaymentsConstants.java` | ported | `PaymentsConstants` defines the entropy length, recovery word count and compact display precision. Storage validation uses the same entropy length. |
+| `api/payments/UnsupportedCurrencyException.java` | intentionally replaced | `CurrencyFormatting` takes a currency `CultureInfo` and uses standard locale validation. The upstream parameterless marker has no construction site or payload. |
+| `api/profiles/AvatarUploadParams.java` | ported | The profile write accepts two independent flags for the current or replacement avatar. `ProfileService.SetProfileAsync` requests a CDN form only when the caller provides a new avatar. `UploadAvatarAsync` accepts the replacement stream. |
+| `api/profiles/ProfileAndCredential.java` | ported | `ProfileAndCredential` retains the encrypted profile, the original credential request flag and an optional verified expiring credential. |
+| `api/profiles/SignalServiceProfile.kt` | ported | `SignalServiceProfile` preserves the encrypted fields, `uuid`, raw badge objects and capability flags including `ssre2`. `ProfileService` treats invalid serialized credential bytes as absent and reports a valid structure whose signature proof fails. |
+| `api/profiles/SignalServiceProfileWrite.kt` | ported | Applies authenticated encryption and field padding before writing a profile. |
+| `api/provisioning/ProvisioningMessage.kt` | ported | Builds and reads the provision message, including optional backup material. |
+| `api/provisioning/ProvisioningSocket.kt` | ported | `ProvisioningSocket` sends keep-alives, acknowledges address and message requests, enforces address and session deadlines, exposes the allocated address in the QR URI, and decrypts the message with the same secondary key. The shared legacy decoder checks verb, path and address protobuf. |
+| `api/provisioning/RestoreMethod.kt` | ported | `RestoreMethod` serializes `REMOTE_BACKUP`, `LOCAL_BACKUP`, `DEVICE_TRANSFER` or `DECLINE` with the opaque token at the primary-device restore-selection endpoint. |
+| `api/push/DistributionId.java` | ported | The service sender and sender key store use `Guid` for distribution IDs. |
+| `api/push/exceptions/AlreadyVerifiedException.kt` | intentionally replaced | `RegistrationStatusException` distinguishes this condition through `RegistrationFailure` and retains any session metadata. |
+| `api/push/exceptions/AuthorizationFailedException.java` | intentionally replaced | `LegacyServiceStatusException.Map` classifies HTTP 401 and 403 as unauthorized and retains the original status, headers and body. Endpoint-specific classifiers can narrow the reason. |
+| `api/push/exceptions/CdsiInvalidArgumentException.java` | intentionally replaced | The managed API validates request arguments locally and retains a server rejection as CDSI close code 4003. |
+| `api/push/exceptions/CdsiInvalidTokenException.java` | intentionally replaced | `CdsiException.CloseCode` retains the 4101 invalid-token outcome. `EnclaveClientTests.LookupClose` checks it before token acknowledgement. |
+| `api/push/exceptions/CdsiResourceExhaustedException.java` | intentionally replaced | `CdsiException` carries the 4008 close code and retry delay from the response. `LookupClose` checks the delay at both protocol stages. |
+| `api/push/exceptions/ChallengeRequiredException.kt` | intentionally replaced | `RegistrationStatusException` distinguishes this condition through `RegistrationFailure` and retains any session metadata. |
+| `api/push/exceptions/ConflictException.java` | intentionally replaced | `StorageStatusException` retains HTTP 409 with or without a manifest body through its typed conflict outcome. |
+| `api/push/exceptions/ContactManifestMismatchException.java` | intentionally replaced | `StorageStatusException.ManifestConflict` preserves the original encrypted manifest from the 409 response. |
+| `api/push/exceptions/DeprecatedVersionException.java` | intentionally replaced | `LegacyServiceStatusException.Map` classifies HTTP 499 as `ClientExpired` and retains the response. `MessageStatusException` does the same for REST message sends. |
+| `api/push/exceptions/ExpectationFailedException.java` | intentionally replaced | `LegacyServiceStatusException.Map` and REST `MessageStatusException` classify HTTP 417 as `ExpectationFailed` and retain the response. |
+| `api/push/exceptions/ExternalServiceFailureException.kt` | intentionally replaced | `RegistrationStatusException.DeliveryFailure` decodes the verification delivery provider result. |
+| `api/push/exceptions/HttpConflictException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` classifies a valid 409 session without a challenge or verified outcome as `SessionConflict` and retains its details. |
+| `api/push/exceptions/ImpossiblePhoneNumberException.java` | intentionally replaced | The pinned class carries only HTTP 400 and the service and moved registration APIs have no construction site. The managed registration paths preserve the status and any original server body. |
+| `api/push/exceptions/IncorrectCodeException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` preserves the HTTP 403 status and body on code submission. The pinned exception has no construction site and adds no payload fields. |
+| `api/push/exceptions/IncorrectRegistrationRecoveryPasswordException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` classifies HTTP 403 on requests for which recovery authentication applies as `IncorrectRecoveryPassword`. |
+| `api/push/exceptions/InvalidRegistrationSessionIdException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` classifies HTTP 400 as `InvalidSessionId` for session operations outside challenge updates and the two verification-code endpoints. |
+| `api/push/exceptions/InvalidTransportModeException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` classifies HTTP 400 on code submission and 418 on code request as `InvalidTransport`. |
+| `api/push/exceptions/LocalRateLimitException.java` | intentionally replaced | `RouteHistory.Delay` reports client-side cooldowns and `RouteConnector` delays the next eligible attempt. The upstream parameterless marker has no construction site or payload fields. |
+| `api/push/exceptions/MissingConfigurationException.java` | intentionally replaced | `PushServiceSocket` rejects an unconfigured CDN with the requested CDN number before starting a request. |
+| `api/push/exceptions/MustRequestNewCodeException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` returns `MustRequestNewCode` on submission HTTP 409 when the session is unverified and has no next verification attempt. |
+| `api/push/exceptions/NoContentException.java` | intentionally replaced | Typed storage, polling and pending receipt paths preserve HTTP 204 or return the corresponding empty result. |
+| `api/push/exceptions/NonNormalizedPhoneNumberException.kt` | ported | `PhoneNumberNormalizationException` carries both numbers on a rejected verification-session creation and retains the original response. Local HTTPS tests cover both API versions and incomplete corrections. |
+| `api/push/exceptions/NonSuccessfulResumableUploadResponseCodeException.java` | intentionally replaced | `CdnUploadException`, `CdnRangeException` and resumable upload code preserve the endpoint's failure and retry information. |
+| `api/push/exceptions/NoSuchSessionException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` classifies HTTP 404 as `SessionNotFound` and retains the response. |
+| `api/push/exceptions/NotFoundException.java` | intentionally replaced | `LegacyServiceStatusException.Map` classifies HTTP 404 as `NotFound`. Typed endpoints may translate the same response into an absent result or a specific failure. |
+| `api/push/exceptions/ProofRequiredException.java` | intentionally replaced | `MessageStatusException` retains the HTTP 428 challenge token and Retry-After. `ProofRequiredResponse.RecognizedOptions` recognizes `captcha` and `pushChallenge`, collapses duplicates and omits unknown names. |
+| `api/push/exceptions/RangeException.java` | intentionally replaced | `CdnRangeException.Offset` carries the requested offset on HTTP 416. The original response is retained by `ServiceStatusException`. |
+| `api/push/exceptions/RateLimitException.java` | intentionally replaced | `LegacyServiceStatusException.Map` classifies HTTP 413 and 429 as `RateLimited`. `ServiceStatusException.RetryAfterSeconds` reads the optional delay, with the original header retained. |
+| `api/push/exceptions/RemoteAttestationResponseExpiredException.java` | intentionally replaced | `SgxHandshake` and `DcapAttestation` verify validity against the supplied clock and return attestation errors. The obsolete HTTP 409 wrapper has no construction site in the pinned service. |
+| `api/push/exceptions/RequestVerificationCodeRateLimitException.kt` | intentionally replaced | `RegistrationStatusException` carries the 429 response, Retry-After and decoded session state for code request and submission. |
+| `api/push/exceptions/ResumeLocationInvalidException.java` | intentionally replaced | `CdnUploadException`, `CdnRangeException` and resumable upload code preserve the endpoint's failure and retry information. |
+| `api/push/exceptions/RetryNetworkException.kt` | intentionally replaced | Managed WebSocket and gRPC errors retain their own retry delay and failure classification. `SignalGrpcStatus` rounds the server RetryInfo up before creating a retryable exception, and `ChatResponseException` reads the WebSocket Retry-After header. |
+| `api/push/exceptions/ServerRejectedException.java` | intentionally replaced | `LegacyServiceStatusException.Map` and `MessageStatusException` classify HTTP 508 as `ServerRejected`. |
+| `api/push/exceptions/SubmitVerificationCodeRateLimitException.kt` | intentionally replaced | `RegistrationStatusException` carries the 429 response, Retry-After and decoded session state for code request and submission. |
+| `api/push/exceptions/TokenNotAcceptedException.kt` | intentionally replaced | `RegistrationStatusException.ForSession` classifies an HTTP 403 challenge update as `TokenRejected`. |
+| `api/push/exceptions/UnknownGroupSendException.kt` | intentionally replaced | `MessageStatusException` and the managed delivery result model carry server failures without discarding the status or recipient. |
+| `api/push/exceptions/UnregisteredUserException.java` | intentionally replaced | `MessageStatusException` and the managed delivery result model carry server failures without discarding the status or recipient. |
+| `api/push/exceptions/UsernameIsNotAssociatedWithAnAccountException.java` | intentionally replaced | `UsernameApi.GetAciByUsernameAsync` translates an absent hash lookup into a null ACI. The legacy HTTP parser and gRPC lookup share that result. |
+| `api/push/exceptions/UsernameIsNotReservedException.java` | intentionally replaced | `AccountStatusException.ForUsernameConfirmation` classifies HTTP 409 as `UsernameNotReserved` and retains the response. |
+| `api/push/exceptions/UsernameMalformedException.java` | intentionally replaced | `UsernameFormatException` exposes malformed username input during local parsing. Legacy HTTP requests also preserve a returned status and body through `ServiceStatusException`. |
+| `api/push/exceptions/UsernameTakenException.java` | intentionally replaced | `SignalGrpcClient.ReserveUsernameHashAsync` reports the service's no-available-candidate outcome with `UsernameMutationException`. The pinned legacy HTTP 409 marker has no independent payload. |
+| `api/push/ServiceIds.java` | ported | The service receiver and store compare typed ACI and PNI values from `ServiceIdentifiers`. |
+| `api/push/ServiceIdType.java` | ported | `ServiceIdKind` distinguishes ACI from PNI. `KeysApi` writes `identity=aci` or `identity=pni` for the legacy per-identity endpoints and selects the corresponding gRPC key identity. |
+| `api/push/SignalServiceAddress.java` | ported | `ServiceId` and `ProtocolAddress` provide typed addressing, with E.164 retained in message metadata. |
+| `api/push/SignedPreKeyEntity.kt` | ported | `KeysApi` sends the key ID, serialized EC public key and signature in the original JSON fields, with the key and signature encoded as unpadded base64. |
+| `api/push/UsernameLinkComponents.kt` | ported | Preserves the binary order of entropy and handle in public username links. |
+| `api/registration/RegistrationApi.kt` | ported | `Service.Registration.RegistrationApi` implements the legacy session, code and account operations. |
+| `api/registration/RestoreMethodBody.kt` | intentionally replaced | The registration clients serialize restore type and selection token in the request method. |
+| `api/RequestResultExtensions.kt` | intentionally replaced | `NetworkResult<T>` captures, maps and chains managed API results and keeps the response status and body. WebSocket conversion uses `ServiceResponseMapper`. |
+| `api/services/DonationsService.java` | ported | `DonationsService` obtains permits and caches localized configuration. `DonationsApi` supplies the anonymous payment and subscriber calls and authenticated issuance and redemption. |
+| `api/services/ProfileService.java` | ported | `ProfileService.GetProfileAsync` chooses the unversioned, versioned or expiring-credential GET path, accepts the locale header and retries an anonymous HTTP 401 on identified chat. The batch identity request sends a four-byte SHA-256 prefix and decodes replacement keys. |
+| `api/SignalServiceAccountDataStore.java` | ported | Asynchronous protocol stores and linked-device state. |
+| `api/SignalServiceAccountManager.java` | ported | Builds on the existing account, Groups v2, registration and SVR APIs. The facade supplies account setup, identity consistency, network checks and cancellation of active REST requests. |
+| `api/SignalServiceDataStore.java` | ported | Resolves separate ACI and PNI stores. |
+| `api/SignalServiceKyberPreKeyStore.kt` | ported | Handles last-resort prekeys, one-time consumption, and stale key pruning. |
+| `api/SignalServiceMessageReceiver.java` | ported | Downloads attachments, archived media, profiles, group avatars, stickers, backups, and link and sync data. The C# receiver also applies the pinned app’s destination and source checks, validates authenticated content, and returns decryption follow-up actions. |
+| `api/SignalServiceMessageSender.java` | ported | Individual and sender-key fan-out, direct and group data, edits, stories, receipts, typing and calls, attachment uploads, retries, transcripts and linked-device sync. Reports the outcome of each recipient request and exposes a sync-only retry after recipient sends complete. Uses .NET tasks, callbacks and cancellation in place of RxJava. |
+| `api/SignalServicePreKeyStore.kt` | ported | Tracks superseded one-time Curve25519 prekeys and prunes them by age. |
+| `api/SignalServiceSenderKeyStore.java` | ported | Stores sender keys and per-device distribution history. |
+| `api/SignalServiceSessionStore.java` | ported | Finds active sessions and archives superseded sessions. |
+| `api/SignalSessionLock.java` | ported | Asynchronous lock with a disposable lease. |
+| `api/SignalUrlExtensions.kt` | intentionally replaced | `SignalSockets`, `ServiceEndpoints`, `AndroidServiceFronts` and configured `HttpClient` instances route traffic through .NET TLS and the selected frontend. |
+| `api/storage/AccountRecordExtensions.kt` | ported | Validates payment entropy and subscriber fields. The pinned contact's phone number stays on its protobuf. |
+| `api/storage/ContactRecordExtensions.kt` | ported | Prefers typed binary ACI and PNI data and supports the legacy text forms. |
+| `api/storage/IAPSubscriptionId.kt` | ported | Decodes the Google Play and Apple subscription variants. |
+| `api/storage/ManifestRecordIdentifierExtensions.kt` | ported | Round-trips unknown enum values with Google.Protobuf. |
+| `api/storage/RecordIkm.kt` | ported | Generates record IKM and derives item keys with HKDF. |
+| `api/storage/SignalAccountRecord.kt` | ported | Typed account record and protobuf recovery. |
+| `api/storage/SignalCallLinkRecord.kt` | ported | Typed call link record and protobuf recovery. |
+| `api/storage/SignalChatFolderRecord.kt` | ported | Typed chat folder record and protobuf recovery. |
+| `api/storage/SignalContactRecord.kt` | ported | Typed contact record, protobuf recovery and value equality. |
+| `api/storage/SignalFavoriteStickerRecord.kt` | ported | Typed favorite sticker record and protobuf recovery. |
+| `api/storage/SignalGroupV1Record.kt` | ported | Typed legacy record. Manifest reads carry its ID forward as opaque, matching Android. |
+| `api/storage/SignalGroupV2Record.kt` | ported | Typed Groups v2 record and protobuf recovery. |
+| `api/storage/SignalHiddenStickerPackRecord.kt` | ported | Typed hidden sticker pack record and protobuf recovery. |
+| `api/storage/SignalInstalledStickerPackRecord.kt` | ported | Typed installed sticker pack record and protobuf recovery. |
+| `api/storage/SignalNotificationProfileRecord.kt` | ported | Typed notification profile record and protobuf recovery. |
+| `api/storage/SignalRecord.kt` | ported | Typed record contract, saved unknown fields and field-level differences. |
+| `api/storage/SignalStorageCipher.kt` | ported | AES-GCM wire encoding and authenticated decryption. |
+| `api/storage/SignalStorageManifest.kt` | ported | Local manifest serialization and encrypted service manifests. |
+| `api/storage/SignalStorageRecord.kt` | ported | Typed record selection, opaque placeholders and item encryption. |
+| `api/storage/SignalStoryDistributionListRecord.kt` | ported | Typed story distribution list record and protobuf recovery. |
+| `api/storage/StorageAuthResponse.kt` | ported | `StorageServiceApi.GetAuthAsync` reads `username` and `password` from `/v1/storage/auth`, rejects a missing field and returns Basic authorization for the storage host. |
+| `api/storage/StorageId.java` | ported | Value equality, replacement IDs, known and opaque types. |
+| `api/storage/StorageRecordConverters.kt` | ported | Converts all eleven record types to and from their wire variants. |
+| `api/storage/StorageRecordProtoUtil.kt` | intentionally replaced | `ManifestRecord.Types.Identifier.TypeFieldNumber` supplies field number 2. A new `AccountRecord` supplies the default fields, with separate instances for the mutable managed protobuf type. |
+| `api/storage/StorageServiceApi.kt` | ported | `StorageServiceApi` fetches authorization over chat, reads current or versioned manifests and encrypted records from the storage host and writes the next manifest with `sendRemoteManifestOnConflict=false`. It preserves 404 for absent manifests, 204 for unchanged versions and the original write failure response. |
+| `api/storage/StoryDistributionListRecordExtensions.kt` | ported | Resolves binary or legacy textual recipients. |
+| `api/subscriptions/ActiveSubscription.kt` | ported | The subscription model preserves the original codes, supplies fallback accessors and interprets active, pending and failed states. |
+| `api/subscriptions/IdempotencyKey.java` | ported | The managed value generates, serializes and restores the 16-byte retry key. |
+| `api/subscriptions/PayPalConfirmPaymentIntentResponse.kt` | ported | `SubscriptionModels.cs` exposes the payment response fields and derives the Stripe identifier. |
+| `api/subscriptions/PayPalCreatePaymentIntentResponse.kt` | ported | `SubscriptionModels.cs` exposes the payment response fields and derives the Stripe identifier. |
+| `api/subscriptions/PayPalCreatePaymentMethodResponse.kt` | ported | `SubscriptionModels.cs` exposes the payment response fields and derives the Stripe identifier. |
+| `api/subscriptions/StripeClientSecret.kt` | ported | `SubscriptionModels.cs` exposes the payment response fields and derives the Stripe identifier. |
+| `api/subscriptions/SubscriberId.java` | ported | `SubscriberId` generates, encodes and restores the 32-byte token, compares equivalent values and exports an independent copy for storage. |
+| `api/svr/SecureValueRecovery.kt` | intentionally replaced | The managed SVR2 API exposes backup, expose, restore and delete with cancellation and typed results. SVRB has a separate managed client. |
+| `api/svr/SecureValueRecoveryV2.kt` | ported | `SecureValueRecoveryV2` normalizes numeric PINs, derives the group-specific hash, preserves pending exposure state and restores or deletes through the selected enclave. `ResumeLegacyPinChangeAsync` accepts the Android JSON and exposes a previously uploaded backup without resetting its remaining attempts when the PIN and key match. |
+| `api/svr/SecureValueRecoveryV3.kt` | ported | `SecureValueRecoveryV3` fetches `/v3/backup/auth` and decodes the optional share set. `Svr3PinChangeSession` retains the saved share set only when the PIN and master key match. The legacy enclave operations in the pinned app are disabled. `SvrbBackupChain` supplies the current multi-enclave workflow. |
+| `api/svr/SetShareSetRequest.kt` | intentionally replaced | `Svr3PinChangeSession.Serialize` retains the `shareSet` field in unpadded base64, and `Svr3Authorization` reads it from the credential endpoint. The pinned app's upload is behind an unconditional disabled-operation error. |
+| `api/svr/Svr2Socket.kt` | intentionally replaced | The SVR2 exchange uses `LibSignal.Net` attestation and injectable enclave transport. |
+| `api/svr/Svr3Credentials.kt` | intentionally replaced | `Svr3LockCredentials` and `SecureValueRecoveryV3` carry legacy credential data. |
+| `api/SvrNoDataException.java` | intentionally replaced | SVR2/SVRB response values expose a missing secret through the managed client. |
+| `api/util/AttachmentPointerUtil.java` | intentionally replaced | `SignalServiceAttachmentPointer` handles conversion at the protobuf boundary, including the numeric and string CDN ID cases. |
+| `api/util/CredentialsProvider.java` | ported | `CredentialsProvider` exposes nullable ACI, PNI, E.164 and password fields, validates authenticated credentials, and formats the primary login without a suffix and linked-device logins with the device number. Registration explicitly selects the E.164 fallback. |
+| `api/util/InvalidNumberException.java` | intentionally replaced | `E164.Parse` and managed registration validation supply the invalid-number path. |
+| `api/util/OptionalUtil.kt` | not applicable | The helpers adapt Java `Optional` and nullable values. C# nullable references and nullable value types represent absence at the caller. |
+| `api/util/StreamDetails.java` | intentionally replaced | Managed attachment and profile upload methods take a stream with typed content metadata and use .NET stream disposal. |
+| `api/util/UsernameExtensions.kt` | intentionally replaced | `Username` parses and exposes the nickname and discriminator and handles the dot delimiter. |
+| `api/util/Usernames.kt` | intentionally replaced | `Username` parses and exposes the nickname and discriminator and handles the dot delimiter. |
+| `api/websocket/HealthMonitor.kt` | ported | The service adapter observes transport closure, maps health callbacks, preserves queue-empty ordering, and binds acknowledgements to the connection that received each message. SignalWebSocket shares an in-flight connection attempt across queued senders. |
+| `api/websocket/SignalWebSocket.kt` | ported | The service adapter observes transport closure, maps health callbacks, preserves queue-empty ordering, and binds acknowledgements to the connection that received each message. SignalWebSocket shares an in-flight connection attempt across queued senders. |
+| `api/websocket/WebSocketConnectionState.java` | ported | The service adapter observes transport closure, maps health callbacks, preserves queue-empty ordering, and binds acknowledgements to the connection that received each message. SignalWebSocket shares an in-flight connection attempt across queued senders. |
+| `api/websocket/WebSocketFactory.java` | intentionally replaced | The managed service socket accepts an injected asynchronous connection factory returning a `ChatConnection`. |
+| `api/websocket/WebSocketUnavailableException.java` | intentionally replaced | Managed transport disconnects and upgrade failures report connection status through the chat and service exceptions. |
+| `internal/crypto/AttachmentDigest.kt` | ported | The attachment encryptor and uploader expose the exact transmitted SHA-256 digest and optional incremental MAC. |
+| `internal/crypto/PaddingInputStream.java` | ported | `PaddingInputStream` implements length-bucket zero padding for attachment streams. |
+| `internal/crypto/PrimaryProvisioningCipher.kt` | ported | `PrimaryProvisioningCipher` serializes either `ProvisionMessage` or `RegistrationProvisionMessage` and encrypts it with the secondary device's legacy provisioning public key. |
+| `internal/crypto/SecondaryProvisioningCipher.kt` | ported | `SecondaryProvisioningCipher` generates the receiving key, authenticates the envelope before parsing and returns the selected linking or registration protobuf. Failed validation is surfaced as a managed exception. |
+| `internal/EmptyResponse.java` | intentionally replaced | Non-result operations return `Task` and check the response status. |
+| `internal/push/AttachmentUploadForm.kt` | intentionally replaced | `ChatUploadForm` carries CDN, object key, headers and the signed upload URI. |
+| `internal/push/AuthCredentials.kt` | intentionally replaced | `EnclaveAuth` preserves the username and password. Scoped callers construct Basic authorization at their endpoint boundary. |
+| `internal/push/BackupAuthCheckRequest.kt` | intentionally replaced | `PushServiceSocket` and registration clients serialize authorization candidates and decode typed SVR2 or SVR3 outcomes. |
+| `internal/push/BackupV2AuthCheckResponse.kt` | intentionally replaced | `PushServiceSocket` and registration clients serialize authorization candidates and decode typed SVR2 or SVR3 outcomes. |
+| `internal/push/BackupV3AuthCheckResponse.kt` | intentionally replaced | `PushServiceSocket` and registration clients serialize authorization candidates and decode typed SVR2 or SVR3 outcomes. |
+| `internal/push/BankMandate.kt` | ported | `BankMandate` decodes localized terms. `DonationsService` keys the cache by locale and transfer type. |
+| `internal/push/ByteArrayDeserializerBase64.kt` | intentionally replaced | `ServiceResponseMapper` decodes padded and unpadded base64, and the key APIs trim padding at the required boundaries. |
+| `internal/push/ByteArraySerializerBase64NoPadding.kt` | intentionally replaced | `ServiceResponseMapper` decodes padded and unpadded base64, and the key APIs trim padding at the required boundaries. |
+| `internal/push/CdsiAuthResponse.kt` | intentionally replaced | `CdsiV2Service` obtains the enclave username and password as `EnclaveAuth`. |
+| `internal/push/ConfirmUsernameRequest.kt` | intentionally replaced | `AccountApi` serializes reserved hash, proof and encrypted link and returns the link handle. |
+| `internal/push/ConfirmUsernameResponse.kt` | intentionally replaced | `AccountApi` serializes reserved hash, proof and encrypted link and returns the link handle. |
+| `internal/push/ContentRange.java` | ported | `ContentRange.Parse` reads the three decimal components of a `versions` header. The managed method returns null for overflow and malformed input. `GroupsV2Api` calls it when a history response is partial. |
+| `internal/push/CreateCallLinkAuthRequest.kt` | ported | `LegacyPushModels.cs` wraps the primitive credential request and deserializes the response. `PushServiceSocket` sends the JSON endpoint. |
+| `internal/push/CreateCallLinkAuthResponse.kt` | ported | `LegacyPushModels.cs` wraps the primitive credential request and deserializes the response. `PushServiceSocket` sends the JSON endpoint. |
+| `internal/push/DeviceInfoList.kt` | ported | `DeviceInfoList.Devices` decodes the legacy device entries and defaults to an empty list when the field is omitted. Each entry keeps the encrypted display name and creation time, last-seen time and registration ID. |
+| `internal/push/DeviceLimit.kt` | ported | `DeviceLimit` preserves the current and maximum device counts in registration failures. |
+| `internal/push/DeviceLimitExceededException.java` | intentionally replaced | `RegistrationStatusException` retains the typed limit or lock details together with the original response. |
+| `internal/push/DonationIntentResult.kt` | ported | `DonationIntentResult` decodes the processor's identifier and the exact `client_secret` JSON field without including the secret in its string representation. |
+| `internal/push/DonationProcessor.java` | ported | `DonationProcessor` serializes Stripe and Braintree codes in the boost credential request. |
+| `internal/push/exceptions/CaptchaRejectedException.kt` | intentionally replaced | The pinned class has no active construction site. `RateLimitChallengeApi` retains HTTP 428 from challenge submission in the service status. |
+| `internal/push/exceptions/ForbiddenException.java` | intentionally replaced | `GroupStatusException` on HTTP 403 for a join request reads the optional forbidden reason header and preserves the response. |
+| `internal/push/exceptions/GroupExistsException.java` | intentionally replaced | `GroupStatusException` classifies HTTP 409 from group creation PUT as `GroupExists`. |
+| `internal/push/exceptions/GroupMismatchedDevicesException.java` | intentionally replaced | The message endpoint converts group device lists and retains mismatch and stale-device responses. |
+| `internal/push/exceptions/GroupNotFoundException.java` | intentionally replaced | `GroupStatusException` classifies HTTP 404 from a non-join group GET as `GroupNotFound`. |
+| `internal/push/exceptions/GroupPatchNotAcceptedException.java` | intentionally replaced | `GroupStatusException` classifies HTTP 400 from group PATCH as `PatchRejected` and extracts the server detail from the body. |
+| `internal/push/exceptions/GroupStaleDevicesException.java` | intentionally replaced | The message endpoint converts group device lists and retains mismatch and stale-device responses. |
+| `internal/push/exceptions/GroupTerminatedException.java` | intentionally replaced | `GroupStatusException` classifies HTTP 423 from group patch and join requests as `Terminated`. |
+| `internal/push/exceptions/InAppPaymentProcessorError.kt` | ported | `DonationsApi` maps valid 440 and 402 payloads to their typed failures and retains status, headers and body. |
+| `internal/push/exceptions/InAppPaymentReceiptCredentialError.kt` | ported | `DonationsApi` maps valid 440 and 402 payloads to their typed failures and retains status, headers and body. |
+| `internal/push/exceptions/InvalidUnidentifiedAccessHeaderException.java` | intentionally replaced | The managed multi-recipient API reports HTTP 401 as a service-specific `ChatResponseException` and carries the original service response. |
+| `internal/push/exceptions/MismatchedDevicesException.java` | intentionally replaced | Legacy and typed send and account errors expose the corresponding device lists from 409 and 410. |
+| `internal/push/exceptions/NotInGroupException.java` | intentionally replaced | `GroupStatusException` classifies HTTP 403 from a non-join group GET as `NotInGroup`. |
+| `internal/push/exceptions/PaymentsRegionException.java` | intentionally replaced | `ProfileStatusException` records the payment-region outcome from a rejected profile update. |
+| `internal/push/exceptions/StaleDevicesException.java` | intentionally replaced | Legacy and typed send and account errors expose the corresponding device lists from 409 and 410. |
+| `internal/push/GcmRegistrationId.kt` | intentionally replaced | The registration and account APIs carry push tokens as strings with wire field names at the relevant endpoints. |
+| `internal/push/GetCallingRelaysResponse.kt` | ported | `GetCallingRelaysResponse.Relays` decodes the nullable `relays` list. Typed TURN entries retain the URLs and their credentials. |
+| `internal/push/GetUsernameFromLinkResponseBody.kt` | ported | `GetUsernameFromLinkResponseBody` retains the `usernameLinkEncryptedValue` field. The active username-link decoder validates its base64 bytes and decrypts with the locally provided entropy. |
+| `internal/push/GroupMismatchedDevices.kt` | intentionally replaced | The group 409 decoder reads each `uuid` and its nested device mismatch lists and exposes the affected accounts and device IDs. |
+| `internal/push/GroupPatchResponse.kt` | intentionally replaced | `GroupsV2Api` and encrypted group workflow return the service actions and endorsements. |
+| `internal/push/GroupStaleDevices.kt` | intentionally replaced | The group 410 decoder reads each `uuid` and its nested stale device IDs and exposes those accounts and stale sessions on `ChatDeviceMismatchException`. |
+| `internal/push/http/AcceptLanguagesUtil.java` | intentionally replaced | `DonationsApi.LanguageHeaders` encodes the language and region in localized requests. |
+| `internal/push/http/AttachmentCipherOutputStreamFactory.kt` | intentionally replaced | The managed CDN uploader accepts stream content, while attachment and profile cipher streams retain ownership and finalization behavior at their direct entry points. |
+| `internal/push/http/CancelationSignal.java` | intentionally replaced | Stream and transport operations use `CancellationToken` and retain scoped cancellation. |
+| `internal/push/http/DigestingRequestBody.kt` | intentionally replaced | The attachment preparation pipeline digests the complete encrypted stream, including a resumed prefix. CdnUploads sends each declared-length chunk through one-shot HTTP content. |
+| `internal/push/http/DigestingUploadStream.kt` | ported | `DigestingUploadStream` bounds the ciphertext buffer and advances the read offset. AttachmentUploader re-encrypts the original input on resume and finalizes the full SHA-256 and incremental MAC. CdnUploads refuses out-of-order bodies for that forward-only stream. |
+| `internal/push/http/NoCipherOutputStreamFactory.java` | intentionally replaced | The managed CDN uploader accepts stream content, while attachment and profile cipher streams retain ownership and finalization behavior at their direct entry points. |
+| `internal/push/http/OutputStreamFactory.java` | intentionally replaced | The managed CDN uploader accepts stream content, while attachment and profile cipher streams retain ownership and finalization behavior at their direct entry points. |
+| `internal/push/http/PartialSendBatchCompleteListener.java` | intentionally replaced | Managed upload and message callbacks report the completed batch and per-message progress. |
+| `internal/push/http/PartialSendCompleteListener.java` | intentionally replaced | Managed upload and message callbacks report the completed batch and per-message progress. |
+| `internal/push/http/ProfileCipherOutputStreamFactory.java` | intentionally replaced | `ProfileService` directly constructs `ProfileCipherOutputStream` with the profile key and upload buffer, disposes it to append the tag and uploads the complete encrypted stream. |
+| `internal/push/http/ResumableUploadSpec.kt` | ported | The resumable upload model preserves CDN, location and object metadata, including progress and resume paths. |
+| `internal/push/IdentityCheckRequest.kt` | intentionally replaced | `ProfileService` builds the JSON `elements` request and decodes each service ID and identity key. |
+| `internal/push/IdentityCheckResponse.kt` | intentionally replaced | `ProfileService` builds the JSON `elements` request and decodes each service ID and identity key. |
+| `internal/push/KyberPreKeyEntity.kt` | intentionally replaced | `KeysApi` encodes the KEM key ID, serialized public key and signature without base64 padding. The response parser decodes both values and validates the KEM key encoding. |
+| `internal/push/LockedException.java` | intentionally replaced | `RegistrationStatusException` retains the typed limit or lock details together with the original response. |
+| `internal/push/MismatchedDevices.kt` | intentionally replaced | `MismatchedDevices` preserves the `missingDevices` and `extraDevices` arrays, with each omitted field defaulting to empty. The REST, WebSocket and group error decoders expose the affected devices. |
+| `internal/push/OutgoingPushMessage.kt` | intentionally replaced | `MessageApi.BuildBody` writes `type`, `destinationDeviceId`, `destinationRegistrationId` and padded base64 ciphertext for each addressed device. |
+| `internal/push/OutgoingPushMessageList.kt` | intentionally replaced | `MessageApi.BuildBody` writes destination, timestamp, urgency, online delivery and the device ciphertext list. The service sender enumerates that same list for delivery tracking. |
+| `internal/push/PreKeyEntity.kt` | intentionally replaced | `KeysApi` encodes `keyId` and the unpadded serialized Curve25519 `publicKey`. The response parser validates the decoded EC key before constructing a prekey bundle. |
+| `internal/push/PreKeyResponse.kt` | intentionally replaced | `KeysApi` extracts the shared decoded identity key and enumerates the list of device entries in server order. |
+| `internal/push/PreKeyResponseItem.kt` | intentionally replaced | `KeysApi` reads the device ID, registration ID, signed EC key and `pqPreKey`. An omitted one-time `preKey` stays absent in the typed bundle. |
+| `internal/push/PreKeyState.kt` | intentionally replaced | `KeysApi.SetPreKeysAsync` preserves `signedPreKey`, `preKeys`, `pqLastResortPreKey` and `pqPreKeys`, omitting families the caller leaves unset. |
+| `internal/push/ProfileAvatarData.java` | intentionally replaced | Profile upload helpers and the CDN uploader carry stream lengths, content types, form fields and attachment encryption metadata. |
+| `internal/push/ProfileAvatarUploadAttributes.kt` | intentionally replaced | Profile upload helpers and the CDN uploader carry stream lengths, content types, form fields and attachment encryption metadata. |
+| `internal/push/ProofRequiredResponse.kt` | intentionally replaced | The send-codec model preserves token and option fields from the response. |
+| `internal/push/PushAttachmentData.kt` | intentionally replaced | Profile upload helpers and the CDN uploader carry stream lengths, content types, form fields and attachment encryption metadata. |
+| `internal/push/PushServiceSocket.java` | ported | Managed `PushServiceSocket` sends service, storage and CDN requests through separately configured authorities and preserves status data. |
+| `internal/push/PushTransportDetails.java` | ported | Pads to the Android message length buckets and removes the sentinel before parsing. |
+| `internal/push/RegisterAsSecondaryDeviceRequest.kt` | intentionally replaced | Registration and link workflows serialize the typed identity, device, and key fields at the endpoint boundary. |
+| `internal/push/RegistrationLockFailure.kt` | ported | `RegistrationLockDetails` decodes lock timing and SVR1, SVR2 and SVR3 credential fields. The legacy SVR1 credential is retained as metadata. |
+| `internal/push/RegistrationSessionMetadataResponse.kt` | ported | The response model preserves session state, receipt time and retry delay. |
+| `internal/push/RegistrationSessionRequestBody.kt` | intentionally replaced | Registration clients construct the pinned JSON body with explicit challenge, credential and optional fields. |
+| `internal/push/RequestVerificationCodeResponse.java` | ported | `RequestVerificationCodeResponse.FcmToken` keeps the optional FCM token as a nullable string and omits it from its string representation. |
+| `internal/push/SendMessageResponse.kt` | intentionally replaced | `SendMessageResponse` reads `needsSync`, defaulting to false. `MessageApi` fills `SentUnidentified` from the transport that accepted the send and ignores a server-supplied value. |
+| `internal/push/StaleDevices.kt` | intentionally replaced | `StaleDeviceList` preserves the `staleDevices` array, with an omitted field defaulting to empty. The managed sender uses the stale IDs to refresh its sessions. |
+| `internal/push/SubscriptionsConfiguration.kt` | ported | `SubscriptionsConfiguration` decodes pricing, badge levels and backup retention. |
+| `internal/push/UpdateVerificationSessionRequestBody.kt` | intentionally replaced | Registration clients construct the pinned JSON body with explicit challenge, credential and optional fields. |
+| `internal/push/VerificationCodeFailureResponseBody.kt` | intentionally replaced | The registration status model retains verification delivery reasons. |
+| `internal/push/VerificationSessionMetadataRequestBody.kt` | intentionally replaced | Registration clients construct the pinned JSON body with explicit challenge, credential and optional fields. |
+| `internal/push/VerifyAccountResponse.kt` | intentionally replaced | Registration and account clients return typed ACI, PNI, number and account attributes. |
+| `internal/push/WhoAmIResponse.kt` | intentionally replaced | Registration and account clients return typed ACI, PNI, number and account attributes. |
+| `internal/ServiceResponse.java` | intentionally replaced | `ServiceStatusException` retains the status, headers and response body. Callers choose a typed value or a `NetworkResult` that preserves failure information, and `ValueOrThrow` propagates the original typed exception. |
+| `internal/ServiceResponseProcessor.java` | intentionally replaced | `LegacyServiceStatusException.Map` and the registration and profile endpoints select typed replies or exceptions from the status and payload. `NetworkResult.CaptureAsync` distinguishes status, application and transport errors without a JVM execution wrapper. |
+| `internal/util/BlacklistingTrustManager.java` | intentionally replaced | `SignalTlsPolicy` rejects a leaf issued by Open Whisper Systems with serial 4098 and rejects any leaf or intermediate with a denylisted SPKI SHA-256 digest. `ServiceTrustTests` checks both rules with local certificates and verifies that unrelated paths retain normal trust validation. |
+| `internal/util/CompletableFutureExtensions.kt` | not applicable | The two Java Future and Kotlin coroutine adapters bridge JVM fulfillment and cancellation. The managed entry points await `Task` directly and use `WaitAsync` for per-caller cancellation of a shared connection attempt. |
+| `internal/util/StaticCredentialsProvider.java` | intentionally replaced | `CredentialsProvider` stores the ACI, PNI, E.164, device ID and password and derives the primary or linked-device Basic authorization login. |
+| `internal/util/Util.java` | intentionally replaced | Managed callers use `Span`, `string.Join` and copied read-only collections. `SignalServiceMessageSender` generates sync and delivery padding within the original ranges, `LinkedDeviceTransfer` checks sizes and `DeviceContactsWriter` preserves stream ownership. Invariant integer parsing and cancellable task delays replace Java helpers. |
+| `internal/websocket/DefaultErrorMapper.java` | intentionally replaced | `LegacyServiceStatusException.Map` maps authorization, missing, device conflicts, device limits, retry delays, registration locks, proof challenges, outdated clients and rejection. It preserves the response and parses endpoint-specific error bodies. |
+| `internal/websocket/DefaultResponseMapper.java` | intentionally replaced | `ProfileService.GetProfileAndCredentialAsync` checks status and selects the endpoint body parser. `ServiceResponseMapper` decodes JSON and `NetworkResult.FromFetchAsync` captures the resulting status or application error. |
+| `internal/websocket/ErrorMapper.java` | intentionally replaced | `LegacyServiceStatusException.Map`, registration status mapping, `ProfileService` and `RemoteConfigApi` perform the endpoint-specific status checks and expose typed failure data. |
+| `internal/websocket/LibSignalChatConnection.kt` | ported | The service adapter observes transport closure, maps health callbacks, preserves queue-empty ordering, and binds acknowledgements to the connection that received each message. SignalWebSocket shares an in-flight connection attempt across queued senders. |
+| `internal/websocket/LibSignalResponseExtension.kt` | intentionally replaced | `ChatResponse` retains status, headers and original payload bytes. `SignalWebSocket.IsIdentified` records the socket identity mode and endpoint parsers decode the payload when consumed. |
+| `internal/websocket/ResponseMapper.java` | intentionally replaced | `NetworkResult<T>` and `CaptureAsync` provide typed values, status errors, application errors and network errors after endpoint-specific decoding. |
+| `internal/websocket/WebSocketConnection.kt` | intentionally replaced | `SignalWebSocket` exposes state changes, keepalive, direct-route information, cancellable send deadlines, connection callbacks, disconnect and idempotent disposal. Its typed and raw delivery readers preserve ordering and bind each acknowledgement to the receiving connection. The JVM object identity used for the Kotlin debug name has no managed counterpart. |
+| `protowire/CallQualitySurvey.proto` | ported | The declarations match `Service/Proto/CallQualitySurvey.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/CDSI.proto` | ported | The declarations match `Service/Proto/CDSI.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/DecryptedGroups.proto` | ported | The declarations match `Service/Proto/DecryptedGroups.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/Groups.proto` | ported | The declarations match `Service/Proto/Groups.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/InternalSerialization.proto` | ported | The declarations match `Service/Proto/InternalSerialization.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/MessageProcessing.proto` | ported | The declarations match `Service/Proto/MessageProcessing.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/Provisioning.proto` | ported | The declarations match `Service/Proto/Provisioning.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/RegistrationProvisioning.proto` | ported | The declarations match `Service/Proto/RegistrationProvisioning.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/ResumableUploads.proto` | ported | The declarations match `Service/Proto/ResumableUploads.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/SignalService.proto` | ported | The declarations match `Service/Proto/SignalService.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/SignalServiceLegacy.proto` | ported | The declarations match `Service/Proto/SignalServiceLegacy.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/StickerResources.proto` | ported | The declarations match `Service/Proto/StickerResources.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/StorageService.proto` | ported | The declarations match `Service/Proto/StorageService.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+| `protowire/SVR2.proto` | ported | The declarations match `Service/Proto/SVR2.proto` after removing comments and language options. Google.Protobuf generates the managed types. |
+
+### `src/test`
+
+| Upstream file | Status | Managed counterpart or reason |
+|---|---|---|
+| `java/org/signal/core/util/BuildSizeTreeTest.kt` | ported | `ProtobufSizeTreeTests` checks empty and absent fields, raw and UTF-8 byte lengths, repeated fields and counts, nested size and indentation, multiple top-level fields, and a custom root name. |
+| `api/crypto/AttachmentCipherStreamUtilTest.kt` | ported | `AttachmentCipherTests.CiphertextLengthSweep` checks emitted sizes at every input length from 0 to 1024. `CiphertextAndDigests` also compares independent ciphertext and digests. |
+| `api/crypto/AttachmentCipherTest.kt` | ported | `AttachmentCipherTests` checks both regular integrity paths, malformed transports, archive layers, thumbnails and sticker cases. `LargeMediaBoundaries` runs 100 deterministic lengths per regular, discard, archive and thumbnail scenario, including the two upstream ignored incremental cases. `OutputWriteSchedules` checks all five write and flush patterns. |
+| `api/crypto/AttachmentCipherTestHelper.kt` | intentionally replaced | `AttachmentCipherTests` assembles an independent .NET ciphertext reference and uses memory streams in place of temporary Java files. |
+| `api/crypto/DigestValidatingInputStreamTest.kt` | ported | `ValidatingStreamTests.Digest` checks single-byte, offset and array reads, empty input, an alternate digest, failure and repeated EOF. |
+| `api/crypto/MacValidatingInputStreamTest.kt` | ported | `ValidatingStreamTests` checks rolling trailer handling, the 1 through 100 sweep, empty and exact trailer-length payloads, repeated EOF, bad MAC and short trailers. |
+| `api/crypto/ProfileCipherTest.java` | ported | `ProfileCipherTests` checks encrypted name buckets and encoded lengths, the three avatar read sizes and authentication failure. `AvatarCiphertextCursor` checks the original 28-byte lookahead and every source cursor transition in the production ciphertext reader. |
+| `api/crypto/SkippingOutputStreamTest.java` | ported | `ValidatingStreamTests.SkippingWrites` covers all nine single-byte, array, range and repeated prefix cases. |
+| `api/donations/DonationsApiTest.kt` | ported | `DonationsApiTests.Endpoint` checks the three create-only permit headers and no permit on refresh over the anonymous WebSocket. |
+| `api/groupsv2/DecryptedGroupUtil_apply_Test.java` | ported | Tests revision handling, attribute and membership actions, compound access and role changes, redundant actions, invalid roles and input isolation. |
+| `api/groupsv2/DecryptedGroupUtil_empty_Test.java` | ported | Checks the schema inventory, exercises each action field and checks combinations of silent and visible changes. |
+| `api/groupsv2/DecryptedGroupUtilTest.kt` | ported | Checks editor extraction, valid and malformed pending entries and removal list filtering. |
+| `api/groupsv2/GroupChangeReconstructTest.java` | ported | Checks empty and revision-only changes and reconstructs attribute, role, key, label and membership changes, individually and in combination. |
+| `api/groupsv2/GroupChangeUtil_changeIsEmpty_Test.java` | ported | Enumerates all wire action fields and checks metadata-only changes. |
+| `api/groupsv2/GroupChangeUtil_resolveConflict_decryptedOnly_Test.java` | ported | Checks the matching decrypted reconciliation, including missing members, stale delete-data instructions and termination flags. |
+| `api/groupsv2/GroupChangeUtil_resolveConflict_Test.java` | ported | Checks both addition rewrites, field-by-field retention and removal, and the alignment of encrypted actions in mixed batches. |
+| `api/groupsv2/GroupsV2Operations_ban_Test.kt` | ported | Covers all four capacity and oldest-ban cases. |
+| `api/groupsv2/GroupsV2Operations_decrypt_change_Test.java` | ported | Checks the action inventory, signature, group binding, epoch limits, attributes, credential and ciphertext variants, corrupted member labels and invite-link editor handling. |
+| `api/groupsv2/GroupsV2Operations_decrypt_group_Test.java` | ported | Checks the schema inventory, decoded attributes and ordered collections with distinct credentials, roles, inviter IDs and times. |
+| `api/groupsv2/GroupsV2Operations_decrypt_groupJoinInfo_Test.java` | ported | Both access policies and approval states, decrypted text, remaining fields and invalid blob handling. |
+| `api/groupsv2/ProtobufTestUtils.java` | not applicable | Managed tests use schema descriptors and native protobuf equality. |
+| `api/groupsv2/ProtoTestUtils.java` | not applicable | Google.Protobuf descriptors provide the field metadata directly. |
+| `api/groupsv2/TestZkGroupServer.java` | ported | Uses local server parameters to issue and verify profile credentials, signatures and endorsements. |
+| `api/json/ConvertedModelJsonTest.kt` | ported | `ConvertedModelJsonTests` checks populated prekeys, number change, profile fields, subscription configuration, donation intent, registration lock credentials, and single-argument payment models. `ChatServiceEndpointTests.Endpoint` checks the identity fingerprint request and key response. Malformed issued receipt credentials are surfaced as malformed responses. |
+| `api/kbs/MasterKeyTest.java` | ported | `SignalStorageTests.MasterKeyValueSemantics` checks the exact lengths, null, equality and inequality through `SvrKey`. |
+| `api/messages/EnvelopeContentValidatorTest.kt` | ported | `EnvelopeContentValidatorTests` combines the Android cases into table-driven fixtures. |
+| `api/messages/multidevice/DeviceContactsReaderTest.kt` | ported | `DeviceContactsTests` combines the upstream round-trip, framing, timer, avatar and malformed-record cases. |
+| `api/NetworkResultTest.kt` | ported | `NetworkResultTests` checks the four classifications, error propagation, success callbacks and exactly-once status or application observation through result chains. |
+| `api/payments/FiatFormatterTest.java` | ported | `MobileCoinTests.FormatsFiat` covers the four USD formatting fixtures. |
+| `api/payments/MobileCoinFormatterTest.java` | ported | `MobileCoinTests.FormatsMobileCoin` checks the upstream grouping, sign, unit, spacing and fractional rounding. The two Java formatting entry points share one managed entry point. |
+| `api/payments/MoneyTest_MobileCoin_add.java` | ported | `MobileCoinTests.AddsAndSubtracts` checks each of the six addition operands and results. |
+| `api/payments/MoneyTest_MobileCoin_comparators.java` | ported | `MobileCoinTests.SortsAndCompares` checks both sort directions using the original 1 and 2 values. |
+| `api/payments/MoneyTest_MobileCoin_subtract.java` | ported | `MobileCoinTests.AddsAndSubtracts` checks each of the six subtraction operands and results. |
+| `api/payments/MoneyTest_MobileCoin_sum.java` | ported | `MobileCoinTests.Sums` checks empty, single, positive and mixed-sign sums by value. |
+| `api/payments/MoneyTest_MobileCoin.java` | ported | `MobileCoinTests` checks both exact encodings, round trips, signed limits, equality and parser outcomes. The function ledger identifies each method and the two JVM reference identity cases with no managed counterpart. |
+| `api/push/PushTransportDetailsTest.kt` | ported | `ServicePaddingTests.MessagePadding` checks each upstream boundary through 239 bytes and unpadding. |
+| `api/push/ServiceIdTests.kt` | ported | All seven text and binary test methods run against Android-compatible service identifier parsing. |
+| `api/services/DonationsServiceTest.kt` | ported | `DonationsServiceTests` checks the three permit forwards and the failed provider. Managed `DonationsApiTests` covers subscription success, HTTP 403 and the permit-free refresh via direct tasks. |
+| `api/storage/SignalContactRecordTest.java` | ported | `SignalStorageTests` checks both identity-equality cases, storage cipher symmetry and wrong-key authentication rejection. |
+| `api/storage/SignalStorageCipherTest.java` | ported | `SignalStorageTests` checks both identity-equality cases, storage cipher symmetry and wrong-key authentication rejection. |
+| `api/subscriptions/ActiveSubscriptionTest.kt` | ported | `DonationsServiceTests.ReadsSubscriptionState` sends the active subscription with integral decimal timestamps, absent processor and payment method, and an absent subscription. |
+| `api/util/CredentialsProviderTest.kt` | ported | `ServiceTransportTests` checks primary and linked websocket usernames and null ACI. The managed REST helper uses the phone-number fallback during registration. |
+| `api/util/OptionalUtilTest.java` | not applicable | Java Optional equality, hash and fallback helpers have no corresponding abstraction. C# uses nullable values and span equality at the consuming API. |
+| `api/websocket/SignalWebSocketTest.kt` | ported | `ServiceTransportTests` and `ServiceWebSocketLifecycleTests` check state and request ordering, failure and cancellation, shared attempts, lease and idle behavior, and original-connection acknowledgements. RxJava subscription and JVM log assertions apply to the Android adapter. |
+| `internal/crypto/PaddingInputStreamTest.kt` | ported | `ServicePaddingTests` sweeps 0 through 2048 and exercises the large positive length and budget cases. |
+| `internal/crypto/SecondaryProvisioningCipherTest.kt` | ported | `ServiceProvisioningTests` verifies link and registration envelopes and key validation. `ServiceApiTests` covers the legacy provisional socket. |
+| `internal/push/ContentRange_parse_Test.kt` | ported | `ServiceTransportTests.ParseVersionRange` checks all three components from both original headers. |
+| `internal/push/ContentRange_parse_withInvalidStrings_Test.kt` | ported | `ServiceTransportTests.InvalidVersionRange` checks all six original invalid strings. |
+| `internal/push/exceptions/InAppPaymentProcessorErrorTest.kt` | ported | `DonationsServiceTests.ReadsProcessorFailure` checks the synthetic Stripe failure over the socket and preserves the 440 response. |
+| `internal/push/GroupMismatchedDevicesTest.kt` | ported | `ServiceTransportTests` parses the group mismatch and stale device reports with the original ID lists. |
+| `internal/push/GroupStaleDevicesTest.kt` | ported | `ServiceTransportTests` parses the group mismatch and stale device reports with the original ID lists. |
+| `internal/push/http/DigestingRequestBodyTest.kt` | ported | `ServiceApiTests` compares the original and resumed ciphertext snapshot. |
+| `internal/push/http/DigestingUploadStreamTest.kt` | ported | `DigestingUploadStreamTests` covers digest equality and byte order through CDN 2 and CDN 3, offsets, progress, cancellation and full resumes. The one-shot body check uses managed HTTP content. |
+| `internal/util/BlacklistingTrustManagerTest.kt` | ported | `ServiceTrustTests` uses the full intermediate denylist and checks rejection and propagation. Java delegate cache assertions are JVM-specific. |
+| `internal/websocket/LibSignalChatConnectionTest.kt` | ported | `ServiceTransportTests` and `ServiceWebSocketLifecycleTests` check state and request ordering, failure and cancellation, shared attempts, lease and idle behavior, and original-connection acknowledgements. RxJava subscription and JVM log assertions apply to the Android adapter. |
+| `testutil/LibSignalLibraryUtil.java` | intentionally replaced | MSTest uses the managed implementation on the supported .NET runtime. The JVM helper gates native library loading by platform. |
+| `resources/emudhra-impacted-intermediates.json` | ported | `Service/Resources` reuses the upstream denylist as input to `ServiceTrustTests`. |
+| `resources/ias.cert` | not applicable | The Java trust-manager fixture uses this file in a JVM keystore setup. Managed fixtures use the platform trust engine and a local test root. |
+| `resources/ias.jks` | not applicable | The Java trust-manager fixture uses this file in a JVM keystore setup. Managed fixtures use the platform trust engine and a local test root. |
+| `resources/ias.store` | not applicable | The Java trust-manager fixture uses this file in a JVM keystore setup. Managed fixtures use the platform trust engine and a local test root. |
+
+## Android network production inventory
+
+These are the production files under `lib/network` at Signal-Android v8.40.2,
+including the module build file. The gRPC endpoint mappings refer to the managed
+libsignal-net members that already implement those calls. Database updates, job
+scheduling and UI integration are supplied by the app.
+
+| Pinned source | Managed implementation |
+|---|---|
+| `lib/network/build.gradle.kts` | Android Gradle and dependency configuration. The managed package builds through `LibSignal.Protocol.Net.csproj`. |
+| `lib/network/src/main/java/org/signal/network/api/AccountApiV2.kt` | `AccountApi` handles account attributes, lock and recovery, number change and username operations. `SignalGrpcClient.GenerateTotpKeyAsync`, `ConfirmTotpKeyAsync`, `StartWebAuthnRegistrationAsync`, `FinishWebAuthnRegistrationAsync`, `ListMfaKeysAsync`, `SetMfaKeyMetadataAsync`, `RemoveMfaKeyAsync`, `StartMfaVerificationAsync` and `FinishMfaVerificationAsync` handle MFA. |
+| `lib/network/src/main/java/org/signal/network/api/ArchiveApiV2.kt` | `ArchiveApi` handles reservation, credentials, media pages and limits. `SignalGrpcClient.GetMessageBackupInfoAsync`, `GetMediaBackupInfoAsync`, `GetBackupUploadFormAsync`, `GetBackupCdnCredentialsAsync`, `SetBackupPublicKeyAsync`, `RefreshBackupAsync`, `DeleteBackupAsync`, `CopyBackupMediaAsync`, `DeleteBackupMediaAsync` and `GetBackupSvrbCredentialsAsync` supply typed archive calls. |
+| `lib/network/src/main/java/org/signal/network/api/AttachmentApi.kt` | `AttachmentUploader.GetUploadFormAsync` obtains an attachment v4 form. |
+| `lib/network/src/main/java/org/signal/network/api/AttachmentUploadResult.kt` | `SignalServiceMessageSender.UploadAttachmentAsync` builds `SignalServiceAttachmentPointer` from the form and ciphertext `AttachmentDigest`. |
+| `lib/network/src/main/java/org/signal/network/api/CallingApi.kt` | `CallingApi` handles TURN, quality surveys, call-link credentials and calling HTTP requests. `SignalGrpcClient.GetCallingRelaysAsync` also provides typed TURN access. |
+| `lib/network/src/main/java/org/signal/network/api/CdnApi.kt` | `CdnUploads.CreateAsync`, `CreateWithDataAsync`, `GetOffsetAsync`, `WriteAsync` and `UploadAvatarAsync` cover resumable uploads and S3 multipart forms. `PushServiceSocket` streams bounded downloads. |
+| `lib/network/src/main/java/org/signal/network/api/CdsApi.kt` | `CdsiV2Service.GetAuthorizationAsync` and `GetRegisteredUsersAsync` use `SignalNetwork.ConnectCdsiAsync`. |
+| `lib/network/src/main/java/org/signal/network/api/CertificateApi.kt` | `CertificateApi.GetSenderCertificateAsync` handles both certificate privacy choices. `SignalGrpcClient.GetSenderCertificatesAsync` obtains typed certificates. |
+| `lib/network/src/main/java/org/signal/network/api/KeysApiV2.kt` | `KeysApi.CheckRepeatedUseKeysConsistencyAsync` supplies the repeated-use check. `SignalGrpcClient.FetchPreKeysAsync`, `FetchAnonymousPreKeysAsync`, `GetPreKeyCountAsync`, `SetOneTimeEcPreKeysAsync`, `SetOneTimeKemPreKeysAsync`, `SetSignedEcPreKeyAsync` and `SetLastResortKemPreKeyAsync` supply typed key endpoints. |
+| `lib/network/src/main/java/org/signal/network/api/LinkDeviceApi.kt` | `LinkDeviceApi` exposes legacy and hybrid provisioning and link-transfer endpoints. `SignalGrpcClient.GetDevicesAsync`, `RemoveDeviceAsync` and `SetDeviceNameAsync` provide device management. |
+| `lib/network/src/main/java/org/signal/network/api/MessageApiV2.kt` | `ChatConnection.SendMessageAsync`, `SendSealedMessageAsync`, `SendSyncMessageAsync` and `SendMultiRecipientMessageAsync` use the typed gRPC message methods when configured. `MessageApi.ReportSpamAsync` supplies reporting. |
+| `lib/network/src/main/java/org/signal/network/api/PaymentsApi.kt` | `PaymentsApi.GetAuthorizationAsync` and `GetConversionsAsync` use the app endpoints. `SignalGrpcClient.GetCurrencyConversionsAsync` supplies typed rates. |
+| `lib/network/src/main/java/org/signal/network/api/ProfileApi.kt` | `ProfileService.GetProfileAsync`, `SetProfileAsync`, `UploadAvatarAsync` and `AccountExistsAsync` handle legacy profiles and optional credentials. |
+| `lib/network/src/main/java/org/signal/network/api/ProfileApiV2.kt` | `SignalGrpcClient.GetProfileAsync`, `GetAnonymousProfileAsync`, `GetProfileKeyCredentialAsync`, `CheckAccountExistenceAsync`, `GetAnonymousAccountCapabilitiesAsync`, `GetLegacyAvatarUploadFormAsync`, `SetProfileAsync` and `GetBadgesAsync` handle typed profiles. `ProfileService.CheckIdentitiesAsync` handles the identity batch check. |
+| `lib/network/src/main/java/org/signal/network/api/ProfileRepository.kt` | `ProfileRepository.FetchProfilesAsync` bounds concurrent fetches, retains completed outcomes and exposes the retry delay for a rate-limited batch. |
+| `lib/network/src/main/java/org/signal/network/api/ProvisioningApi.kt` | `ProvisioningApi.SendReregistrationMessageAsync` and `WaitForRestoreMethodAsync` handle the WebSocket operations. `SignalGrpcClient.SendProvisioningMessageAsync` covers the hybrid envelope. |
+| `lib/network/src/main/java/org/signal/network/api/RateLimitChallengeApi.kt` | `RateLimitChallengeApi.RequestPushChallengeAsync`, `SubmitPushChallengeAsync` and `SubmitCaptchaChallengeAsync` handle challenge exchange. |
+| `lib/network/src/main/java/org/signal/network/api/RegistrationApiV2.kt` | `RegistrationApiV2` supplies REST verification, registration, recovery configuration, restore selection and secondary registration. `RegistrationService` supplies the libsignal-net registration flow. |
+| `lib/network/src/main/java/org/signal/network/api/RemoteConfigApi.kt` | `RemoteConfigApi.GetRemoteConfigAsync` reads response time and ETag and distinguishes a match from an update. `SignalGrpcClient.GetRemoteConfigurationAsync` supplies typed configuration. |
+| `lib/network/src/main/java/org/signal/network/api/SignalWebSocketExtensions.kt` | `SignalWebSocket.RequestAsync`, `RequestJsonAsync`, `SendJsonAsync` and `PollJsonAsync` implement the request patterns. `NetworkResult<T>` supplies the optional result-based interface. |
+| `lib/network/src/main/java/org/signal/network/api/SvrBApi.kt` | `SignalNetwork.CreateSvrbClient` opens per-enclave backends. `SvrbBackupChain.CreateNew`, `StoreAsync` and `RestoreAsync` implement backup chain operations. |
+| `lib/network/src/main/java/org/signal/network/api/UsernameApi.kt` | `UsernameApi.GetAciByUsernameAsync` and `GetDecryptedUsernameFromLinkAsync` handle anonymous lookup. `SignalGrpcClient.LookupUsernameHashAsync` and `LookupUsernameLinkAsync` expose the typed endpoints. |
+| `lib/network/src/main/java/org/signal/network/api/WebsocketResponseExtensions.kt` | `ServiceResponseMapper` decodes JSON and protobuf responses. `ServiceStatusException` and `LegacyServiceStatusException` retain response headers and body. |
+| `lib/network/src/main/java/org/signal/network/pin/PinValidityChecker.kt` | `PinValidityChecker.IsValid` checks decimal digits across scripts and rejects sequential and repeated-digit candidates. |
+| `lib/network/src/main/java/org/signal/network/rest/DownloadResult.kt` | `PushServiceSocket.DownloadAttachmentAsync` and other bounded download methods stream to the caller's destination and report progress. The successful result is the written stream. |
+| `lib/network/src/main/java/org/signal/network/rest/ErrorMapper.kt` | Endpoint status factories such as `ArchiveStatusException.EnsureSuccess` and `MessageStatusException.Create` map service error bodies and preserve the original response. |
+| `lib/network/src/main/java/org/signal/network/rest/RequestSpec.kt` | `HttpRequestMessage` carries method, path, headers and body. `SignalNetwork.CreateHttpClient` selects the configured authority and routes. |
+| `lib/network/src/main/java/org/signal/network/rest/RestResponse.kt` | `HttpResponseMessage` carries status, headers and streamed content. `PushServiceSocket.SnapshotAsync` preserves those fields for typed errors. |
+| `lib/network/src/main/java/org/signal/network/rest/SignalRestClient.kt` | `SignalNetwork.CreateHttpClient` supplies the TLS and route layer. `PushServiceSocket` applies service-specific credentials, downloads and cancellation. |
+| `lib/network/src/main/java/org/signal/network/rest/StreamingRequestBody.kt` | `CdnUploads.UploadChunk` supplies a one-shot HTTP body backed by `DigestingUploadStream` during single-pass uploads. |
+| `lib/network/src/main/java/org/signal/network/service/ArchiveCacheStore.kt` | `IArchiveCacheStore`, `ArchiveCacheState` and `ArchiveCredentialCache` define the persisted per-account cache. Callers implement their own database integration. |
+| `lib/network/src/main/java/org/signal/network/service/ArchiveService.kt` | `ArchiveService` initializes backup IDs, prefetches credentials and accesses message and media archives with scoped cache repair. `RunArchiveRequestAsync` composes the remaining typed upload, media, delete and SVRB operations from `ArchiveApi` and `SignalGrpcClient`. |
+| `lib/network/src/main/java/org/signal/network/service/CdnService.kt` | `AttachmentUploader.UploadSinglePassAsync`, `ResumeSinglePassAsync`, `UploadPreparedArchiveAsync` and `CreateResumableUploadSpecAsync` supply transfer orchestration. `GroupsV2Service.UploadAvatarAsync` and `ProfileService.UploadAvatarAsync` encrypt and upload avatars. |
+| `lib/network/src/main/java/org/signal/network/service/GroupMessageService.kt` | `GroupMessageService.SendAsync` uses verified endorsements, sender-key age and recipient eligibility to choose a group send and individual fallback. `SignalServiceMessageSender` handles encryption, session reconciliation and distribution. |
+| `lib/network/src/main/java/org/signal/network/service/IndividualMessageService.kt` | `SignalServiceMessageSender.SendContentAsync`, `SendIndividualFanOutAsync` and `SendSyncAsync` handle individual encryption, prefetch, device mismatch repair and local sync. |
+| `lib/network/src/main/java/org/signal/network/service/MessageSendDependencies.kt` | `IGroupMessageSendState` supplies persistent endorsements and sender-key rotation. `GroupMessageTarget` carries per-target authorization and the result callback allows app send-log integration. |
+| `lib/network/src/main/java/org/signal/network/service/MessageService.kt` | `SignalServiceMessageSender.SendContentAsync` and `SendSyncAsync` handle single and self sends. `GroupMessageService.SendAsync` supplies group payload delivery and per-recipient outcomes. |
+| `lib/network/src/main/java/org/signal/network/service/ProfileServiceV2.kt` | `ProfileServiceV2.GetProfileAsync`, `SetProfileAsync` and `GetBadgesAsync` coordinate anonymous fallback, avatar and version-guarded writes, and badge revalidation. |
+| `lib/network/src/main/java/org/signal/network/service/SendRequest.kt` | `Content`, `EnvelopeContent`, `ServiceSendOptions` and the sender's timestamp parameter represent the request. |
+| `lib/network/src/main/java/org/signal/network/service/SentTranscripts.kt` | `SentTranscripts.ForMessage` emits V2 delivery statuses and `ForStory` carries a de-duplicated manifest and the local ACI. |
+| `lib/network/src/main/java/org/signal/network/service/StorageServiceService.kt` | `StorageService.GetManifestVersionAsync`, `GetManifestAsync`, `GetManifestIfDifferentAsync`, `ReadRecordsAsync` and `WriteRecordsAsync` provide authenticated storage operations including reset and manifest-only writes. |
+| `lib/network/src/main/java/org/signal/network/service/TwoFactorMethodService.kt` | `SignalGrpcClient.ListMfaKeysAsync`, `SetMfaKeyMetadataAsync` and `RemoveMfaKeyAsync` carry the key kind and optional metadata. Construct `MfaMetadata` with the original creation time to rename a method. |
+| `lib/network/src/main/java/org/signal/network/service/UsernameService.kt` | `SignalServiceAccountManager.ReserveUsernameAsync`, `ReserveExactUsernameAsync` and `ConfirmUsernameAsync` supply candidate selection and confirmed encrypted links. |

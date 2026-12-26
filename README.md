@@ -4,7 +4,7 @@ LibSignal.Protocol.Net is an unofficial C# port of [Signal's Rust libsignal](htt
 
 The library includes v1 and post-quantum v2 device provisioning, base-mode Signal HPKE, device transfer certificates, SGX DCAP and AWS Nitro attestation, and Noise enclave channels. `LibSignal.Net` provides Signal chat WebSocket and HTTP/2 gRPC clients, registration, and live CDSI, SVR2, and SVRB connections. Account PIN recovery handles configured SVR2 enclave rotation, and message backup recovery can use any available SVRB backend. `LibSignal.KeyTrans` verifies key transparency searches and monitoring proofs.
 
-`LibSignal.MessageBackup` derives message backup keys, reads and writes authenticated backup containers, validates backup frames and completed recipient sets, and produces comparable JSON and sanitized JSON Lines exports. Encrypted backups can be read from streams with bounded memory. The local backup suite reconciles every upstream test function and documents runtime-specific cases in the porting ledger.
+`LibSignal.MessageBackup` derives message backup keys, reads and writes authenticated backup containers, validates backup frames and completed recipient sets, and produces comparable JSON and sanitized JSON Lines exports. Encrypted backups can be read from streams with bounded memory. The local backup suite reconciles every upstream test function and documents runtime-specific cases in the [test ledger](PortingTests.md).
 
 The same package includes the Signal-Android v8.40.2 service schemas under `LibSignal.Service.Proto`. This namespace keeps the Android service types separate from the Rust libsignal types in the assembly.
 
@@ -37,7 +37,7 @@ The same package includes the Signal-Android v8.40.2 service schemas under `LibS
 dotnet add package LibSignal.Protocol.Net
 ```
 
-[HowToUse.md](HowToUse.md) shows how to connect to chat, acknowledge deliveries, register an account, and open an attested enclave connection. It also covers protocol sessions, provisioning, groups, credentials and username links. Verification and open differences are listed in [Porting.md](Porting.md) and its [upstream test ledger](PortingTests.md).
+[HowToUse.md](HowToUse.md) shows how to connect to chat, acknowledge deliveries, register an account, and open an attested enclave connection. It also covers protocol sessions, provisioning, groups, credentials and username links. The [upstream test ledger](PortingTests.md) records the C# evidence for each upstream test.
 
 ## Run a local client
 
@@ -58,7 +58,7 @@ The chat transport records which route connected and preserves timestamps and co
 
 Typed chat operations enforce the connection's authentication mode. Registration reconnects and replays requests interrupted by socket loss.
 
-The local parity audit covers all 382 production files and 727 test functions in the pinned Signal-Android service checkout, plus 997 Rust test functions across networking, attestation, key transparency and message backup. The audit records cases that require live services separately. [Porting.md](Porting.md)
+The local parity audit covers all 382 production files and 727 test functions in the pinned Signal-Android service checkout, plus 997 Rust test functions across networking, attestation, key transparency and message backup. The audit records cases that require live services separately. The results are in [PortingTests.md](PortingTests.md).
 
 ## Build and test
 
@@ -72,6 +72,14 @@ dotnet test src/LibSignal.Protocol.Net.sln
 ```
 
 The interop suite uses official `@signalapp/libsignal-client` 0.110.0. The unit suite also checks the managed Curve25519 and Ristretto255 implementations against libsodium. Both run locally without a Signal account or connections to Signal services.
+
+## Known limits
+
+- The library has not been tested against live Signal services. Ten upstream tests need staging enclaves, staging key transparency or public DNS and are excluded from the local suite. Acceptance of CDN 0 multipart forms by the deployed service is also untested.
+- The operating system's TLS provider controls the offered signature schemes and key exchange groups. On Windows, Schannel controls the cipher offer, and the library checks the negotiated cipher before sending data.
+- SGX and Nitro evidence uses .NET X.509 validation with pinned roots, which can accept different certificate paths than BoringSSL. Libsignal v0.110.0 ships no Nitro PCR values, so callers supply them.
+- The provisioning v1 sender rejects non-contributory recipient keys. The Rust sender derives keys from the all-zero secret.
+- The app supplies persistent stores, database updates, job scheduling and the user interface.
 
 ## License and credits
 

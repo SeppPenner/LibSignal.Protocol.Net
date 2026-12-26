@@ -1,6 +1,6 @@
 # Project rules
 
-LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v0.110.0. The packable library is the product and is published as the NuGet package `LibSignal.Protocol.Net`. See [Porting.md](Porting.md) for the scope of each stage.
+LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v0.110.0. The packable library is the product and is published as the NuGet package `LibSignal.Protocol.Net`. See [PortingTests.md](PortingTests.md) for the upstream test and file coverage.
 
 ## Structure
 
@@ -17,7 +17,7 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `LibSignal.Service` contains the Signal-Android service layer in the existing `LibSignal.Protocol.Net` assembly and NuGet package. Its generated schemas use `LibSignal.Service.Proto` and its subnamespaces so their types can coexist with the Rust libsignal schemas. Service code uses `LibSignal.Net` for libsignal-net calls.
 - `LibSignal.Media` contains the managed media sanitizers in the same assembly and package. Preserve the MIT notices for the sanitizer crates pinned in upstream libsignal's Cargo.lock.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
-- `src/LibSignal.Service.MockServer` is the non-packable loopback service used by the Stage 10 tests and `examples/SignalConsoleClient`. The console app builds its clients using the public library API.
+- `src/LibSignal.Service.MockServer` is the non-packable loopback service used by the end-to-end client tests and `examples/SignalConsoleClient`. The console app builds its clients using the public library API.
 
 The runtime dependencies are `Google.Protobuf` for wire and storage serialization, `BouncyCastle.Cryptography` for AES-256-GCM-SIV, Argon2, BLAKE2b, DEFLATE and offline CRL verification, and `System.Formats.Cbor` for Nitro evidence. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
 
@@ -39,7 +39,7 @@ dotnet run --project examples/SignalConsoleClient
 - Report actual test results. Keep the official acceptance tests enabled. Write a TRX file for every full run and diagnose any intermittent failure by test name.
 - Run `python tools/audit_upstream_tests.py <reference directory> --check` after reviewing the upstream function ledger. Update evidence only after comparing test bodies and checking all parameters.
 - Keep network tests local. Use loopback servers with a test root supplied through `SignalTlsPolicy`, or replay recorded data at its recorded verification time.
-- Keep Stage 10 client scenarios on the public API and the mock's actual HTTPS, HTTP/2 or WebSocket endpoints. Assert decrypted content and relevant server state. Keep local Noise responder keys and recorded transparency proofs scoped to their fixtures.
+- Keep end-to-end client scenarios on the public API and the mock's actual HTTPS, HTTP/2 or WebSocket endpoints. Assert decrypted content and relevant server state. Keep local Noise responder keys and recorded transparency proofs scoped to their fixtures.
 - Check ACI and PNI prekey consumption independently, resume CDSI with the token issued by the mock, and exercise both legacy and hybrid provisioning in loopback.
 - Pass the pointer's incremental MAC through the normal attachment retrieval path. Persist the account-level SVR2 exposure session before sending the exposure request.
 - Drive DNS, connection scheduling and backup timing tests with `TimeProvider`. Seed property test inputs explicitly and use the operating system CSPRNG in production.
@@ -104,7 +104,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Preserve optional field presence and oneof outcomes in account, backup and profile conversions. Keep MFA metadata errors local to the affected key, reuse the signed presentation across a backup media batch sequence, and verify profile authentication before decoding fields.
 - In the legacy profile path, retain the credential request flag and return the decoded profile when the credential is missing, unparseable or fails proof verification. Default omitted group credential and device mismatch arrays to empty.
 - Authenticate the message backup container before opening its compressed payload. At completion, require an account frame and a Self recipient. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Serialize a present backup tier as its validated numeric value. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
-- Keep unusual timestamp warning counts per backup and reject timestamps beyond the upstream hard limit. Update the upstream test module inventory in `Porting.md` when coverage changes.
+- Keep unusual timestamp warning counts per backup and reject timestamps beyond the upstream hard limit. Update `PortingTests.md` when coverage changes.
 - Require a complete first gzip member and ignore bytes after its footer. Keep encrypted stream reads bounded and authenticate the same private snapshot used for decryption.
 - Maintain the Android service file inventories, the pinned Android network production inventory, and the Rust and Android test function dispositions. Use `python tools/audit_upstream_tests.py <reference directory> --check` to check the pinned files and totals. List live-service dependencies by upstream test name.
 

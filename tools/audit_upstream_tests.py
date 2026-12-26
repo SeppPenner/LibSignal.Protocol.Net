@@ -12,7 +12,7 @@ CRATES = ("net", "attest", "keytrans", "message-backup")
 STATES = ("ported", "covered", "not applicable", "open")
 ROOT = Path(__file__).resolve().parents[1]
 LEDGER = ROOT / "PortingTests.md"
-PORTING = ROOT / "Porting.md"
+INVENTORY = "<!-- upstream-file-inventory -->"
 START = "<!-- upstream-test-totals -->"
 END = "<!-- /upstream-test-totals -->"
 RUST_ATTRIBUTE = re.compile(r"#\[\s*([\w:]+)")
@@ -135,10 +135,10 @@ def inventory(root, patterns, parse):
     return modules
 
 
-def verify_android_files(root, porting):
-    start = porting.index("## Stage 9d coverage")
-    stop = porting.index("## Upstream function reconciliation", start)
-    lines = porting[start:stop].splitlines()
+def verify_android_files(root, inventory):
+    start = inventory.index("## Android service file inventory")
+    stop = inventory.index("## Android network production inventory", start)
+    lines = inventory[start:stop].splitlines()
     files = {"main": {}, "test": {}}
     tree = None
     for line in lines:
@@ -166,10 +166,9 @@ def verify_android_files(root, porting):
               f"{counts['intentionally replaced']} intentionally replaced, {counts['not applicable']} excluded")
 
 
-def verify_android_network_files(root, porting):
-    start = porting.index("## Android network production inventory")
-    stop = porting.index("\n## ", start + 1)
-    documented = re.findall(r"^\| `lib/network/([^`]+)` \|", porting[start:stop], re.MULTILINE)
+def verify_android_network_files(root, inventory):
+    start = inventory.index("## Android network production inventory")
+    documented = re.findall(r"^\| `lib/network/([^`]+)` \|", inventory[start:], re.MULTILINE)
     if len(set(documented)) != len(documented):
         raise ValueError("Duplicate Android lib/network inventory entry")
     candidates = list(root.glob("*.gradle.kts")) + list((root / "src/main").rglob("*"))
@@ -199,10 +198,10 @@ def verify_managed_evidence(ledger):
     print(f"Managed test evidence: {len(evidence)} qualified test methods")
 
 
-def existing_rows():
+def existing_rows(functions):
     rows = {}
     module = None
-    for line in LEDGER.read_text(encoding="utf-8").splitlines() if LEDGER.exists() else []:
+    for line in functions.splitlines():
         if line.startswith("### `") and line.endswith("`"):
             module = line[5:-1]
         elif row := ROW.match(line):
@@ -250,8 +249,7 @@ def render(groups, previous):
     return "\n".join(lines), totals
 
 
-def update_porting(totals):
-    original = PORTING.read_text(encoding="utf-8")
+def update_totals(inventory, totals):
     rows = [
         START,
         "| Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |",
@@ -259,16 +257,9 @@ def update_porting(totals):
         *("| `{}` | {} | {} | {} | {} | {} |".format(*row) for row in totals),
         END,
     ]
-    table = "\n".join(rows)
-    if START not in original:
-        return original + "\n## Upstream function reconciliation\n\n" + (
-            "The [function ledger](PortingTests.md) is generated from the pinned source trees.\n"
-            "Totals count test declarations. Parameter rows and property samples are\n"
-            "reconciled under their declaring function.\n\n"
-        ) + table + "\n"
-    start = original.index(START)
-    end = original.index(END, start) + len(END)
-    return original[:start] + table + original[end:]
+    start = inventory.index(START)
+    end = inventory.index(END, start) + len(END)
+    return inventory[:start] + "\n".join(rows) + inventory[end:]
 
 
 def main():
@@ -286,17 +277,21 @@ def main():
     )
     if any(not modules for modules in groups.values()):
         raise ValueError("One or more reference source trees contain no test declarations")
-    ledger, totals = render(groups, existing_rows())
-    porting = update_porting(totals)
-    verify_android_files(root, porting)
-    verify_android_network_files(root.parent.parent / "network", porting)
+    original = LEDGER.read_text(encoding="utf-8")
+    functions, marker, inventory_text = original.partition(INVENTORY)
+    if not marker:
+        raise ValueError(f"Missing {INVENTORY} in {LEDGER.name}")
+    ledger, totals = render(groups, existing_rows(functions))
+    inventory_text = update_totals(inventory_text, totals)
+    verify_android_files(root, inventory_text)
+    verify_android_network_files(root.parent.parent / "network", inventory_text)
     verify_managed_evidence(ledger)
+    updated = ledger + "\n" + marker + inventory_text
     if args.check:
-        if ledger != LEDGER.read_text(encoding="utf-8") or porting != PORTING.read_text(encoding="utf-8"):
+        if updated != original:
             raise SystemExit("The upstream test ledger or totals are out of date")
     else:
-        LEDGER.write_text(ledger, encoding="utf-8")
-        PORTING.write_text(porting, encoding="utf-8")
+        LEDGER.write_text(updated, encoding="utf-8")
     for group, total, ported, covered, excluded, pending in totals:
         print(f"{group}: {total} functions, {ported} ported, {covered} covered, {excluded} excluded, {pending} open")
 
