@@ -8,6 +8,7 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
@@ -94,9 +95,13 @@ public sealed partial class SignalGrpcClient
     }
 
     /// <summary>Registers a fresh credential key and returns it with the server's rotation ID.</summary>
-    public async Task<(ZkCredentialKeyPair KeyPair, long RotationId)> SetZkCredentialKeyAsync(CancellationToken cancellationToken = default)
+    public Task<(ZkCredentialKeyPair KeyPair, long RotationId)> SetZkCredentialKeyAsync(CancellationToken cancellationToken = default) =>
+        SetZkCredentialKeyAsync(RandomNumberGenerator.GetBytes(32), cancellationToken);
+
+    internal async Task<(ZkCredentialKeyPair KeyPair, long RotationId)> SetZkCredentialKeyAsync(
+        ReadOnlyMemory<byte> randomness, CancellationToken cancellationToken)
     {
-        var pair = ZkCredentialKeyPair.Generate();
+        var pair = ZkCredentialKeyPair.Generate(randomness.Span);
         var request = new Account.SetZkCredentialKeyRequest { PublicKey = ByteString.CopyFrom(pair.GetPublicKey().Serialize()) };
         var response = await SetZkCredentialKeyAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.RotationId is 0 or > long.MaxValue)

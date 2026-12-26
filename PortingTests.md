@@ -109,14 +109,14 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_delete_account` | open | Body comparison pending. |
-| `test_get_account_identity` | open | Body comparison pending. |
-| `test_get_account_data_report` | open | Body comparison pending. |
-| `test_set_registration_lock` | open | Body comparison pending. |
-| `test_clear_registration_lock` | open | Body comparison pending. |
-| `test_set_registration_recovery_password` | open | Body comparison pending. |
-| `test_set_registration_recovery_password_from_svr_key` | open | Body comparison pending. |
-| `test_set_discoverable_by_phone_number` | open | Body comparison pending. |
+| `test_delete_account` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` checks the authenticated empty delete request and successful reply. |
+| `test_get_account_identity` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountIdentity` checks all seven original identifiers and replies including numberless, independent username/link presence, unknown type 9000 and missing identifiers. |
+| `test_get_account_data_report` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountDataReport` checks the full original report in both formats and rejects either missing format. |
+| `test_set_registration_lock` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` checks the exact lock value derived from the original repeated 0x42 SVR key. |
+| `test_clear_registration_lock` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` checks the exact authenticated request without a lock value. |
+| `test_set_registration_recovery_password` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` supplies the already-derived password and checks the exact original bytes on the authenticated request. |
+| `test_set_registration_recovery_password_from_svr_key` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` passes the original SVR key and checks identical original derived values on the authenticated request. |
+| `test_set_discoverable_by_phone_number` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` checks both original discoverability values on authenticated requests. |
 | `test_generate_totp_key` | open | Body comparison pending. |
 | `test_generate_totp_key_invalid_responses` | open | Body comparison pending. |
 | `test_encrypted_metadata_literal_matches_fixed_seed_rng` | open | Body comparison pending. |
@@ -134,10 +134,10 @@ The script retains the existing review entries by source path and function.
 | `test_set_mfa_key_metadata_invalid_responses` | open | Body comparison pending. |
 | `test_remove_mfa_key` | open | Body comparison pending. |
 | `test_remove_mfa_key_invalid_responses` | open | Body comparison pending. |
-| `test_get_entitlements` | open | Body comparison pending. |
-| `test_get_capabilities` | open | Body comparison pending. |
-| `test_answer_challenge` | open | Body comparison pending. |
-| `test_set_zk_credential` | open | Body comparison pending. |
+| `test_get_entitlements` | ported | `SignalGrpcServiceTests.OriginalGrpcEntitlements` checks both ordered badges, original visibility and expiration values, backup level 200 and empty and malformed replies. |
+| `test_get_capabilities` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountCapabilities` checks all four authenticated capability replies, including unknown and unspecified enum values and a missing capability field. |
+| `test_answer_challenge` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountChallenge` checks the original push acceptance and CAPTCHA rejection messages. |
+| `test_set_zk_credential` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountZkCredential` checks the exact seeded key and four original rotation IDs, including zero and overflow rejection. |
 
 ### `rust/net/chat/src/grpc/backups.rs`
 
