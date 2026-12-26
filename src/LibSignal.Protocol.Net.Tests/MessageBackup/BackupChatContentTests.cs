@@ -117,7 +117,7 @@ public sealed partial class BackupUpdatePayloadTests
     [TestMethod]
     [DataRow("valid", null)]
     [DataRow("2048 bytes", null)]
-    [DataRow("2049 bytes", "too long to be in a quote")]
+    [DataRow("2049 bytes", "body was 2049 bytes (too long to be in a quote)")]
     [DataRow("unknown author", "has unknown author RecipientId(0)")]
     [DataRow("group author", "not a contact or self")]
     [DataRow("deleted author", null)]
@@ -133,8 +133,9 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("deleted private reply group", "not a group")]
     public void QuoteFields(string variant, string? error)
     {
-        var quote = new Quote { AuthorId = 2, TargetSentTimestamp = Recorded, Type = Quote.Types.Type.Normal,
-            Text = new Text { Body = "quoted content" } };
+        var quote = new Quote { AuthorId = 1, TargetSentTimestamp = ReferenceTimestamp, Type = Quote.Types.Type.Normal,
+            Text = new Text { Body = "test message text", BodyRanges = { new BodyRange { Start = 2, Length = 5, Style = BodyRange.Types.Style.Monospace } } },
+            Attachments = { ReferenceQuotedAttachment() } };
         switch (variant)
         {
             case "2048 bytes": quote.Text.Body = new string('a', 2048); break;
@@ -144,7 +145,7 @@ public sealed partial class BackupUpdatePayloadTests
             case "deleted author": quote.AuthorId = 6; break;
             case "PNI-only author": quote.AuthorId = 8; break;
             case "unknown type": quote.Type = default; break;
-            case "missing text and attachments": quote.Text = null; break;
+            case "missing text and attachments": quote.Text = null; quote.Attachments.Clear(); break;
             case "bad timestamp": quote.TargetSentTimestamp = TooLate; break;
             case "unknown private reply": quote.UnknownPrivateReply = true; break;
             case "false private reply": quote.UnknownPrivateReply = false; break;
@@ -154,7 +155,32 @@ public sealed partial class BackupUpdatePayloadTests
             case "deleted private reply group": quote.PrivateReplyGroupRecipientId = 6; break;
         }
         var message = new StandardMessage { Text = new Text { Body = "reply" }, Quote = quote };
-        Check(() => new MessageRules(ContentRecipients()).Standard(message), error);
+        var recipients = ContentRecipients();
+        var rules = new MessageRules(recipients);
+        if (error is not null)
+        {
+            Check(() => rules.Standard(message), error);
+            return;
+        }
+        var result = JsonSerializer.SerializeToElement(rules.Standard(message)).GetProperty("Standard").GetProperty("quote");
+        Assert.AreEqual("Normal", result.GetProperty("quote_type").GetString());
+        Assert.AreEqual(ReferenceTimestamp, result.GetProperty("target_sent_timestamp").GetUInt64());
+        Assert.AreEqual(JsonSerializer.Serialize(recipients.Find(quote.AuthorId)!.Comparable), result.GetProperty("author").GetRawText());
+        Assert.AreEqual(quote.Text!.Body, result.GetProperty("text").GetProperty("text").GetString());
+        var range = result.GetProperty("text").GetProperty("ranges").EnumerateArray().Single();
+        Assert.AreEqual(2U, range.GetProperty("start").GetUInt32());
+        Assert.AreEqual(5U, range.GetProperty("length").GetUInt32());
+        Assert.AreEqual("MONOSPACE", range.GetProperty("effect").GetProperty("Style").GetString());
+        var thumbnail = result.GetProperty("attachments").EnumerateArray().Single();
+        Assert.AreEqual("video/mpeg", thumbnail.GetProperty("content_type").GetString());
+        Assert.AreEqual("test.mpg", thumbnail.GetProperty("file_name").GetString());
+        var descriptor = result.GetProperty("private_reply");
+        if (variant == "unknown private reply")
+            Assert.AreEqual("UnknownGroup", descriptor.GetString());
+        else if (variant == "group private reply")
+            Assert.AreEqual(JsonSerializer.Serialize(recipients.Find(3)!.Comparable), descriptor.GetProperty("Group").GetRawText());
+        else
+            Assert.AreEqual(JsonValueKind.Null, descriptor.ValueKind);
     }
 
     /// <summary>Preserves optional quote attachment strings and checks thumbnail pointers and flags.</summary>
@@ -165,12 +191,12 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("no filename", null)]
     [DataRow("empty filename", null)]
     [DataRow("no thumbnail", null)]
-    [DataRow("invalid thumbnail", "attachment thumbnail:")]
+    [DataRow("invalid thumbnail", "attachment thumbnail: missing file pointer")]
     [DataRow("borderless thumbnail", null)]
     [DataRow("voice thumbnail", "attachment thumbnail cannot have flag VOICE_MESSAGE")]
     public void QuoteAttachments(string variant, string? error)
     {
-        var attachment = new Quote.Types.QuotedAttachment { ContentType = "image/png", FileName = "photo.png", Thumbnail = MakeAttachment() };
+        var attachment = ReferenceQuotedAttachment();
         switch (variant)
         {
             case "no content type": attachment.ClearContentType(); break;
@@ -192,8 +218,28 @@ public sealed partial class BackupUpdatePayloadTests
                 .GetProperty("attachments")[0];
             Assert.AreEqual(attachment.HasContentType ? attachment.ContentType : null, item.GetProperty("content_type").GetString());
             Assert.AreEqual(attachment.HasFileName ? attachment.FileName : null, item.GetProperty("file_name").GetString());
+            var thumbnail = item.GetProperty("thumbnail");
+            if (variant == "no thumbnail")
+                Assert.AreEqual(JsonValueKind.Null, thumbnail.ValueKind);
+            else
+            {
+                Assert.AreEqual(variant == "borderless thumbnail" ? "BORDERLESS" : "NONE", thumbnail.GetProperty("flag").GetString());
+                Assert.AreEqual(new Guid("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), thumbnail.GetProperty("client_uuid").GetGuid());
+                Assert.AreEqual("Invalid", thumbnail.GetProperty("pointer").GetProperty("locator_info").GetString());
+            }
         }
     }
+
+    private static Quote.Types.QuotedAttachment ReferenceQuotedAttachment() => new()
+    {
+        ContentType = "video/mpeg",
+        FileName = "test.mpg",
+        Thumbnail = new MessageAttachment
+        {
+            ClientUuid = ByteString.CopyFrom(Convert.FromHexString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")),
+            Pointer = new FilePointer { LocatorInfo = new() },
+        },
+    };
 
     /// <summary>Validates link previews and preserves empty optional strings.</summary>
     [TestMethod]

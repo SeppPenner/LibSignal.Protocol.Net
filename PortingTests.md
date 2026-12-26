@@ -1428,9 +1428,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `attachment` | open | Body comparison pending. |
-| `quote` | open | Body comparison pending. |
-| `private_reply_descriptor` | open | Body comparison pending. |
+| `attachment` | ported | `BackupChatContentTests.QuoteAttachments` checks the original video MIME type, file name, minimal thumbnail and 16-byte client UUID, with all nine input mutations. |
+| `quote` | ported | `BackupChatContentTests.QuoteFields` checks the target time, self author, original text, style range and complete attachment projection, plus the invalid, missing and limit cases. |
+| `private_reply_descriptor` | ported | `BackupChatContentTests.QuoteFields` checks missing, unknown and valid group identifiers and verifies the exact retained group in a private reply. |
 
 ### `rust/message-backup/src/backup/chat/reactions.rs`
 
