@@ -718,9 +718,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `correctly_working_stream` | open | Body comparison pending. |
-| `problematic_stream` | open | Body comparison pending. |
-| `problematic_stream_causes_ssl_abort` | open | Body comparison pending. |
+| `correctly_working_stream` | ported | `SignalStreamTests.OriginalDuplexStreamReadsAndWrites` checks the original four-byte write, 64-byte concurrent echo, four 16-byte segments and received count, then half-closes and reads clean EOF. |
+| `problematic_stream` | not applicable | A custom Tokio poll_write and poll_write_vectored report 33 written bytes for both 64-byte and 32-byte buffers. The managed Stream write methods complete or throw and expose no byte count for the wrapper to validate. |
+| `problematic_stream_causes_ssl_abort` | not applicable | A custom Tokio stream reports 1,000 successful write bytes after the BoringSSL handshake regardless of input length. SslStream receives a .NET Stream whose write methods expose completion or an exception, with no arbitrary byte count. |
 
 ### `rust/net/infra/src/tcp_ssl/proxy/https.rs`
 
