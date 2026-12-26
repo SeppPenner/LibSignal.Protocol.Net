@@ -1516,10 +1516,10 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_chat_folder` | open | Body comparison pending. |
-| `folder` | open | Body comparison pending. |
-| `valid_all_folder` | open | Body comparison pending. |
-| `all_folder` | open | Body comparison pending. |
+| `valid_chat_folder` | ported | `BackupUpdatePayloadTests.CustomChatFolders` checks the original name, ID, both filters and both defaults, no included recipients and the exact excluded contact. |
+| `folder` | ported | `BackupUpdatePayloadTests.CustomChatFolders` checks all 19 upstream mutations including the previously missing explicit and repeated inclusion with default groups turned off. |
+| `valid_all_folder` | covered | `BackupUpdatePayloadTests.AllChatsFolder` checks the All projection using the original allowed options and A2 ID. |
+| `all_folder` | covered | `BackupUpdatePayloadTests.AllChatsFolder` checks all nine validation mutations including nonempty include and exclude lists with the original unknown ID. |
 
 ### `rust/message-backup/src/backup/favorite_sticker.rs`
 
@@ -1608,9 +1608,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `timestamp_accepted` | open | Body comparison pending. |
-| `timestamp_rejected` | open | Body comparison pending. |
-| `timestamp_hard_error` | open | Body comparison pending. |
+| `timestamp_accepted` | ported | `BackupUpdatePayloadTests.ReferenceTimestampUnits` checks the fixed date and contemporary clock timestamp are returned unchanged without warnings. |
+| `timestamp_rejected` | ported | `BackupUpdatePayloadTests.ReferenceTimestampUnits` checks all four combinations of fixed and contemporary timestamps in seconds and microseconds, including exact diagnostic field, value and direction. |
+| `timestamp_hard_error` | ported | `BackupUpdatePayloadTests.TimestampUnits` checks all three original oversized inputs for the exact typed validation failure and empty warning tracker. |
 
 ### `rust/message-backup/src/backup.rs`
 

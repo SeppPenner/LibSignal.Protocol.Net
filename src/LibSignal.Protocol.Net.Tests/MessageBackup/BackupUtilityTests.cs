@@ -28,6 +28,8 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("exclude call link", "excluded member RecipientId(4)")]
     [DataRow("duplicate exclusion", "appears multiple times")]
     [DataRow("unknown exclusion", "excluded member RecipientId(99) is unknown")]
+    [DataRow("explicit group", null)]
+    [DataRow("duplicate inclusion", "included member RecipientId(3) appears multiple times")]
     [DataRow("disable default groups", null)]
     [DataRow("disable all defaults", null)]
     [DataRow("unknown inclusion", "included member RecipientId(99) is unknown")]
@@ -42,8 +44,9 @@ public sealed partial class BackupUpdatePayloadTests
     [DataRow("invalid id", "id is invalid (not 16 bytes)")]
     public void CustomChatFolders(string variant, string? error)
     {
-        var folder = new ChatFolder { FolderType = ChatFolder.Types.FolderType.Custom, Name = "test folder", ShowMutedChats = true,
-            IncludeAllIndividualChats = true, IncludeAllGroupChats = true, Id = ByteString.CopyFrom(new byte[16]), ExcludedRecipientIds = { 2uL } };
+        var folder = new ChatFolder { FolderType = ChatFolder.Types.FolderType.Custom, Name = "Test", ShowMutedChats = true,
+            IncludeAllIndividualChats = true, IncludeAllGroupChats = true, Id = ByteString.CopyFrom(Enumerable.Repeat((byte)0xa1, 16).ToArray()),
+            ExcludedRecipientIds = { 2uL } };
         switch (variant)
         {
             case "no name": folder.Name = ""; break;
@@ -53,6 +56,8 @@ public sealed partial class BackupUpdatePayloadTests
             case "exclude call link": folder.ExcludedRecipientIds.Add(4); break;
             case "duplicate exclusion": folder.ExcludedRecipientIds.Add(2); break;
             case "unknown exclusion": folder.ExcludedRecipientIds.Add(99); break;
+            case "explicit group": folder.IncludeAllGroupChats = false; folder.IncludedRecipientIds.Add(3); break;
+            case "duplicate inclusion": folder.IncludeAllGroupChats = false; folder.IncludedRecipientIds.Add([3UL, 3UL]); break;
             case "disable default groups": folder.IncludeAllGroupChats = false; break;
             case "disable all defaults": folder.IncludeAllGroupChats = folder.IncludeAllIndividualChats = false; break;
             case "unknown inclusion": folder.IncludedRecipientIds.Add(99); break;
@@ -66,12 +71,35 @@ public sealed partial class BackupUpdatePayloadTests
             case "no id": folder.Id = ByteString.Empty; break;
             case "invalid id": folder.Id = ByteString.CopyFrom(new byte[15]); break;
         }
-        Check(() =>
+        var recipients = Recipients();
+        var rules = new PreferenceRules(recipients);
+        object Parse()
         {
-            var rules = new PreferenceRules(Recipients());
             rules.Add(folder);
             return rules.Folders.Single();
-        }, error);
+        }
+        if (error is not null)
+        {
+            Check(Parse, error);
+            return;
+        }
+        var custom = JsonSerializer.SerializeToElement(Parse()).GetProperty("Custom");
+        Assert.AreEqual("Test", custom.GetProperty("name").GetString());
+        Assert.IsFalse(custom.GetProperty("show_only_unread").GetBoolean());
+        Assert.IsTrue(custom.GetProperty("show_muted_chats").GetBoolean());
+        Assert.AreEqual(folder.IncludeAllIndividualChats, custom.GetProperty("include_all_individual_chats").GetBoolean());
+        Assert.AreEqual(folder.IncludeAllGroupChats, custom.GetProperty("include_all_group_chats").GetBoolean());
+        CollectionAssert.AreEqual(Enumerable.Repeat(0xa1, 16).ToArray(),
+            custom.GetProperty("id").EnumerateArray().Select(value => value.GetInt32()).ToArray());
+        CheckMembers("included_recipients", folder.IncludedRecipientIds);
+        CheckMembers("excluded_recipients", folder.ExcludedRecipientIds);
+
+        void CheckMembers(string property, IEnumerable<ulong> ids)
+        {
+            string[] expected = ids.Select(id => JsonSerializer.Serialize(recipients.Find(id)!.Comparable)).Order().ToArray();
+            string[] actual = custom.GetProperty(property).EnumerateArray().Select(member => member.GetRawText()).Order().ToArray();
+            CollectionAssert.AreEqual(expected, actual);
+        }
     }
 
     /// <summary>Validates the required settings for the All Chats folder.</summary>
@@ -89,10 +117,10 @@ public sealed partial class BackupUpdatePayloadTests
     public void AllChatsFolder(string variant, string? error)
     {
         var folder = new ChatFolder { FolderType = ChatFolder.Types.FolderType.All, ShowMutedChats = true,
-            IncludeAllIndividualChats = true, IncludeAllGroupChats = true, Id = ByteString.CopyFrom(new byte[16]) };
+            IncludeAllIndividualChats = true, IncludeAllGroupChats = true, Id = ByteString.CopyFrom(Enumerable.Repeat((byte)0xa2, 16).ToArray()) };
         switch (variant)
         {
-            case "named": folder.Name = "name"; break;
+            case "named": folder.Name = "Test"; break;
             case "only unread": folder.ShowOnlyUnread = true; break;
             case "hide muted": folder.ShowMutedChats = false; break;
             case "hide individual": folder.IncludeAllIndividualChats = false; break;
@@ -233,6 +261,31 @@ public sealed partial class BackupUpdatePayloadTests
         }, error);
     }
 
+    /// <summary>Checks fixed and contemporary timestamps in milliseconds and commonly confused units.</summary>
+    [TestMethod]
+    [DataRow(false, 0)]
+    [DataRow(true, 0)]
+    [DataRow(false, 1)]
+    [DataRow(true, 1)]
+    [DataRow(false, 2)]
+    [DataRow(true, 2)]
+    public void ReferenceTimestampUnits(bool contemporary, int unit)
+    {
+        ulong time = contemporary ? (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : ReferenceTimestamp;
+        ulong supplied = unit switch { 1 => time / 1000, 2 => time * 1000, _ => time };
+        string field = unit == 0 ? "test_field" : "allegedly milliseconds";
+        var warnings = new List<string>();
+        using var scope = new TimestampWarnings(warnings.Add).Activate();
+        Assert.AreEqual(supplied, RecordRules.Timestamp(supplied, field));
+        if (unit == 0)
+            Assert.HasCount(0, warnings);
+        else
+        {
+            string direction = unit == 1 ? "past" : "future";
+            Assert.AreEqual($"timestamp {field} value {supplied} is far in the {direction}", warnings.Single());
+        }
+    }
+
     /// <summary>Reports unusual timestamp units while retaining valid values and rejecting hard overflow.</summary>
     [TestMethod]
     [DataRow(0uL, "unexpectedly zero", false)]
@@ -250,7 +303,11 @@ public sealed partial class BackupUpdatePayloadTests
         var tracker = new TimestampWarnings(warnings.Add);
         using var scope = tracker.Activate();
         if (invalid)
-            StringAssert.Contains(Assert.ThrowsExactly<BackupException>(() => RecordRules.Timestamp(value, "time")).Message, "too far in the future");
+        {
+            var failure = Assert.ThrowsExactly<BackupException>(() => RecordRules.Timestamp(value, "test"));
+            Assert.AreEqual(BackupError.BackupValidation, failure.Error);
+            Assert.AreEqual($"Timestamp {value} for 'test' was too far in the future", failure.Message);
+        }
         else
             Assert.AreEqual(value, RecordRules.Timestamp(value, "time"));
         if (expected is null)
