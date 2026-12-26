@@ -62,6 +62,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Keep single-pass attachment uploads bounded and forward-only. Digest bytes already acknowledged during a resume and require each one-shot HTTP body to be accepted before sending the next chunk.
 - Validate the sender certificate before decrypting sealed inner content or mutating session state. Keep service model conversion and envelope validation independent of network I/O.
 - Share the session lock across sender and receiver operations for each account store. After a successful distribution send, mark only the devices whose session base key and registration ID still match.
+- Restore a missing primary session before sender-key fan-out. Queue the distribution with its own current timestamp, including when the payload is online-only.
 - Fetch prekey bundles in bounded parallel batches before fan-out. Recheck each session under the account lock before installing the bundle and report session changes after releasing the lock.
 - Verify group changes over their original action bytes and check the signed group identifier before decrypting. Apply changes to a detached snapshot and enforce the next revision when processing a live change.
 - Persist reserved prekey IDs and the private records before uploading prekeys. Advance active-key metadata after the upload succeeds and retain older keys long enough to decrypt outstanding messages.

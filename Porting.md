@@ -67,6 +67,10 @@ join through an invite link, administrator promotion, signed changes and history
 Both remote members decrypt the same sender-key message after the mock validates
 the group send token and fans out the sealed sender payload.
 
+Service pipeline tests check queueable sender-key distribution with a current
+timestamp, primary-session recovery before the first group request, and
+queueable multi-recipient story delivery.
+
 The identity scenarios reserve and confirm a username, resolve and rotate its
 encrypted link, detect a changed safety number after re-registration, and
 recover a lost session by resending in response to a retry receipt.

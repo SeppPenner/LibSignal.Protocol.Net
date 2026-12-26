@@ -215,6 +215,7 @@ public sealed class SealedSenderTests
                 .Select(r => new SealedSenderV2Device(r.Address.DeviceId, 113)).ToArray();
             CollectionAssert.AreEqual(expectedDevices, entry.Devices.ToArray());
             byte[] delivered = parsed.GetReceivedMessage(entry);
+            Assert.AreEqual((byte)0x22, delivered[0]);
             CollectionAssert.AreEqual(sent[parsed.GetRecipientKeyMaterialRange(entry)], delivered[1..49]);
             var opened = await SealedSender.DecryptToUsmcAsync(delivered, recipient.Store);
             Assert.AreEqual(CiphertextMessageType.SenderKey, opened.MessageType);

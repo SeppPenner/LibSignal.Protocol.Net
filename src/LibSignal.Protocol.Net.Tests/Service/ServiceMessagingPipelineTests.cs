@@ -231,6 +231,8 @@ public sealed class ServiceMessagingPipelineTests
             new SignalServiceStoryMessage { TextAttachment = new SignalServiceTextAttachment { Text = "story" } },
             alice.Certificate, manifest);
         Assert.HasCount(1, results);
+        var send = network.GroupSends.Single();
+        Assert.AreEqual((Timestamp, false, false), (send.Timestamp, send.Online, send.Urgent));
         var story = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox.Last());
         Assert.AreEqual("story", story.Content.StoryMessage.TextAttachment.Text);
         var transcript = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox.Single()).Content.SyncMessage.Sent;
@@ -333,6 +335,48 @@ public sealed class ServiceMessagingPipelineTests
                 Assert.AreEqual(CiphertextMessageType.SenderKey, delivered.Metadata.EnvelopeMetadata.CiphertextMessageType);
             }
         }
+    }
+
+    /// <summary>Keeps the distribution queueable even when the group payload is online-only.</summary>
+    [TestMethod]
+    public async Task SenderKeyDistributionUsesCurrentTimeAndQueues()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        var authorization = network.Endorse(alice, bob);
+        const ulong payloadTimestamp = Timestamp - 1000;
+        var body = new Content { DataMessage = new() { Timestamp = payloadTimestamp, Body = "group" } };
+        await alice.Sender.SendGroupAsync(Guid.NewGuid(), [bob.Id], payloadTimestamp, body,
+            authorization.ForGroup, authorization.ForIndividual, new(Online: true, Urgent: false));
+
+        Assert.AreEqual((Timestamp, false), network.IndividualSends.Single());
+        var send = network.GroupSends.Single();
+        Assert.AreEqual((payloadTimestamp, true, false), (send.Timestamp, send.Online, send.Urgent));
+        Assert.IsTrue(Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox[0]).Content.HasSenderKeyDistributionMessage);
+        Assert.AreEqual("group", Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(bob.Inbox[1]).Content.DataMessage.Body);
+    }
+
+    /// <summary>Restores the primary even when a shared linked-device session remains active.</summary>
+    [TestMethod]
+    public async Task RestoresArchivedPrimarySessionBeforeGroupFanOut()
+    {
+        var network = new Network();
+        var alice = network.Add();
+        var bob = network.Add();
+        var linked = network.Add(bob.Identity, device: 2);
+        var distribution = Guid.NewGuid();
+        var authorization = network.Endorse(alice, bob);
+        var body = new Content { DataMessage = new() { Timestamp = Timestamp, Body = "group" } };
+        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp, body, authorization.ForGroup, authorization.ForIndividual);
+        await alice.Store.ArchiveSessionAsync(bob.Id.ToProtocolAddress(bob.Device));
+        network.GroupSends.Clear();
+        body.DataMessage.Timestamp++;
+        await alice.Sender.SendGroupAsync(distribution, [bob.Id], Timestamp + 1, body, authorization.ForGroup, authorization.ForIndividual);
+
+        Assert.AreEqual(0, network.DeviceErrors);
+        CollectionAssert.AreEquivalent(new[] { bob.Device, linked.Device }, network.GroupSends.Single().Devices);
+        Assert.AreEqual("group", Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(linked.Inbox.Last()).Content.DataMessage.Body);
     }
 
     /// <summary>Establishes missing sessions for the fan-out before transmitting individual messages.</summary>
@@ -481,6 +525,8 @@ public sealed class ServiceMessagingPipelineTests
         internal int RejectAnonymousSends { get; init; }
         internal int RejectedAnonymousSends { get; set; }
         internal bool LastUrgency { get; set; }
+        internal List<(ulong Timestamp, bool Online)> IndividualSends { get; } = [];
+        internal List<(ulong Timestamp, bool Online, bool Urgent, DeviceId[] Devices)> GroupSends { get; } = [];
 
         internal Client Add(ClientIdentity? identity = null, int device = 1, uint registration = 113)
         {
@@ -525,6 +571,7 @@ public sealed class ServiceMessagingPipelineTests
             CancellationToken cancellationToken = default)
         {
             network.LastUrgency = urgent;
+            network.IndividualSends.Add((timestamp, online));
             if (network.RejectedStatus is { } rejection)
                 throw Status(destination, rejection, """{"token":"challenge","options":["captcha"]}""");
             if (authorization is not null && network.RejectedAnonymousSends < network.RejectAnonymousSends)
@@ -560,6 +607,8 @@ public sealed class ServiceMessagingPipelineTests
             CancellationToken cancellationToken = default)
         {
             var payload = SealedSenderV2SentMessage.Parse(body.Span);
+            network.GroupSends.Add((timestamp, online, urgent,
+                payload.Recipients.Values.SelectMany(recipient => recipient.Devices).Select(target => target.DeviceId).ToArray()));
             if (authorization.Header == "group-send-token")
             {
                 var token = GroupSendFullToken.Deserialize(Convert.FromBase64String(authorization.Value!));

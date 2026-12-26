@@ -340,7 +340,7 @@ public sealed class SignalServiceMessageSender
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var distributions = await ShareSenderKeyAsync(distributionId, working, timestamp, options,
+                var distributions = await ShareSenderKeyAsync(distributionId, working, options,
                     individualAccess, cancellationToken).ConfigureAwait(false);
                 foreach (var failure in distributions.OfType<SendMessageResult.Failure>())
                 {
@@ -358,7 +358,7 @@ public sealed class SignalServiceMessageSender
                     sessions = await account.LoadActiveSessionsAsync(working, clock.GetUtcNow()).ConfigureAwait(false);
                     var destinations = sessions.Keys.Order().ToArray();
                     var shared = await account.GetSenderKeySharedWithAsync(distributionId).ConfigureAwait(false);
-                    if (working.Any(recipient => !destinations.Any(address => address.Name == recipient.ToString())) ||
+                    if (working.Any(recipient => !sessions.ContainsKey(recipient.ToProtocolAddress(Primary))) ||
                         destinations.Any(address => !shared.Contains(address)))
                         continue;
                     encrypted = await cipher.EncryptForGroupLockedAsync(distributionId, destinations,
@@ -821,7 +821,7 @@ public sealed class SignalServiceMessageSender
     }
 
     private async Task<IReadOnlyList<SendMessageResult>> ShareSenderKeyAsync(Guid distributionId, IReadOnlyCollection<ServiceId> recipients,
-        ulong timestamp, ServiceSendOptions options, Func<ServiceId, SealedSenderAccess?>? authorize, CancellationToken token)
+        ServiceSendOptions options, Func<ServiceId, SealedSenderAccess?>? authorize, CancellationToken token)
     {
         ServiceId[] needingKey;
         SenderKeyDistributionMessage distribution;
@@ -829,11 +829,8 @@ public sealed class SignalServiceMessageSender
         {
             var sessions = await account.LoadActiveSessionsAsync(recipients, clock.GetUtcNow()).ConfigureAwait(false);
             var shared = await account.GetSenderKeySharedWithAsync(distributionId).ConfigureAwait(false);
-            needingKey = recipients.Where(recipient =>
-            {
-                var addresses = sessions.Keys.Where(address => address.Name == recipient.ToString()).ToArray();
-                return addresses.Length == 0 || addresses.Any(address => !shared.Contains(address));
-            }).ToArray();
+            needingKey = recipients.Where(recipient => !sessions.ContainsKey(recipient.ToProtocolAddress(Primary)) ||
+                sessions.Keys.Any(address => address.Name == recipient.ToString() && !shared.Contains(address))).ToArray();
             if (needingKey.Length == 0)
                 return [];
             distribution = await new SignalGroupSessionBuilder(account).CreateAsync(local.ToProtocolAddress(device), distributionId)
@@ -841,6 +838,7 @@ public sealed class SignalServiceMessageSender
         }
 
         var body = new Content { SenderKeyDistributionMessage = ByteString.CopyFrom(distribution.Serialize()) };
+        ulong timestamp = NowTimestamp();
         var results = new List<SendMessageResult>(needingKey.Length);
         bool story = options.Story && options.GroupId is null;
         var sends = needingKey.Select(recipient => (Recipient: recipient, Access: authorize?.Invoke(recipient))).ToArray();
@@ -848,7 +846,7 @@ public sealed class SignalServiceMessageSender
         foreach (var (recipient, access) in sends)
         {
             var result = await SendEnvelopeAsync(recipient, timestamp, EnvelopeContent.Encrypted(body, ContentHint.Implicit, options.GroupId),
-                options with { Access = access, Story = story, Progress = null },
+                options with { Access = access, Story = story, Online = false, Progress = null },
                 token, distributionId).ConfigureAwait(false);
             results.Add(result);
         }

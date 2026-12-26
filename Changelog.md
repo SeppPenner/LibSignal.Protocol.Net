@@ -7,6 +7,8 @@ Change history
 
   Add replaceable service account stores, session and sender-key message pipelines, linked-device transcripts, sealed sender, device reconciliation, and retry receipts. Exercise the pipelines with in-process clients.
 
+  Queue sender-key distributions with a fresh timestamp and restore missing primary sessions before group fan-out.
+
   Add Groups v2 encrypted mutations, snapshot and history decryption, signed change verification, group avatar uploads, endorsement processing, and local change application and reconciliation.
 
   Add account registration and linking workflows, device-name encryption, prekey refresh, number-change preparation, and helpers for username links, encrypted profiles, contact discovery and PIN recovery.

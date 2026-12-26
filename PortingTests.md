@@ -462,7 +462,7 @@ The script retains the existing review entries by source path and function.
 | `test_unsealed_send` | ported | `LiveSignalTests.OriginalSingleMessageReplies` checks authenticated encrypted delivery, its exact body and original status, mismatch, retry and challenge variants. |
 | `test_sync_send` | ported | `LiveSignalTests.OriginalSingleMessageReplies` routes to the linked sender identity with the original payload and response variants. |
 | `test_story` | ported | `LiveSignalTests.OriginalMultiRecipientReplies` checks the multi-recipient story query, content type, binary body, and status and recipient mismatches. |
-| `test_group_send` | ported | `LiveSignalTests.OriginalMultiRecipientReplies` checks the exact group token, binary body, group errors and successful response recipient lists. |
+| `test_group_send` | ported | `LiveSignalTests.OriginalMultiRecipientReplies` checks the exact group token, request path, binary body and empty success response. |
 | `test_get_upload_form` | ported | `LiveSignalTests.OriginalAttachmentUploadReplies` checks the original authenticated GET, exact HTTP location, CDN, key, headers and 413 and 500 responses. `CdnEndpointTests.Endpoint` checks that HTTP locations still use the configured HTTPS CDN. |
 
 ### `rust/net/chat/src/ws/profiles.rs`
