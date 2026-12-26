@@ -765,10 +765,10 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `min_heap_ordering` | open | Body comparison pending. |
-| `min_heap_extend_peek_empty` | open | Body comparison pending. |
-| `min_kv_queue_ordering` | open | Body comparison pending. |
-| `min_kv_queue_extend_peek_empty` | open | Body comparison pending. |
+| `min_heap_ordering` | covered | `RoutePriorityReferenceTests.OriginalMinimumRouteQueue` checks the original 10, 20, 1 and 2 priorities are attempted as 1, 2, 10 and 20 and the exhausted race reports failure. |
+| `min_heap_extend_peek_empty` | covered | `RoutePriorityReferenceTests.OriginalMinimumRouteQueue` checks the route queue starts empty, surfaces both original priority 2 items before 3, and drains the remaining priorities. |
+| `min_kv_queue_ordering` | covered | `RoutePriorityReferenceTests.OriginalMinimumRouteQueue` checks the original four priorities keep their associated payloads through ordered removal and exhaustion. |
+| `min_kv_queue_extend_peek_empty` | covered | `RoutePriorityReferenceTests.OriginalMinimumRouteQueue` checks the original three smallest key and payload pairs and retains both entries with priority 5. |
 
 ### `rust/net/infra/src/utils/oneshot_broadcast.rs`
 
