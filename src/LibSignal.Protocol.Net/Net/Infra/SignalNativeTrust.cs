@@ -43,12 +43,16 @@ internal static class SignalNativeTrust
     private static readonly Lazy<AsymmetricKeyParameter[]> DistrustedKeys =
         new(() => DistrustedSpkis.Select(PublicKeyFactory.CreateKey).ToArray());
 
-    internal static bool Validate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
+    internal static bool Validate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors) =>
+        ValidateChain(certificate, chain, errors, DistrustedHashes, DistrustedKeys);
+
+    internal static bool ValidateChain(X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors,
+        byte[][] distrustedHashes, Lazy<AsymmetricKeyParameter[]> distrustedKeys)
     {
         if (errors != SslPolicyErrors.None || certificate is null || chain is null)
             return false;
         foreach (X509ChainElement element in chain.ChainElements)
-            if (IsDistrusted(element.Certificate, DistrustedHashes, DistrustedKeys))
+            if (IsDistrusted(element.Certificate, distrustedHashes, distrustedKeys))
                 return false;
         return true;
     }

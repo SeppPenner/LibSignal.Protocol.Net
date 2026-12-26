@@ -88,6 +88,48 @@ public sealed class ServiceTrustTests
         Assert.IsFalse(SignalNativeTrust.IsDistrusted(cleanRoot, hashes, keys));
     }
 
+    /// <summary>Rejects a locally generated blocked signer with either the full chain or only its leaf.</summary>
+    [TestMethod]
+    public void RejectedIssuerCannotAuthorizeLeaf()
+    {
+        using ECDsa rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa blockedKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa subjectKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using var root = Authority("CN=Fixture Root", rootKey).CreateSelfSigned(now.AddMinutes(-10), now.AddHours(1));
+        using var authority = Authority("CN=Fixture Intermediate", blockedKey).Create(root, now.AddMinutes(-5),
+            now.AddMinutes(40), [1]);
+        using var issuer = authority.CopyWithPrivateKey(blockedKey);
+        var subject = new CertificateRequest("CN=localhost", subjectKey, HashAlgorithmName.SHA256);
+        using var leaf = subject.Create(issuer, now.AddMinutes(-1), now.AddMinutes(20), [2]);
+        byte[] blocked = blockedKey.ExportSubjectPublicKeyInfo();
+        byte[][] hashes = [SHA256.HashData(blocked)];
+        var keys = new Lazy<AsymmetricKeyParameter[]>(() => [PublicKeyFactory.CreateKey(blocked)]);
+
+        using var fullChain = NewChain();
+        fullChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        fullChain.ChainPolicy.CustomTrustStore.Add(root);
+        fullChain.ChainPolicy.ExtraStore.Add(issuer);
+        Assert.IsTrue(fullChain.Build(leaf));
+        Assert.HasCount(3, fullChain.ChainElements);
+        Assert.IsFalse(SignalNativeTrust.ValidateChain(leaf, fullChain, SslPolicyErrors.None, hashes, keys));
+
+        using var omittedIssuer = NewChain();
+        omittedIssuer.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        omittedIssuer.ChainPolicy.CustomTrustStore.Add(root);
+        Assert.IsFalse(omittedIssuer.Build(leaf));
+        Assert.HasCount(1, omittedIssuer.ChainElements);
+        Assert.IsFalse(SignalNativeTrust.ValidateChain(leaf, omittedIssuer, SslPolicyErrors.None, hashes, keys));
+
+        static CertificateRequest Authority(string name, ECDsa key)
+        {
+            var request = new CertificateRequest(name, key, HashAlgorithmName.SHA256);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+            return request;
+        }
+    }
+
     /// <summary>Checks that retiring each Signal root leaves the other roots available.</summary>
     [TestMethod]
     [DataRow(false, false)]
