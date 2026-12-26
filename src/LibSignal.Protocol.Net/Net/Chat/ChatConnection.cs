@@ -500,7 +500,37 @@ public sealed partial class ChatConnection : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref stopped, 1) == 0)
-            await stop.CancelAsync().ConfigureAwait(false);
+        {
+            try
+            {
+                await CloseOutputAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+            }
+        }
         await completion.ConfigureAwait(false);
+    }
+
+    private async Task CloseOutputAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        try
+        {
+            await write.WaitAsync(deadline.Token).ConfigureAwait(false);
+            try
+            {
+                await socket.CloseOutputAsync(deadline.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                write.Release();
+            }
+        }
+        catch (Exception error) when (error is IOException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The receive loop still needs to release the connection if the close frame could not be sent.
+        }
     }
 }

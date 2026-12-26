@@ -184,6 +184,11 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
     public ValueTask SendAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken = default) =>
         socket.SendAsync(message, WebSocketMessageType.Binary, true, cancellationToken);
 
+    internal Task CloseOutputAsync(CancellationToken cancellationToken) =>
+        socket.State is WebSocketState.Open or WebSocketState.CloseReceived
+            ? socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cancellationToken)
+            : Task.CompletedTask;
+
     /// <inheritdoc/>
     public async ValueTask<EnclaveFrame> ReceiveAsync(CancellationToken cancellationToken = default)
     {

@@ -854,19 +854,19 @@ The script retains the existing review entries by source path and function.
 |---|---|---|
 | `sends_requests_and_receives_responses` | ported | `LiveSignalTests.OriginalChatRequestReplies` checks the three exact paths and request IDs, full request metadata, response headers, missing body and matching response routing. |
 | `receives_incoming_server_requests_and_responds` | ported | `LiveSignalTests.OriginalIncomingChatRequests` checks all three arbitrary server requests and their exact response envelopes, including IDs and canonical reasons. |
-| `send_error_if_server_disconnected_before_response` | open | Body comparison pending. |
+| `send_error_if_server_disconnected_before_response` | ported | `ChatCloseAndHealthTests.OriginalLocalCloseWithRequest` checks local closure with a pending request. `LiveSignalTests.OriginalChatCloseCodes` checks the original normal remote close while a response is pending. |
 | `request_succeeds_even_if_followed_immediately_by_close` | ported | `LiveSignalTests.OriginalReplyBeforeClose` writes the original reply immediately before the close frame and verifies the request succeeds and the close is still recorded. |
-| `disconnects_server_on_client_disconnect` | open | Body comparison pending. |
-| `client_disconnect_twice` | open | Body comparison pending. |
+| `disconnects_server_on_client_disconnect` | ported | `ChatCloseAndHealthTests.OriginalChatLocalClose` receives the original normal WebSocket close on the peer after disconnect. |
+| `client_disconnect_twice` | ported | `ChatCloseAndHealthTests.OriginalChatLocalClose` disconnects the same connection twice and verifies it stays closed and rejects a later request. |
 | `send_failure_causes_disconnect` | open | Body comparison pending. |
-| `sends_listener_close_on_remote_disconnect` | open | Body comparison pending. |
-| `is_not_connected_after_remote_close` | open | Body comparison pending. |
+| `sends_listener_close_on_remote_disconnect` | ported | `ChatCloseAndHealthTests.OriginalChatListenerClose` starts listening before the remote close and verifies the event stream and connection completion report the same close. |
+| `is_not_connected_after_remote_close` | ported | `ChatCloseAndHealthTests.OriginalChatListenerClose` verifies the closed connection and a rejected subsequent request after the normal remote close. |
 | `websocket_close_code_maps_to_correct_error` | ported | `LiveSignalTests.OriginalChatCloseCodes` checks codes 4401, 4409, 1000 and 4499 remain available in the original exception and map to the expected public failure kind. |
 | `continues_on_invalid_incoming_message` | ported | `LiveSignalTests.OriginalInvalidChatFrames` sends each of the five exact malformed messages and confirms the following GET / request with ID 555 arrives and can be acknowledged. |
 | `request_id_wraps_around` | ported | `LiveSignalTests.OriginalChatIdWrap` checks consecutive requests use ulong.MaxValue and present zero IDs and verifies both replies correlate even in reverse order. |
 | `listener_panic_on_receive_incoming` | not applicable | Panics inside the Rust worker-owned event callback. ChatConnection publishes events to a managed async enumerable. Application exceptions during consumption do not run inside the receive worker. |
 | `listener_panic_during_task_panic_doesnt_abort` | not applicable | Tests a Rust listener panic during task unwinding and verifies that a second panic does not abort. Managed async enumeration has no worker-owned Rust listener or panic unwinding. |
-| `reports_alerts_and_the_server_timestamp` | open | Body comparison pending. |
+| `reports_alerts_and_the_server_timestamp` | ported | `ChatCloseAndHealthTests.OriginalChatUpgradeNotifications` checks the original four combinations of alerts and timestamp, event order and count, and unrelated headers. |
 | `send_after_ws_close_returns_proper_error` | ported | `LiveSignalTests.OriginalChatCloseCodes` starts a later send after the connection closes and checks it throws the same classified disconnect cause. |
 | `connection_close_with_in_flight_request` | ported | `LiveSignalTests.OriginalChatCloseCodes` closes the peer with a request still pending, preserves the original close code and checks the same error is reported to the pending request and on Completion. |
 | `connection_close_if_no_response_for_x_seconds` | open | Body comparison pending. |

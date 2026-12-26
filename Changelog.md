@@ -23,6 +23,8 @@ Change history
 
   Deliver server-initiated chat requests with a response callback. Preserve absent bodies and the peer's close classification for subsequent sends.
 
+  Send a normal WebSocket close on local chat disconnect before releasing the transport.
+
   Require a Self recipient when completing message backup validation. Verify frame identity, completion and global chat item ordering in both backup processing modes.
 
   Complete forced prekey rotation and persist pending PNI maintenance across partial uploads. Support the separate gRPC key uploads through the existing keys API.
