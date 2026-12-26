@@ -272,26 +272,26 @@ The script retains the existing review entries by source path and function.
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
 | `allowed_size_slices_are_sorted` | open | Body comparison pending. |
-| `padding_roundtrip` | open | Body comparison pending. |
+| `padding_roundtrip` | ported | `SignalGrpcServiceTests.OriginalProfilePaddingRoundTrip` checks three independently seeded inputs at every size from zero through three complete 255-byte blocks, including the mandatory extra padding byte or block. |
 | `test_tuple_hash` | open | Body comparison pending. |
 | `etag_test_vectors` | open | Body comparison pending. |
 | `successful_roundtrip` | open | Body comparison pending. |
 | `android_test_vector` | open | Body comparison pending. |
 | `profile_v2_test_vector` | open | Body comparison pending. |
-| `test_profile_decode_invalid_protobuf` | open | Body comparison pending. |
-| `test_profile_decode_empty_encrypted_profile` | open | Body comparison pending. |
-| `test_profile_decode_zero_padded` | open | Body comparison pending. |
-| `test_profile_decode_padding_too_big` | open | Body comparison pending. |
-| `test_profile_decode_invalid_padding_byte` | open | Body comparison pending. |
-| `test_profile_decode_too_small_for_tag` | open | Body comparison pending. |
-| `test_profile_decode_too_small_for_nonce` | open | Body comparison pending. |
-| `test_profile_decode_failed_decryption` | open | Body comparison pending. |
-| `test_profile_decode_aci_is_bound` | open | Body comparison pending. |
-| `test_profile_decode_v1_failed_decryption` | open | Body comparison pending. |
-| `test_profile_decode_v1_invalid_utf8` | open | Body comparison pending. |
-| `test_profile_decode_v1_invalid_boolean` | open | Body comparison pending. |
-| `test_profile_decode_v1_field_too_short_for_length` | open | Body comparison pending. |
-| `test_profile_decode_v1_field_too_short_for_claimed_length` | open | Body comparison pending. |
+| `test_profile_decode_invalid_protobuf` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` authenticates and decrypts the original thirteen 0xff bytes and checks the protobuf-specific decode failure. |
+| `test_profile_decode_empty_encrypted_profile` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` authenticates an empty encrypted payload and checks its missing-padding diagnostic. |
+| `test_profile_decode_zero_padded` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` checks the original [1,2,3,0] payload fails specifically on zero padding. |
+| `test_profile_decode_padding_too_big` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` checks the original four-byte payload claiming 255 padding bytes. |
+| `test_profile_decode_invalid_padding_byte` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` checks [1,2,255,2] fails because its claimed padding contains a mismatched byte. |
+| `test_profile_decode_too_small_for_tag` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` rejects the original three-byte frame before looking for its tag. |
+| `test_profile_decode_too_small_for_nonce` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` adds a valid tag to the original two-byte frame and checks nonce length is the reason for rejection. |
+| `test_profile_decode_failed_decryption` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` inverts every byte of the valid encrypted profile and checks authentication failure. |
+| `test_profile_decode_aci_is_bound` | ported | `SignalGrpcServiceTests.OriginalV2ProfileErrors` substitutes the original 0xbd account bytes and checks the profile tag fails verification. |
+| `test_profile_decode_v1_failed_decryption` | ported | `SignalGrpcServiceTests.OriginalV1ProfileFieldErrors` inverts the ciphertext for each of the five legacy fields independently and checks the named field authentication failure. |
+| `test_profile_decode_v1_invalid_utf8` | ported | `SignalGrpcServiceTests.OriginalV1ProfileFieldErrors` authenticates the original 0xff input padded to each maximum legacy string bucket and checks the named UTF-8 failure. |
+| `test_profile_decode_v1_invalid_boolean` | ported | `SignalGrpcServiceTests.OriginalLegacyBooleanAndLength` checks the original encrypted 0xff value fails the boolean validation. |
+| `test_profile_decode_v1_field_too_short_for_length` | ported | `SignalGrpcServiceTests.OriginalLegacyBooleanAndLength` puts the original one-byte payment plaintext in both profile versions and checks its missing-length diagnosis. |
+| `test_profile_decode_v1_field_too_short_for_claimed_length` | ported | `SignalGrpcServiceTests.OriginalLegacyBooleanAndLength` authenticates the original 4-byte length field claiming 1,024 missing bytes and checks both profile versions report it. |
 
 ### `rust/net/chat/src/grpc/profiles.rs`
 

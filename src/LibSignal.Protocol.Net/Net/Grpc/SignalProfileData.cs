@@ -43,10 +43,7 @@ internal static class SignalProfileData
                 AboutEmoji = profile.AboutEmoji, AvatarUrl = profile.AvatarUrl ?? "",
                 PhoneNumberSharing = profile.PhoneNumberSharing!.Value,
             };
-            byte[] plaintext = data.ToByteArray();
-            byte padding = (byte)(PaddingBlockSize - plaintext.Length % PaddingBlockSize);
-            Array.Resize(ref plaintext, plaintext.Length + padding);
-            plaintext.AsSpan(^padding).Fill(padding);
+            byte[] plaintext = PadV2(data.ToByteArray());
             var encrypted = EncodeV2(aci, rawKey, plaintext, RandomNumberGenerator.GetBytes(NonceSize));
             var request = new Profile.SetProfileRequest
             {
@@ -110,10 +107,11 @@ internal static class SignalProfileData
         byte[] rawKey = key.Serialize();
         try
         {
-            string[] name = DecodeLegacyString(rawKey, response.Name).Split('\0', 2);
-            byte[] sharing = DecodeLegacy(rawKey, response.PhoneNumberSharing);
+            string[] name = DecodeLegacyString(rawKey, response.Name, nameof(response.Name)).Split('\0', 2);
+            byte[] sharing = DecodeLegacy(rawKey, response.PhoneNumberSharing, nameof(response.PhoneNumberSharing));
             var profile = new SignalProfile(name[0], name.Length == 2 ? name[1] : "",
-                DecodeLegacyString(rawKey, response.About), DecodeLegacyString(rawKey, response.AboutEmoji),
+                DecodeLegacyString(rawKey, response.About, nameof(response.About)),
+                DecodeLegacyString(rawKey, response.AboutEmoji, nameof(response.AboutEmoji)),
                 response.AvatarUrl.Length == 0 ? null : response.AvatarUrl,
                 sharing switch { [] => null, [0] => false, [1] => true, _ => throw new SignalProfileDecodeException("Invalid phone number sharing flag.") },
                 DecodePayment(rawKey, response.PaymentAddress), Array.AsReadOnly(account.BadgeIds.ToArray()));
@@ -178,6 +176,29 @@ internal static class SignalProfileData
         }
     }
 
+    internal static byte[] PadV2(ReadOnlySpan<byte> plaintext)
+    {
+        byte padding = (byte)(PaddingBlockSize - plaintext.Length % PaddingBlockSize);
+        var buffer = new byte[plaintext.Length + padding];
+        plaintext.CopyTo(buffer);
+        buffer.AsSpan(^padding).Fill(padding);
+        return buffer;
+    }
+
+    internal static ReadOnlySpan<byte> UnpadV2(ReadOnlySpan<byte> padded)
+    {
+        if (padded.IsEmpty)
+            throw new SignalProfileDecodeException("Missing profile padding.");
+        int padding = padded[^1];
+        if (padding == 0)
+            throw new SignalProfileDecodeException("The profile declares zero padding.");
+        if (padding > padded.Length)
+            throw new SignalProfileDecodeException("The profile is shorter than its declared padding.");
+        if (padded[^padding..].ContainsAnyExcept((byte)padding))
+            throw new SignalProfileDecodeException("The profile contains an invalid padding byte.");
+        return padded[..^padding];
+    }
+
     private static byte[] DecodeV2(Aci aci, ReadOnlySpan<byte> key, ReadOnlySpan<byte> encrypted)
     {
         if (encrypted.Length < MacSize)
@@ -194,10 +215,7 @@ internal static class SignalProfileData
             if (ciphertextAndNonce.Length < NonceSize)
                 throw new SignalProfileDecodeException("Profile ciphertext is too short for its nonce.");
             byte[] padded = TransformCtr(keys[..32], ciphertextAndNonce[^NonceSize..], ciphertextAndNonce[..^NonceSize].ToArray());
-            int padding = padded.Length == 0 ? 0 : padded[^1];
-            if (padding == 0 || padding > padded.Length || padded.AsSpan(padded.Length - padding).ContainsAnyExcept((byte)padding))
-                throw new SignalProfileDecodeException("Invalid profile padding.");
-            return padded[..^padding];
+            return UnpadV2(padded).ToArray();
         }
         finally
         {
@@ -281,12 +299,12 @@ internal static class SignalProfileData
         return EncodeLegacy(key, input, 582);
     }
 
-    private static byte[] DecodeLegacy(ReadOnlySpan<byte> key, ByteString ciphertext)
+    private static byte[] DecodeLegacy(ReadOnlySpan<byte> key, ByteString ciphertext, string field)
     {
         if (ciphertext.IsEmpty)
             return [];
         if (ciphertext.Length < LegacyOverhead)
-            throw new SignalProfileDecodeException("Truncated legacy profile field.");
+            throw new SignalProfileDecodeException($"Truncated legacy profile field {field}.");
         try
         {
             return Aes256Gcm.Decrypt(ciphertext.Span[Aes256Gcm.NonceSize..^Aes256Gcm.TagSize], key,
@@ -294,20 +312,20 @@ internal static class SignalProfileData
         }
         catch (CryptographicException error)
         {
-            throw new SignalProfileDecodeException("Legacy profile field authentication failed.", error);
+            throw new SignalProfileDecodeException($"Legacy profile field {field} authentication failed.", error);
         }
     }
 
-    private static string DecodeLegacyString(ReadOnlySpan<byte> key, ByteString ciphertext)
+    private static string DecodeLegacyString(ReadOnlySpan<byte> key, ByteString ciphertext, string field)
     {
-        byte[] plaintext = DecodeLegacy(key, ciphertext);
+        byte[] plaintext = DecodeLegacy(key, ciphertext, field);
         try
         {
             return Utf8.GetString(plaintext.AsSpan().TrimEnd((byte)0));
         }
         catch (DecoderFallbackException error)
         {
-            throw new SignalProfileDecodeException("Invalid UTF-8 in a legacy profile field.", error);
+            throw new SignalProfileDecodeException($"Invalid UTF-8 in legacy profile field {field}.", error);
         }
     }
 
@@ -315,12 +333,12 @@ internal static class SignalProfileData
     {
         if (ciphertext.IsEmpty)
             return null;
-        ReadOnlySpan<byte> plaintext = DecodeLegacy(key, ciphertext);
+        ReadOnlySpan<byte> plaintext = DecodeLegacy(key, ciphertext, "PaymentAddress");
         if (plaintext.Length < 4)
             throw new SignalProfileDecodeException("Missing profile payment address length.");
         uint length = BinaryPrimitives.ReadUInt32LittleEndian(plaintext);
         if (length > plaintext.Length - 4)
-            throw new SignalProfileDecodeException("Truncated profile payment address.");
+            throw new SignalProfileDecodeException($"Truncated profile payment address. Expected {length} bytes and received {plaintext.Length - 4}.");
         return length == 0 ? null : ByteString.CopyFrom(plaintext.Slice(4, (int)length));
     }
 }
