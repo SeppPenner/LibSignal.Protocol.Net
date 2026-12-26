@@ -15,6 +15,8 @@ Change history
 
   Report a closed delivery connection as an I/O failure when acknowledging a chat message. Keep the acknowledgement bound to the original connection.
 
+  Reject further reflector tunnel I/O after a nonbinary message. Classify upgrade failures returned by the reflector as transport failures.
+
   Require a Self recipient when completing message backup validation. Verify frame identity, completion and global chat item ordering in both backup processing modes.
 
   Complete forced prekey rotation and persist pending PNI maintenance across partial uploads. Support the separate gRPC key uploads through the existing keys API.

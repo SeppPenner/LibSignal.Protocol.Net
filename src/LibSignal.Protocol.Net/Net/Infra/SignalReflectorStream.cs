@@ -36,9 +36,16 @@ internal sealed class SignalReflectorStream(SignalWebSocket socket, IPAddress? l
         };
         Uri uri = front.Address("wss", "");
         var outer = new SignalSockets(options, [], fixedAddress: address);
-        SignalWebSocket connected = await SignalWebSocket.ConnectSingleAsync(uri,
-            outer.CreateHandler(new SignalCensorshipRoutes.Route(front), uri), options, headers, token, keepAlive: false).ConfigureAwait(false);
-        return new SignalReflectorStream(connected, outer.LocalAddress);
+        try
+        {
+            SignalWebSocket connected = await SignalWebSocket.ConnectSingleAsync(uri,
+                outer.CreateHandler(new SignalCensorshipRoutes.Route(front), uri), options, headers, token, keepAlive: false).ConfigureAwait(false);
+            return new SignalReflectorStream(connected, outer.LocalAddress);
+        }
+        catch (SignalUpgradeException error)
+        {
+            throw new IOException("The reflector proxy rejected its WebSocket upgrade.", error);
+        }
     }
 
     /// <inheritdoc/>
@@ -86,6 +93,11 @@ internal sealed class SignalReflectorStream(SignalWebSocket socket, IPAddress? l
             remaining = remaining[count..];
             return count;
         }
+        catch (InvalidDataException)
+        {
+            failed = true;
+            throw;
+        }
         catch (Exception error) when (error is IOException or WebSocketException)
         {
             failed = true;
@@ -119,9 +131,19 @@ internal sealed class SignalReflectorStream(SignalWebSocket socket, IPAddress? l
     }
 
     /// <inheritdoc/>
-    public override void Flush() { }
+    public override void Flush()
+    {
+        if (failed)
+            throw new IOException("The reflector stream has failed.");
+    }
+
     /// <inheritdoc/>
-    public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public override Task FlushAsync(CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
+        return failed ? Task.FromException(new IOException("The reflector stream has failed.")) : Task.CompletedTask;
+    }
     /// <inheritdoc/>
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     /// <inheritdoc/>

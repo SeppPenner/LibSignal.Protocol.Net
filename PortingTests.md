@@ -733,11 +733,11 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `raw_reflector_success_test` | open | Body comparison pending. |
-| `upgrade_failure_maps_to_proxy_protocol` | open | Body comparison pending. |
-| `text_frame_rejected` | open | Body comparison pending. |
-| `writes_larger_than_frame_cap_are_chunked` | open | Body comparison pending. |
-| `stream_is_poisoned_after_error` | open | Body comparison pending. |
+| `raw_reflector_success_test` | ported | `ReflectorStreamTests.OriginalReflectorExchange` checks the original path, both authorities and both exact binary payloads over localhost TLS. |
+| `upgrade_failure_maps_to_proxy_protocol` | ported | `ReflectorStreamTests.OriginalReflectorUpgradeFailure` returns the original HTTP 403 and checks that it is surfaced as reflector tunnel failure rather than a chat rejection. |
+| `text_frame_rejected` | ported | `ReflectorStreamTests.OriginalReflectorTextPoisoning` reads the exact unexpected text frame and receives an InvalidDataException. |
+| `writes_larger_than_frame_cap_are_chunked` | ported | `ReflectorStreamTests.OriginalReflectorFrameLimit` sends the original 64-KiB plus 100-byte payload and checks the exact two binary messages required by managed Stream.WriteAsync. |
+| `stream_is_poisoned_after_error` | ported | `ReflectorStreamTests.OriginalReflectorTextPoisoning` checks subsequent read, write and flush operations all fail immediately after the invalid frame, with valid data already pending. |
 
 ### `rust/net/infra/src/tcp_ssl/proxy/socks.rs`
 
