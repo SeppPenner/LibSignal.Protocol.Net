@@ -983,7 +983,7 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 3,059 unit and 84 interop
+Debug and Release each build with zero warnings and pass 3,062 unit and 84 interop
 cases with zero skips. The production inventory lists 232 ported files, 142 intentional replacements
 and eight inapplicable files. The test inventory lists 51 ported
 files, three intentional replacements and six inapplicable files. Ported rows identify
@@ -1141,9 +1141,9 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/payments/Currency.java` | intentionally replaced | `MobileCoin` exposes the currency code and precision. Fiat formatting uses the currency culture's own symbol and minor-unit precision. |
 | `api/payments/CurrencyConversion.kt` | ported | `CurrencyConversion` and `CurrencyConversionResponse` carry the base, rates and timestamp. |
 | `api/payments/CurrencyConversions.kt` | ported | `CurrencyConversion` and `CurrencyConversionResponse` carry the base, rates and timestamp. |
-| `api/payments/Formatter.java` | ported | `CurrencyFormatting`, `CurrencyFormatOptions` and `MobileCoin.Format` expose locale, grouping, symbol and rounding behavior. |
-| `api/payments/FormatterOptions.java` | ported | `CurrencyFormatting`, `CurrencyFormatOptions` and `MobileCoin.Format` expose locale, grouping, symbol and rounding behavior. |
-| `api/payments/Money.java` | ported | `MobileCoin` uses an arbitrary-precision signed picomob value and exposes exact arithmetic, local encoding and checked transaction conversion. |
+| `api/payments/Formatter.java` | ported | `CurrencyFormatting.FormatFiat` sets the currency symbol and precision from the currency culture. `MobileCoin.Format` groups amounts and applies the optional sign, space and code after half-even rounding. Both apply the absolute-value and fractional-digit options. |
+| `api/payments/FormatterOptions.java` | ported | `CurrencyFormatOptions` carries locale, sign, spacing, unit and fractional-digit settings with the original defaults. Formatting clamps the requested precision to the currency range. |
+| `api/payments/Money.java` | ported | `MobileCoin` stores signed picomob values as `BigInteger`, preserves the `MOB:` storage encoding and plain backup decimals, and checks the unsigned transaction range. Its value-type operators, comparisons and parser cover the MobileCoin variant, including canonical zero by value. |
 | `api/payments/PaymentsConstants.java` | ported | `PaymentsConstants` defines the entropy length, recovery word count and compact display precision. Storage validation uses the same entropy length. |
 | `api/payments/UnsupportedCurrencyException.java` | not applicable | The pinned tree has no caller of this exception. Managed fiat formatting accepts a currency culture. |
 | `api/profiles/AvatarUploadParams.java` | ported | Stage 9b avatar upload form and fields. |
@@ -1416,11 +1416,11 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/NetworkResultTest.kt` | intentionally replaced | `ServiceTransportTests` checks the four result cases, propagation, mapping, chaining and cancellation. The Android callbacks apply to its Kotlin observer API. |
 | `api/payments/FiatFormatterTest.java` | ported | `MobileCoinTests.FormatsFiat` covers the four USD formatting fixtures. |
 | `api/payments/MobileCoinFormatterTest.java` | ported | `MobileCoinTests.FormatsMobileCoin` checks the upstream grouping, sign, unit, spacing and fractional rounding. The two Java formatting entry points share one managed entry point. |
-| `api/payments/MoneyTest_MobileCoin_add.java` | ported | `MobileCoinTests` covers picomob storage, plain decimal round trips, signs, comparison, arithmetic and range checks. Java reference identity and assertion-exception checks use managed value equality and `FormatException`. |
-| `api/payments/MoneyTest_MobileCoin_comparators.java` | ported | `MobileCoinTests` covers picomob storage, plain decimal round trips, signs, comparison, arithmetic and range checks. Java reference identity and assertion-exception checks use managed value equality and `FormatException`. |
-| `api/payments/MoneyTest_MobileCoin_subtract.java` | ported | `MobileCoinTests` covers picomob storage, plain decimal round trips, signs, comparison, arithmetic and range checks. Java reference identity and assertion-exception checks use managed value equality and `FormatException`. |
-| `api/payments/MoneyTest_MobileCoin_sum.java` | ported | `MobileCoinTests` covers picomob storage, plain decimal round trips, signs, comparison, arithmetic and range checks. Java reference identity and assertion-exception checks use managed value equality and `FormatException`. |
-| `api/payments/MoneyTest_MobileCoin.java` | ported | `MobileCoinTests` covers picomob storage, plain decimal round trips, signs, comparison, arithmetic and range checks. Java reference identity and assertion-exception checks use managed value equality and `FormatException`. |
+| `api/payments/MoneyTest_MobileCoin_add.java` | ported | `MobileCoinTests.AddsAndSubtracts` checks each of the six addition operands and results. |
+| `api/payments/MoneyTest_MobileCoin_comparators.java` | ported | `MobileCoinTests.SortsAndCompares` checks both sort directions using the original 1 and 2 values. |
+| `api/payments/MoneyTest_MobileCoin_subtract.java` | ported | `MobileCoinTests.AddsAndSubtracts` checks each of the six subtraction operands and results. |
+| `api/payments/MoneyTest_MobileCoin_sum.java` | ported | `MobileCoinTests.Sums` checks empty, single, positive and mixed-sign sums by value. |
+| `api/payments/MoneyTest_MobileCoin.java` | ported | `MobileCoinTests` checks both exact encodings, round trips, signed limits, equality and parser outcomes. The function ledger identifies each method and the two JVM reference identity cases with no managed counterpart. |
 | `api/push/PushTransportDetailsTest.kt` | ported | `ServicePaddingTests.MessagePadding` checks each upstream boundary through 239 bytes and unpadding. |
 | `api/push/ServiceIdTests.kt` | ported | All seven text and binary test methods run against Android-compatible service identifier parsing. |
 | `api/services/DonationsServiceTest.kt` | ported | `DonationsServiceTests` checks the three permit forwards and the failed provider. Managed `DonationsApiTests` covers subscription success, HTTP 403 and the permit-free refresh via direct tasks. |
@@ -1460,5 +1460,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 18 | 40 | 21 | 160 |
-| `Android src/test` | 727 | 62 | 62 | 10 | 593 |
+| `Android src/test` | 727 | 71 | 132 | 12 | 512 |
 <!-- /upstream-test-totals -->

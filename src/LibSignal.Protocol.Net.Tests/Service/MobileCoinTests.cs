@@ -84,8 +84,12 @@ public sealed class MobileCoinTests
         Assert.AreEqual(positive, positive.Abs());
         Assert.AreEqual(zero, zero.Abs());
         Assert.AreEqual(negative, -positive);
-        Assert.AreEqual(positive.GetHashCode(), MobileCoin.FromAmount(1).GetHashCode());
-        Assert.AreNotEqual(positive, MobileCoin.FromAmount(10));
+        MobileCoin anotherOne = MobileCoin.FromAmount(1);
+        MobileCoin ten = MobileCoin.FromAmount(10);
+        Assert.AreEqual(positive, anotherOne);
+        Assert.AreEqual(positive.GetHashCode(), anotherOne.GetHashCode());
+        Assert.AreNotEqual(positive, ten);
+        Assert.AreNotEqual(positive.GetHashCode(), ten.GetHashCode());
         Assert.AreEqual("MOB", MobileCoin.CurrencyCode);
         Assert.AreEqual(12, MobileCoin.Precision);
     }
@@ -97,6 +101,7 @@ public sealed class MobileCoinTests
     [DataRow("1000", "1000")]
     [DataRow("0.001", "0.001")]
     [DataRow("1.00001", "1.00001")]
+    [DataRow("1234.5", "1234.5")]
     [DataRow("1234.50", "1234.5")]
     [DataRow("1234567.890987654321", "1234567.890987654321")]
     [DataRow("-1234567.890987654321", "-1234567.890987654321")]
@@ -106,7 +111,9 @@ public sealed class MobileCoinTests
     {
         MobileCoin amount = MobileCoin.ParseAmount(input);
         Assert.AreEqual(canonical, amount.ToAmountString());
-        Assert.AreEqual(amount, MobileCoin.ParseAmount(canonical));
+        MobileCoin decoded = MobileCoin.ParseAmount(canonical);
+        Assert.AreEqual(amount, decoded);
+        Assert.AreEqual(canonical, decoded.ToAmountString());
         Assert.AreEqual(amount, MobileCoin.Parse(amount.Serialize()));
         Assert.AreEqual(amount.Serialize(), amount.ToString());
     }
@@ -116,6 +123,8 @@ public sealed class MobileCoinTests
     public void PicomobEncodingAndUInt64Limits()
     {
         Assert.AreEqual("MOB:-1000324560000000", MobileCoin.FromAmount(-1000.32456m).Serialize());
+        Assert.AreEqual("MOB:-1000324560000000", MobileCoin.FromAmount(-1000.32456m).ToString());
+        Assert.AreEqual("-1000.32456", MobileCoin.FromAmount(-1000.32456m).ToAmountString());
         Assert.AreEqual(MobileCoin.Zero, MobileCoin.Parse("MOB:0000000000000000"));
         Assert.AreEqual(MobileCoin.Zero, new MobileCoin(BigInteger.Zero));
         Assert.AreEqual(new MobileCoin(352324325232123456), MobileCoin.FromAmount(352324.325232123456m));
@@ -125,9 +134,11 @@ public sealed class MobileCoinTests
         Assert.AreEqual("10376293.541461622784", new MobileCoin(0x9000000000000000UL).ToAmountString());
         Assert.AreEqual(0x9000000000000000UL, new MobileCoin(0x9000000000000000UL).ToUInt64());
         Assert.AreEqual("MOB:18446744073709551615", MobileCoin.MaxValue.Serialize());
+        Assert.AreEqual("18446744073709551615", new MobileCoin(ulong.MaxValue).PicoMob.ToString(CultureInfo.InvariantCulture));
         Assert.AreEqual(ulong.MaxValue, MobileCoin.MaxValue.ToUInt64());
         var over = MobileCoin.ParseAmount("18446744.073709551616");
         Assert.AreEqual("MOB:18446744073709551616", over.Serialize());
+        Assert.AreEqual("18446744073709551616", over.PicoMob.ToString(CultureInfo.InvariantCulture));
         Assert.ThrowsExactly<OverflowException>(() => over.ToUInt64());
         Assert.ThrowsExactly<OverflowException>(() => MobileCoin.FromAmount(-1).ToUInt64());
     }
@@ -146,7 +157,7 @@ public sealed class MobileCoinTests
     [DataRow("10376293.0000000000001")]
     [DataRow("-10376293.0000000000001")]
     public void RejectsPrecisionLoss(string value) =>
-        Assert.ThrowsExactly<ArithmeticException>(() => MobileCoin.ParseAmount(value));
+        Assert.ThrowsExactly<ArithmeticException>(() => MobileCoin.FromAmount(decimal.Parse(value, CultureInfo.InvariantCulture)));
 
     /// <summary>Checks the upstream MobileCoin grouping, signs, options and rounding.</summary>
     [TestMethod]

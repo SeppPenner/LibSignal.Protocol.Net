@@ -2453,117 +2453,117 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `givenAFiatCurrency_whenIFormatWithDefaultOptions_thenIExpectADefaultFormattedString` | open | Body comparison pending. |
-| `givenANegative_whenIFormatWithAlwaysPositive_thenIExpectPositive` | open | Body comparison pending. |
-| `givenALargeFiatCurrency_whenIFormatWithDefaultOptions_thenIExpectGrouping` | open | Body comparison pending. |
-| `givenAFiatCurrency_whenIFormatWithoutUnit_thenIExpectAStringWithoutUnit` | open | Body comparison pending. |
+| `givenAFiatCurrency_whenIFormatWithDefaultOptions_thenIExpectADefaultFormattedString` | covered | `MobileCoinTests.FormatsFiat` checks $100.00 in en-US. |
+| `givenANegative_whenIFormatWithAlwaysPositive_thenIExpectPositive` | covered | `MobileCoinTests.FormatsFiat` checks that -100 with the absolute option renders $100.00. |
+| `givenALargeFiatCurrency_whenIFormatWithDefaultOptions_thenIExpectGrouping` | covered | `MobileCoinTests.FormatsFiat` checks $1,000.00. |
+| `givenAFiatCurrency_whenIFormatWithoutUnit_thenIExpectAStringWithoutUnit` | covered | `MobileCoinTests.FormatsFiat` checks 1.00 with the currency symbol disabled. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/payments/MobileCoinFormatterTest.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `givenAMoneyCurrency_whenIFormatWithDefaultOptions_thenIExpectADefaultFormattedString` | open | Body comparison pending. |
-| `givenALargeMoneyCurrency_whenIFormatWithDefaultOptions_thenIExpectGrouping` | open | Body comparison pending. |
-| `givenANegative_whenIFormatWithAlwaysPositive_thenIExpectPositive` | open | Body comparison pending. |
-| `givenAnAmount_whenIFormatWithoutSpaceBeforeUnit_thenIExpectNoSpaceBeforeUnit` | open | Body comparison pending. |
-| `givenAnAmount_whenIFormatWithoutUnit_thenIExpectNoSpaceBeforeUnit` | open | Body comparison pending. |
-| `givenAnAmount_whenIFormatWithAlwaysPrefixSign_thenIExpectSignOnPositiveValues` | open | Body comparison pending. |
-| `givenAMoneyCurrency_whenIToStringWithDefaultOptions_thenIExpectADefaultFormattedString` | open | Body comparison pending. |
-| `givenAnAmount_whenIToStringWithAlwaysPrefixSign_thenIExpectSignOnPositiveValues` | open | Body comparison pending. |
-| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf4_thenIExpectRoundingAndTruncating` | open | Body comparison pending. |
-| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf5_thenIExpectToSee5Places` | open | Body comparison pending. |
-| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf5ButFewerActual_thenIExpectToSeeFewerPlaces` | open | Body comparison pending. |
+| `givenAMoneyCurrency_whenIFormatWithDefaultOptions_thenIExpectADefaultFormattedString` | covered | `MobileCoinTests.FormatsMobileCoin` checks 1 MOB in en-US. |
+| `givenALargeMoneyCurrency_whenIFormatWithDefaultOptions_thenIExpectGrouping` | covered | `MobileCoinTests.FormatsMobileCoin` checks -1,000 MOB. |
+| `givenANegative_whenIFormatWithAlwaysPositive_thenIExpectPositive` | covered | `MobileCoinTests.FormatsMobileCoin` checks that -100 with the absolute option renders 100 MOB. |
+| `givenAnAmount_whenIFormatWithoutSpaceBeforeUnit_thenIExpectNoSpaceBeforeUnit` | covered | `MobileCoinTests.FormatsMobileCoin` checks 100MOB. |
+| `givenAnAmount_whenIFormatWithoutUnit_thenIExpectNoSpaceBeforeUnit` | covered | `MobileCoinTests.FormatsMobileCoin` checks 100 with the currency code disabled. |
+| `givenAnAmount_whenIFormatWithAlwaysPrefixSign_thenIExpectSignOnPositiveValues` | covered | `MobileCoinTests.FormatsMobileCoin` checks +100 MOB. |
+| `givenAMoneyCurrency_whenIToStringWithDefaultOptions_thenIExpectADefaultFormattedString` | covered | `MobileCoinTests.FormatsMobileCoin` checks 1 MOB through the common managed formatting entry point. |
+| `givenAnAmount_whenIToStringWithAlwaysPrefixSign_thenIExpectSignOnPositiveValues` | covered | `MobileCoinTests.FormatsMobileCoin` checks +1 MOB. |
+| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf4_thenIExpectRoundingAndTruncating` | covered | `MobileCoinTests.FormatsMobileCoin` rounds 1.1234567 to 1.1235 MOB. |
+| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf5_thenIExpectToSee5Places` | covered | `MobileCoinTests.FormatsMobileCoin` rounds 1.1234507 to 1.12345 MOB. |
+| `givenAnAmount_whenIToStringWithMaximumFractionalDigitsOf5ButFewerActual_thenIExpectToSeeFewerPlaces` | covered | `MobileCoinTests.FormatsMobileCoin` checks 1.120003 renders as 1.12 MOB. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `create_zero` | open | Body comparison pending. |
-| `create_positive` | open | Body comparison pending. |
-| `create_negative` | open | Body comparison pending. |
-| `toString_format` | open | Body comparison pending. |
-| `toAmountString_format` | open | Body comparison pending. |
-| `toAmountString_format_roundValuesUsePlainDecimalNotScientificNotation` | open | Body comparison pending. |
-| `backupSerialization_decimalStringRoundTrips` | open | Body comparison pending. |
-| `currency` | open | Body comparison pending. |
-| `equality` | open | Body comparison pending. |
-| `inequality` | open | Body comparison pending. |
-| `negate` | open | Body comparison pending. |
-| `abs` | open | Body comparison pending. |
-| `require_cast` | open | Body comparison pending. |
-| `serialize_negative` | open | Body comparison pending. |
-| `parse_negative` | open | Body comparison pending. |
-| `parseOrThrow` | open | Body comparison pending. |
-| `parse_zero` | open | Body comparison pending. |
-| `parse_fail_empty` | open | Body comparison pending. |
-| `parse_fail_null` | open | Body comparison pending. |
-| `parse_fail_unknown_currency` | open | Body comparison pending. |
-| `parse_fail_no_value` | open | Body comparison pending. |
-| `parse_fail_too_many_parts` | open | Body comparison pending. |
-| `parseOrThrowOrThrow_fail_empty` | open | Body comparison pending. |
-| `parseOrThrowOrThrow_fail_null` | open | Body comparison pending. |
-| `parseOrThrowOrThrow_fail_unknown_currency` | open | Body comparison pending. |
-| `parseOrThrowOrThrow_fail_no_value` | open | Body comparison pending. |
-| `parseOrThrowOrThrow_fail_too_many_parts` | open | Body comparison pending. |
-| `from_big_integer_picoMobileCoin` | open | Body comparison pending. |
-| `from_big_integer_picoMobileCoin_zero` | open | Body comparison pending. |
-| `from_very_large_big_integer_picoMobileCoin` | open | Body comparison pending. |
-| `to_picoMob_bigInteger` | open | Body comparison pending. |
-| `precision_loss_on_creation` | open | Body comparison pending. |
-| `precision_loss_on_creation_negative` | open | Body comparison pending. |
-| `from_picoMob` | open | Body comparison pending. |
-| `to_picoMob` | open | Body comparison pending. |
-| `from_large_picoMob` | open | Body comparison pending. |
-| `from_large_negative` | open | Body comparison pending. |
-| `to_large_picoMob` | open | Body comparison pending. |
-| `from_maximum_picoMob` | open | Body comparison pending. |
-| `from_maximum_picoMob_and_back` | open | Body comparison pending. |
-| `large_mobile_coin_value_exceeding_64_bits` | open | Body comparison pending. |
-| `large_mobile_coin_value_exceeding_64_bits_toPicoMobUint64_failure` | open | Body comparison pending. |
-| `negative_to_pico_mob_uint64` | open | Body comparison pending. |
-| `greater_than` | open | Body comparison pending. |
-| `less_than` | open | Body comparison pending. |
-| `zero_constant` | open | Body comparison pending. |
-| `to_zero` | open | Body comparison pending. |
-| `max_long_value` | open | Body comparison pending. |
+| `create_zero` | covered | `MobileCoinTests.SignsAndCurrency` checks that zero has neither sign. |
+| `create_positive` | covered | `MobileCoinTests.SignsAndCurrency` checks that 1 is positive and is never negative. |
+| `create_negative` | covered | `MobileCoinTests.SignsAndCurrency` checks that -1 is negative and is never positive. |
+| `toString_format` | ported | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks the exact MOB:-1000324560000000 string from -1000.32456. |
+| `toAmountString_format` | ported | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks the exact plain decimal -1000.32456. |
+| `toAmountString_format_roundValuesUsePlainDecimalNotScientificNotation` | covered | `MobileCoinTests.PlainDecimalAndStoredEncoding` checks 1, 10, 1000, 0.001 and the suppression of the trailing zero in 1234.50. |
+| `backupSerialization_decimalStringRoundTrips` | ported | `MobileCoinTests.PlainDecimalAndStoredEncoding` round-trips the seven original values and checks the decoded canonical text. |
+| `currency` | covered | `MobileCoinTests.SignsAndCurrency` checks MOB and precision 12, which are static on the managed amount type. |
+| `equality` | ported | `MobileCoinTests.SignsAndCurrency` checks value and hash equality of independently constructed amounts of 1. |
+| `inequality` | ported | `MobileCoinTests.SignsAndCurrency` checks distinct values and hash codes for 1 and 10. |
+| `negate` | covered | `MobileCoinTests.SignsAndCurrency` checks that negation of 1 yields -1. |
+| `abs` | covered | `MobileCoinTests.SignsAndCurrency` checks the zero, positive and negative magnitudes. JVM reference identity has no counterpart for the managed amount struct. |
+| `require_cast` | not applicable | Checks reference identity after downcasting the Java Money base class to MobileCoin. The managed amount is a value type with no Money base class or downcast. |
+| `serialize_negative` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks exact negative picomob storage encoding. |
+| `parse_negative` | covered | `MobileCoinTests.PlainDecimalAndStoredEncoding` round-trips the stored -1000.32456 value. |
+| `parseOrThrow` | covered | `MobileCoinTests.PlainDecimalAndStoredEncoding` round-trips -123.6323 with the managed throwing parser. |
+| `parse_zero` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks the value from MOB:0000000000000000 against the zero amount. The managed amount is a value type. |
+| `parse_fail_empty` | covered | `MobileCoinTests.RejectsStoredAmount` rejects the empty string with FormatException. |
+| `parse_fail_null` | covered | `MobileCoinTests.RejectsStoredAmount` rejects a null string with FormatException. |
+| `parse_fail_unknown_currency` | covered | `MobileCoinTests.RejectsStoredAmount` rejects XYZ:123 with FormatException. |
+| `parse_fail_no_value` | covered | `MobileCoinTests.RejectsStoredAmount` rejects MOB without the separator and amount with FormatException. |
+| `parse_fail_too_many_parts` | covered | `MobileCoinTests.RejectsStoredAmount` rejects MOB:1:2 with FormatException. |
+| `parseOrThrowOrThrow_fail_empty` | covered | `MobileCoinTests.RejectsStoredAmount` rejects the empty string. The managed parser throws FormatException directly, without a checked-exception adapter. |
+| `parseOrThrowOrThrow_fail_null` | covered | `MobileCoinTests.RejectsStoredAmount` rejects a null string. The managed parser throws FormatException directly, without a checked-exception adapter. |
+| `parseOrThrowOrThrow_fail_unknown_currency` | covered | `MobileCoinTests.RejectsStoredAmount` rejects XYZ:123. The managed parser throws FormatException directly, without a checked-exception adapter. |
+| `parseOrThrowOrThrow_fail_no_value` | covered | `MobileCoinTests.RejectsStoredAmount` rejects MOB without the separator and amount. The managed parser throws FormatException directly, without a checked-exception adapter. |
+| `parseOrThrowOrThrow_fail_too_many_parts` | covered | `MobileCoinTests.RejectsStoredAmount` rejects MOB:1:2. The managed parser throws FormatException directly, without a checked-exception adapter. |
+| `from_big_integer_picoMobileCoin` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks the equality of 352324.325232123456 coins and 352324325232123456 picomob. |
+| `from_big_integer_picoMobileCoin_zero` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks that a zero BigInteger produces the zero amount. |
+| `from_very_large_big_integer_picoMobileCoin` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks the exact same fixture, 352324325232123456 picomob, as from_big_integer_picoMobileCoin. |
+| `to_picoMob_bigInteger` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks 21324.325232 as BigInteger 21324325232000000. |
+| `precision_loss_on_creation` | ported | `MobileCoinTests.RejectsPrecisionLoss` throws ArithmeticException when constructing 10376293.0000000000001. |
+| `precision_loss_on_creation_negative` | ported | `MobileCoinTests.RejectsPrecisionLoss` throws ArithmeticException when constructing -10376293.0000000000001. |
+| `from_picoMob` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` converts 1234567890987654321 picomob to 1234567.890987654321 coins. |
+| `to_picoMob` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks 1234567890987654321 as a UInt64 transaction amount. |
+| `from_large_picoMob` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks 0x9000000000000000 decodes to 10376293.541461622784. |
+| `from_large_negative` | covered | `MobileCoinTests.PlainDecimalAndStoredEncoding` checks the exact negative decimal -1234567.890987654321. |
+| `to_large_picoMob` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` preserves the full unsigned value 0x9000000000000000. |
+| `from_maximum_picoMob` | ported | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks the raw 18446744073709551615 digits at UInt64.MaxValue. |
+| `from_maximum_picoMob_and_back` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks that the maximum amount converts back to UInt64.MaxValue. |
+| `large_mobile_coin_value_exceeding_64_bits` | ported | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks the raw 18446744073709551616 digits above UInt64.MaxValue. |
+| `large_mobile_coin_value_exceeding_64_bits_toPicoMobUint64_failure` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks OverflowException for 18446744.073709551616 coins. |
+| `negative_to_pico_mob_uint64` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks OverflowException for -1 coin. |
+| `greater_than` | covered | `MobileCoinTests.SortsAndCompares` checks positive, negative, equal and reverse ordering for greater-than. |
+| `less_than` | covered | `MobileCoinTests.SortsAndCompares` checks positive, negative, equal and reverse ordering for less-than. |
+| `zero_constant` | covered | `MobileCoinTests.SignsAndCurrency` checks that construction from zero equals MobileCoin.Zero. |
+| `to_zero` | not applicable | The sole assertion is JVM reference identity of the singleton returned by Money.toZero. The managed MobileCoin struct exposes the zero value as MobileCoin.Zero. |
+| `max_long_value` | covered | `MobileCoinTests.PicomobEncodingAndUInt64Limits` checks the exact MOB:18446744073709551615 stored encoding of MobileCoin.MaxValue. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin_add.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `add_0` | open | Body comparison pending. |
-| `add_1_rhs` | open | Body comparison pending. |
-| `add_1_lhs` | open | Body comparison pending. |
-| `add_2` | open | Body comparison pending. |
-| `add_fraction` | open | Body comparison pending. |
-| `add_negative_fraction` | open | Body comparison pending. |
+| `add_0` | covered | `MobileCoinTests.AddsAndSubtracts` checks 0 + 0 = 0. |
+| `add_1_rhs` | covered | `MobileCoinTests.AddsAndSubtracts` checks 0 + 1 = 1. |
+| `add_1_lhs` | covered | `MobileCoinTests.AddsAndSubtracts` checks 1 + 0 = 1. |
+| `add_2` | covered | `MobileCoinTests.AddsAndSubtracts` checks 1 + 1 = 2. |
+| `add_fraction` | covered | `MobileCoinTests.AddsAndSubtracts` checks 1 + 2.2 = 3.2. |
+| `add_negative_fraction` | covered | `MobileCoinTests.AddsAndSubtracts` checks -5.2 + 1 = -4.2. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin_comparators.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `sort_ascending` | open | Body comparison pending. |
-| `sort_descending` | open | Body comparison pending. |
+| `sort_ascending` | covered | `MobileCoinTests.SortsAndCompares` sorts [2, 1] to [1, 2]. |
+| `sort_descending` | covered | `MobileCoinTests.SortsAndCompares` sorts [1, 2] to [2, 1]. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin_subtract.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `subtract_0` | open | Body comparison pending. |
-| `subtract_1_rhs` | open | Body comparison pending. |
-| `subtract_1_lhs` | open | Body comparison pending. |
-| `subtract_2` | open | Body comparison pending. |
-| `subtract_fraction` | open | Body comparison pending. |
-| `subtract_negative_fraction` | open | Body comparison pending. |
+| `subtract_0` | covered | `MobileCoinTests.AddsAndSubtracts` checks 0 - 0 = 0. |
+| `subtract_1_rhs` | covered | `MobileCoinTests.AddsAndSubtracts` checks 0 - 1 = -1. |
+| `subtract_1_lhs` | covered | `MobileCoinTests.AddsAndSubtracts` checks 1 - 0 = 1. |
+| `subtract_2` | covered | `MobileCoinTests.AddsAndSubtracts` checks 1 - 1 = 0. |
+| `subtract_fraction` | covered | `MobileCoinTests.AddsAndSubtracts` checks 2.2 - 1 = 1.2. |
+| `subtract_negative_fraction` | covered | `MobileCoinTests.AddsAndSubtracts` checks 1 - (-5.2) = 6.2. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/payments/MoneyTest_MobileCoin_sum.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `sum_empty_list` | open | Body comparison pending. |
-| `sum_1` | open | Body comparison pending. |
-| `sum_2` | open | Body comparison pending. |
-| `sum_negatives` | open | Body comparison pending. |
+| `sum_empty_list` | covered | `MobileCoinTests.Sums` checks empty -> 0 by value. |
+| `sum_1` | covered | `MobileCoinTests.Sums` checks [1] -> 1 by value. |
+| `sum_2` | covered | `MobileCoinTests.Sums` checks [1, 2] -> 3 by value. |
+| `sum_negatives` | covered | `MobileCoinTests.Sums` checks [1, -2] -> -1 by value. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/push/PushTransportDetailsTest.kt`
 
