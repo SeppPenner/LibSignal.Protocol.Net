@@ -23,10 +23,11 @@ internal sealed class LocalSignalWebSocket : IDisposable
 {
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
     private readonly X509Certificate2 certificate;
-    private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+    private readonly CancellationTokenSource timeout;
 
-    internal LocalSignalWebSocket()
+    internal LocalSignalWebSocket(TimeSpan? timeout = null)
     {
+        this.timeout = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(15));
         using RSA rsa = RSA.Create(2048);
         var request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var names = new SubjectAlternativeNameBuilder();

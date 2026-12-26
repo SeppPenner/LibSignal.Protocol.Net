@@ -1263,9 +1263,9 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/util/StreamDetails.java` | intentionally replaced | Managed attachment and profile upload methods take a stream with typed content metadata and use .NET stream disposal. |
 | `api/util/UsernameExtensions.kt` | intentionally replaced | `Username` parses and exposes the nickname and discriminator and handles the dot delimiter. |
 | `api/util/Usernames.kt` | intentionally replaced | `Username` parses and exposes the nickname and discriminator and handles the dot delimiter. |
-| `api/websocket/HealthMonitor.kt` | ported | The service adapter supplies lifecycle states, request timeouts, health callbacks, delivery and acknowledgements over `ChatConnection`. |
-| `api/websocket/SignalWebSocket.kt` | ported | The service adapter supplies lifecycle states, request timeouts, health callbacks, delivery and acknowledgements over `ChatConnection`. |
-| `api/websocket/WebSocketConnectionState.java` | ported | The service adapter supplies lifecycle states, request timeouts, health callbacks, delivery and acknowledgements over `ChatConnection`. |
+| `api/websocket/HealthMonitor.kt` | ported | The service adapter observes transport closure, maps health callbacks, preserves queue-empty ordering, and binds acknowledgements to the connection that received each message. SignalWebSocket shares an in-flight connection attempt across queued senders. |
+| `api/websocket/SignalWebSocket.kt` | ported | The service adapter observes transport closure, maps health callbacks, preserves queue-empty ordering, and binds acknowledgements to the connection that received each message. SignalWebSocket shares an in-flight connection attempt across queued senders. |
+| `api/websocket/WebSocketConnectionState.java` | ported | The service adapter observes transport closure, maps health callbacks, preserves queue-empty ordering, and binds acknowledgements to the connection that received each message. SignalWebSocket shares an in-flight connection attempt across queued senders. |
 | `api/websocket/WebSocketFactory.java` | intentionally replaced | The managed service socket accepts an injected asynchronous connection factory returning a `ChatConnection`. |
 | `api/websocket/WebSocketUnavailableException.java` | intentionally replaced | Managed transport disconnects and upgrade failures report connection status through the chat and service exceptions. |
 | `internal/crypto/AttachmentDigest.kt` | ported | The attachment encryptor and uploader expose the exact transmitted SHA-256 digest and optional incremental MAC. |
@@ -1363,7 +1363,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `internal/websocket/DefaultErrorMapper.java` | intentionally replaced | Managed endpoint status and response mapping uses `ServiceResponseMapper`, typed errors and the opt-in `NetworkResult<T>` wrapper. |
 | `internal/websocket/DefaultResponseMapper.java` | intentionally replaced | Managed endpoint status and response mapping uses `ServiceResponseMapper`, typed errors and the opt-in `NetworkResult<T>` wrapper. |
 | `internal/websocket/ErrorMapper.java` | intentionally replaced | Managed endpoint status and response mapping uses `ServiceResponseMapper`, typed errors and the opt-in `NetworkResult<T>` wrapper. |
-| `internal/websocket/LibSignalChatConnection.kt` | ported | The service adapter supplies lifecycle states, request timeouts, health callbacks, delivery and acknowledgements over `ChatConnection`. |
+| `internal/websocket/LibSignalChatConnection.kt` | ported | The service adapter observes transport closure, maps health callbacks, preserves queue-empty ordering, and binds acknowledgements to the connection that received each message. SignalWebSocket shares an in-flight connection attempt across queued senders. |
 | `internal/websocket/LibSignalResponseExtension.kt` | intentionally replaced | Managed endpoint status and response mapping uses `ServiceResponseMapper`, typed errors and the opt-in `NetworkResult<T>` wrapper. |
 | `internal/websocket/ResponseMapper.java` | intentionally replaced | Managed endpoint status and response mapping uses `ServiceResponseMapper`, typed errors and the opt-in `NetworkResult<T>` wrapper. |
 | `internal/websocket/WebSocketConnection.kt` | intentionally replaced | The managed service socket accepts an injected asynchronous connection factory returning a `ChatConnection`. |
@@ -1460,5 +1460,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 109 | 53 | 22 | 55 |
-| `Android src/test` | 727 | 478 | 209 | 13 | 27 |
+| `Android src/test` | 727 | 487 | 219 | 17 | 4 |
 <!-- /upstream-test-totals -->

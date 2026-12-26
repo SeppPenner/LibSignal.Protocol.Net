@@ -27,7 +27,7 @@ namespace LibSignal.Protocol.Net.Tests.Service;
 
 /// <summary>Exercises service WebSocket listeners and lifecycle races.</summary>
 [TestClass]
-public sealed class ServiceWebSocketLifecycleTests
+public sealed partial class ServiceWebSocketLifecycleTests
 {
     /// <summary>Checks state ordering through a connection and a simultaneous burst of waiting requests.</summary>
     [TestMethod]
@@ -434,6 +434,10 @@ public sealed class ServiceWebSocketLifecycleTests
         var error = await Assert.ThrowsExactlyAsync<ChatDisconnectedException>(() => pending);
         Assert.AreEqual(failure, error.Kind);
         await ExpectAsync(listener, State.Disconnected);
+        var after = await Assert.ThrowsExactlyAsync<ChatDisconnectedException>(() =>
+            socket.ReadMessageBatchAsync(1, TimeSpan.FromSeconds(1), (_, _) =>
+                throw new AssertFailedException("Expected the existing interruption."), first.Token));
+        Assert.AreEqual(failure, after.Kind);
         Assert.AreEqual(1, connections);
         var dead = await Assert.ThrowsExactlyAsync<IOException>(() => message.AcknowledgeAsync(200, first.Token));
         Assert.AreEqual("The delivery connection closed.", dead.Message);
@@ -462,7 +466,7 @@ public sealed class ServiceWebSocketLifecycleTests
         });
         await using var socket = new SignalWebSocket(token => Connect(fake, token), true, timeProvider: clock);
         await socket.ConnectAsync(fake.Token);
-        var timeout = TimeSpan.FromSeconds(5);
+        var timeout = TimeSpan.FromMilliseconds(10);
         Task pending = socket.ReadMessageBatchAsync(1, timeout, (_, _) =>
             throw new AssertFailedException("Expected a read timeout."), fake.Token);
         clock.Advance(timeout);

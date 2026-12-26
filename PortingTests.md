@@ -2747,27 +2747,27 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `orderOfStatesOnSuccessfulConnect` | open | Body comparison pending. |
-| `orderOfStatesOnConnectionFailure` | open | Body comparison pending. |
-| `orderOfStatesOnConnectAndDisconnect` | open | Body comparison pending. |
-| `orderOfStatesOnDisconnectFailure` | open | Body comparison pending. |
-| `keepAliveSuccess` | open | Body comparison pending. |
-| `keepAliveFailure` | open | Body comparison pending. |
-| `keepAliveConnectionFailure` | open | Body comparison pending. |
-| `connectionInterruptedTest` | open | Body comparison pending. |
-| `isConnectedDirectlyReflectsConnectionInfo` | open | Body comparison pending. |
-| `isConnectedDirectlyFalseForProxiedRoute` | open | Body comparison pending. |
-| `onServerTimestampForwardsToHealthMonitor` | open | Body comparison pending. |
-| `regressionTestReadRequestThrowsOnDisconnect` | open | Body comparison pending. |
-| `readRequest reports 4409 when the server displaced the connection` | open | Body comparison pending. |
-| `readRequest reports a plain close for other interruptions` | open | Body comparison pending. |
-| `readRequestDoesTimeOut` | open | Body comparison pending. |
-| `incomingRequests` | open | Body comparison pending. |
-| `regressionTestDisconnectWhileConnecting` | open | Body comparison pending. |
-| `regressionTestSendWhileConnecting` | open | Body comparison pending. |
-| `testSendFailsWhenConnectionFails` | open | Body comparison pending. |
-| `regressionTestSendAfterConnectionFutureCompletesButBeforeStateUpdates` | open | Body comparison pending. |
-| `testQueueLargeNumberOfRequestsWhileConnecting` | open | Body comparison pending. |
-| `sendRequestSuspend logs libsignal request failures without a stack trace` | open | Body comparison pending. |
-| `sendRequestSuspend logs unexpected failures with a stack trace` | open | Body comparison pending. |
-| `sendRequest logs libsignal request failures without a stack trace` | open | Body comparison pending. |
+| `orderOfStatesOnSuccessfulConnect` | covered | `ServiceWebSocketLifecycleTests.StateOrderAndQueuedRequests` checks the exact initial Disconnected, Connecting and Connected sequence and keeps the listener active. |
+| `orderOfStatesOnConnectionFailure` | covered | `ServiceWebSocketLifecycleTests.FailedConnectionAndRetry` checks the exact Disconnected, Connecting and Failed sequence after the simulated connection error. |
+| `orderOfStatesOnConnectAndDisconnect` | covered | `ServiceWebSocketLifecycleTests.StateOrderAndQueuedRequests` checks the original complete sequence through Disconnecting and Disconnected on both listeners, without ignoring the upstream flaky scenario. |
+| `orderOfStatesOnDisconnectFailure` | not applicable | Completes the injected native Java ChatConnection.disconnect future exceptionally and observes the Rx adapter's state translation. The managed WebSocket closes its own transport in DisposeAsync and has no separate Java/native disconnect completion callback. |
+| `keepAliveSuccess` | ported | `ServiceWebSocketLifecycleTests.OriginalKeepAlive` checks one health response for an anonymous HTTP 200 probe and no message error. |
+| `keepAliveFailure` | ported | `ServiceWebSocketLifecycleTests.OriginalKeepAlive` checks the original HTTP 400 and 500 responses each report one anonymous error and no successful probe. |
+| `keepAliveConnectionFailure` | ported | `ServiceWebSocketLifecycleTests.OriginalKeepAlive` withholds the probe response, advances the request deadline and checks Connected, Disconnecting and Disconnected, one peer shutdown and no health callbacks. |
+| `connectionInterruptedTest` | ported | `ServiceWebSocketLifecycleTests.OriginalDirectInterruption` checks a peer-initiated error observes Connected then Disconnected without any probe response or message error. |
+| `isConnectedDirectlyReflectsConnectionInfo` | ported | `ServiceWebSocketLifecycleTests.OriginalDirectInterruption` checks false before opening, true for the direct loopback connection and false after interruption. |
+| `isConnectedDirectlyFalseForProxiedRoute` | covered | `SignalInfrastructureTests.ProxiedChat` calls the service adapter on real loopback proxy routes, checks the transport is open and that IsConnectedDirectly is false. |
+| `onServerTimestampForwardsToHealthMonitor` | ported | `ServiceWebSocketLifecycleTests.OriginalKeepAlive` forwards the original 1234567890 timestamp to exactly one anonymous health callback. |
+| `regressionTestReadRequestThrowsOnDisconnect` | ported | `ServiceWebSocketLifecycleTests.OriginalReadDuringDisconnect` keeps a delivery read pending until explicit disconnect, then checks IOException. |
+| `readRequest reports 4409 when the server displaced the connection` | covered | `ServiceWebSocketLifecycleTests.ReadAndAcknowledgeAfterInterruption` checks close code 4409 is translated to ConnectedElsewhere during and after the interruption. |
+| `readRequest reports a plain close for other interruptions` | covered | `ServiceWebSocketLifecycleTests.OriginalDirectInterruption` checks close code 1011 produces a plain Closed I/O failure. `ReadAndAcknowledgeAfterInterruption` also checks normal code 1000. |
+| `readRequestDoesTimeOut` | covered | `ServiceWebSocketLifecycleTests.ReadTimeout` advances the original 10-ms delivery read deadline and checks TimeoutException and a surviving connection. |
+| `incomingRequests` | ported | `ServiceWebSocketLifecycleTests.OriginalIncomingRequests` checks msgA, msgB, queue-empty, msgC in order, sends exact 200 OK message acknowledgements, then checks that no further delivery is ready. |
+| `regressionTestDisconnectWhileConnecting` | covered | `ServiceTransportTests.DisconnectWhileConnecting` keeps the factory pending until explicitly disconnected and verifies the caller unblocks in Disconnected. |
+| `regressionTestSendWhileConnecting` | covered | `ServiceWebSocketLifecycleTests.StateOrderAndQueuedRequests` starts one request while the upgrade is held, completes the same attempt, and verifies its received response. |
+| `testSendFailsWhenConnectionFails` | covered | `ServiceWebSocketLifecycleTests.FailedConnectionAndRetry` keeps a request waiting during connection and checks the same IOException terminates the connection and request with no successful dispatch to the service. |
+| `regressionTestSendAfterConnectionFutureCompletesButBeforeStateUpdates` | open | The current queued-send tests cover before and after the upgrade. This upstream regression sends after the transport future completes and before the service publishes Connected. |
+| `testQueueLargeNumberOfRequestsWhileConnecting` | ported | `ServiceWebSocketLifecycleTests.OriginalLargeQueue` keeps all 100,000 original request paths pending before one upgrade, verifies each path arrives once and observes 100,000 complete original success replies. |
+| `sendRequestSuspend logs libsignal request failures without a stack trace` | not applicable | Inspects the installed Android logger for a warning from the coroutine sendRequestSuspend wrapper and verifies its JVM throwable argument is null. The managed async request path has no coroutine wrapper or Android warning callback. |
+| `sendRequestSuspend logs unexpected failures with a stack trace` | not applicable | Inspects the Android logger's throwable argument for an injected JVM IllegalStateException in the coroutine wrapper. The managed request leaves the exception on the task and does not use this logger. |
+| `sendRequest logs libsignal request failures without a stack trace` | not applicable | Inspects the warning emitted by the RxJava Single sendRequest wrapper after a native exception. Managed Task-based sends have no RxJava warning callback or throwable argument. |

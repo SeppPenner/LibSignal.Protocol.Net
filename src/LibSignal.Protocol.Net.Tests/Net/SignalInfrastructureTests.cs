@@ -211,7 +211,10 @@ public sealed class SignalInfrastructureTests
             if (first != connecting)
                 await first;
             await using var chat = await connecting;
-            Assert.AreEqual(200, (await chat.SendAsync(HttpMethod.Get, "/health", cancellationToken: service.Token)).StatusCode);
+            await using var adapter = new LibSignal.Service.WebSocket.SignalWebSocket(_ => Task.FromResult(chat), true);
+            await adapter.ConnectAsync(service.Token);
+            Assert.IsFalse(adapter.IsConnectedDirectly);
+            Assert.AreEqual(200, (await adapter.RequestAsync(HttpMethod.Get, "/health", cancellationToken: service.Token)).StatusCode);
             await server;
         }
         finally
