@@ -235,7 +235,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_create_login_receipt_credential` | open | Body comparison pending. |
+| `test_create_login_receipt_credential` | ported | `SignalGrpcServiceTests.OriginalLoginPurchaseReceipt` uses the original purchase timestamp and identifier, checks both levels across four providers, both incorrect levels and all six time failures. `OriginalPurchaseReceiptErrors` checks every original service error. |
 
 ### `rust/net/chat/src/grpc/messages.rs`
 
@@ -346,9 +346,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_product_configuration` | open | Body comparison pending. |
-| `test_get_product_configuration_malformed_cases` | open | Body comparison pending. |
-| `test_get_receipt_credential` | open | Body comparison pending. |
+| `test_get_product_configuration` | ported | `SignalGrpcServiceTests.OriginalPurchaseProductConfiguration` checks the full original XTS and USD configuration, all levels and prices, both platform fields, unsigned IDs and SEPA limit. |
+| `test_get_product_configuration_malformed_cases` | ported | `SignalGrpcServiceTests.OriginalPurchaseProductConfiguration` checks missing backup, missing Login, explicit zero badge duration and filtering both unrecognized payment methods. |
+| `test_get_receipt_credential` | ported | `SignalGrpcServiceTests.OriginalSubscriptionReceipt` checks the five original expiration outcomes and exact serialized credentials. `OriginalPurchaseReceiptErrors` checks all six original service errors, preserved charge details and anonymous requests. |
 
 ### `rust/net/chat/src/grpc/usernames.rs`
 
