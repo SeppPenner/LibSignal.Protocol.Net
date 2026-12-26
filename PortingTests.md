@@ -117,23 +117,23 @@ The script retains the existing review entries by source path and function.
 | `test_set_registration_recovery_password` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` supplies the already-derived password and checks the exact original bytes on the authenticated request. |
 | `test_set_registration_recovery_password_from_svr_key` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` passes the original SVR key and checks identical original derived values on the authenticated request. |
 | `test_set_discoverable_by_phone_number` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountSettings` checks both original discoverability values on authenticated requests. |
-| `test_generate_totp_key` | open | Body comparison pending. |
-| `test_generate_totp_key_invalid_responses` | open | Body comparison pending. |
-| `test_encrypted_metadata_literal_matches_fixed_seed_rng` | open | Body comparison pending. |
-| `test_confirm_totp_key` | open | Body comparison pending. |
-| `test_confirm_totp_key_invalid_responses` | open | Body comparison pending. |
-| `test_start_web_authn_registration` | open | Body comparison pending. |
-| `test_start_web_authn_registration_invalid_responses` | open | Body comparison pending. |
-| `test_finish_web_authn_registration` | open | Body comparison pending. |
-| `test_finish_web_authn_registration_invalid_responses` | open | Body comparison pending. |
-| `test_start_mfa_verification` | open | Body comparison pending. |
-| `test_finish_mfa_verification` | open | Body comparison pending. |
-| `test_list_mfa_keys` | open | Body comparison pending. |
-| `test_list_mfa_keys_invalid_responses` | open | Body comparison pending. |
-| `test_set_mfa_key_metadata` | open | Body comparison pending. |
-| `test_set_mfa_key_metadata_invalid_responses` | open | Body comparison pending. |
-| `test_remove_mfa_key` | open | Body comparison pending. |
-| `test_remove_mfa_key_invalid_responses` | open | Body comparison pending. |
+| `test_generate_totp_key` | ported | `SignalGrpcServiceTests.OriginalGrpcGenerateTotp` checks the exact original key and code-generation parameters and both server limit replies. |
+| `test_generate_totp_key_invalid_responses` | ported | `SignalGrpcServiceTests.OriginalGrpcGenerateTotp` checks missing response and parameters, the original uint maximum and zero timestep, and status 13 transport failure. |
+| `test_encrypted_metadata_literal_matches_fixed_seed_rng` | ported | `SignalGrpcServiceTests.OriginalEncryptedMfaMetadata` encrypts the original name and timestamp with the fixed SVR key and IV and matches the full 160-byte upstream literal. |
+| `test_confirm_totp_key` | ported | `SignalGrpcServiceTests.OriginalGrpcConfirmMfaKey` sends code 123456 and the original metadata ciphertext and checks key 17, failed verification and key limit. |
+| `test_confirm_totp_key_invalid_responses` | ported | `SignalGrpcServiceTests.OriginalGrpcConfirmMfaKey` checks the original absent TOTP response, key ID 128 and status 13 transport failure. |
+| `test_start_web_authn_registration` | ported | `SignalGrpcServiceTests.OriginalGrpcWebAuthnRegistrationStart` checks all five original results, two credential IDs, mixed and empty algorithm sets and the key limit. |
+| `test_start_web_authn_registration_invalid_responses` | ported | `SignalGrpcServiceTests.OriginalGrpcWebAuthnRegistrationStart` checks the original missing response, the two out-of-range algorithm IDs with no usable entry and status 13. |
+| `test_finish_web_authn_registration` | ported | `SignalGrpcServiceTests.OriginalGrpcConfirmMfaKey` sends the original attestation bytes, JSON and encrypted metadata and checks key 17, unsuccessful ceremony and limit. |
+| `test_finish_web_authn_registration_invalid_responses` | ported | `SignalGrpcServiceTests.OriginalGrpcConfirmMfaKey` checks the three original absent WebAuthn response, out-of-range ID and transport failure cases. |
+| `test_start_mfa_verification` | ported | `SignalGrpcServiceTests.OriginalGrpcMfaVerificationStart` checks both factors, each factor alone, missing credential IDs and neither, with the original challenge and five-second timeout. |
+| `test_finish_mfa_verification` | ported | `SignalGrpcServiceTests.OriginalGrpcMfaVerificationFinish` sends original code 123456 and empty-object WebAuthn JSON and checks success and failed verification respectively. |
+| `test_list_mfa_keys` | ported | `SignalGrpcServiceTests.OriginalGrpcListMfaKeys` checks all ten original valid list replies and per-entry errors, including the authenticated NUL and invalid UTF-8 metadata literals. |
+| `test_list_mfa_keys_invalid_responses` | ported | `SignalGrpcServiceTests.OriginalGrpcListMfaKeys` checks key ID 128 and status 13 without accepting a partial list. |
+| `test_set_mfa_key_metadata` | ported | `SignalGrpcServiceTests.OriginalGrpcMfaKeyChanges` sends the exact ciphertext with original IDs 17 and 100 and checks update and missing key. |
+| `test_set_mfa_key_metadata_invalid_responses` | ported | `SignalGrpcServiceTests.OriginalGrpcMfaKeyChanges` checks the original absent response and status 13 on the metadata update. |
+| `test_remove_mfa_key` | ported | `SignalGrpcServiceTests.OriginalGrpcMfaKeyChanges` removes original key 17 and accepts the empty success reply. |
+| `test_remove_mfa_key_invalid_responses` | ported | `SignalGrpcServiceTests.OriginalGrpcMfaKeyChanges` maps status 13 on removal of key 17 to the original transport failure. |
 | `test_get_entitlements` | ported | `SignalGrpcServiceTests.OriginalGrpcEntitlements` checks both ordered badges, original visibility and expiration values, backup level 200 and empty and malformed replies. |
 | `test_get_capabilities` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountCapabilities` checks all four authenticated capability replies, including unknown and unspecified enum values and a missing capability field. |
 | `test_answer_challenge` | ported | `SignalGrpcServiceTests.OriginalGrpcAccountChallenge` checks the original push acceptance and CAPTCHA rejection messages. |

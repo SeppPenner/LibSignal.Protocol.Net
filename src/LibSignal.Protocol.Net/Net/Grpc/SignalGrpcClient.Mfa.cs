@@ -123,13 +123,17 @@ public sealed partial class SignalGrpcClient
     }
 
     /// <summary>Confirms a pending TOTP key and stores encrypted metadata for it.</summary>
-    public async Task<MfaKeyId> ConfirmTotpKeyAsync(uint password, MfaMetadata metadata, SvrKey svrKey,
-        CancellationToken cancellationToken = default)
+    public Task<MfaKeyId> ConfirmTotpKeyAsync(uint password, MfaMetadata metadata, SvrKey svrKey,
+        CancellationToken cancellationToken = default) =>
+        ConfirmTotpKeyAsync(password, metadata, svrKey, RandomNumberGenerator.GetBytes(16), cancellationToken);
+
+    internal async Task<MfaKeyId> ConfirmTotpKeyAsync(uint password, MfaMetadata metadata, SvrKey svrKey,
+        ReadOnlyMemory<byte> iv, CancellationToken cancellationToken)
     {
         var response = await ConfirmTotpKeyAsync(new Account.ConfirmTotpKeyRequest
         {
             OneTimePassword = password,
-            MetadataCiphertext = EncryptMfaMetadata(metadata, svrKey),
+            MetadataCiphertext = EncryptMfaMetadata(metadata, svrKey, iv.Span),
         }, cancellationToken).ConfigureAwait(false);
         if (response.KeyConfirmed is { } confirmed)
             return ParseMfaKeyId(confirmed.KeyId);
@@ -156,14 +160,19 @@ public sealed partial class SignalGrpcClient
     }
 
     /// <summary>Registers a WebAuthn credential using the authenticator's original ceremony response.</summary>
-    public async Task<MfaKeyId> FinishWebAuthnRegistrationAsync(ReadOnlyMemory<byte> attestationObject, string collectedClientDataJson,
-        MfaMetadata metadata, SvrKey svrKey, CancellationToken cancellationToken = default)
+    public Task<MfaKeyId> FinishWebAuthnRegistrationAsync(ReadOnlyMemory<byte> attestationObject, string collectedClientDataJson,
+        MfaMetadata metadata, SvrKey svrKey, CancellationToken cancellationToken = default) =>
+        FinishWebAuthnRegistrationAsync(attestationObject, collectedClientDataJson, metadata, svrKey,
+            RandomNumberGenerator.GetBytes(16), cancellationToken);
+
+    internal async Task<MfaKeyId> FinishWebAuthnRegistrationAsync(ReadOnlyMemory<byte> attestationObject, string collectedClientDataJson,
+        MfaMetadata metadata, SvrKey svrKey, ReadOnlyMemory<byte> iv, CancellationToken cancellationToken)
     {
         var response = await FinishWebAuthnRegistrationAsync(new Account.FinishWebAuthnRegistrationRequest
         {
             AttestationObject = ByteString.CopyFrom(attestationObject.Span),
             CollectedClientDataJson = collectedClientDataJson,
-            MetadataCiphertext = EncryptMfaMetadata(metadata, svrKey),
+            MetadataCiphertext = EncryptMfaMetadata(metadata, svrKey, iv.Span),
         }, cancellationToken).ConfigureAwait(false);
         if (response.KeyConfirmed is { } confirmed)
             return ParseMfaKeyId(confirmed.KeyId);
@@ -227,13 +236,17 @@ public sealed partial class SignalGrpcClient
     }
 
     /// <summary>Replaces the encrypted metadata for a confirmed MFA key.</summary>
-    public async Task SetMfaKeyMetadataAsync(MfaKeyId id, MfaMetadata metadata, SvrKey svrKey,
-        CancellationToken cancellationToken = default)
+    public Task SetMfaKeyMetadataAsync(MfaKeyId id, MfaMetadata metadata, SvrKey svrKey,
+        CancellationToken cancellationToken = default) =>
+        SetMfaKeyMetadataAsync(id, metadata, svrKey, RandomNumberGenerator.GetBytes(16), cancellationToken);
+
+    internal async Task SetMfaKeyMetadataAsync(MfaKeyId id, MfaMetadata metadata, SvrKey svrKey,
+        ReadOnlyMemory<byte> iv, CancellationToken cancellationToken)
     {
         var response = await SetMfaKeyMetadataAsync(new Account.SetMfaKeyMetadataRequest
         {
             KeyId = id.Value,
-            MetadataCiphertext = EncryptMfaMetadata(metadata, svrKey),
+            MetadataCiphertext = EncryptMfaMetadata(metadata, svrKey, iv.Span),
         }, cancellationToken).ConfigureAwait(false);
         if (response.Success is not null)
             return;
@@ -255,10 +268,10 @@ public sealed partial class SignalGrpcClient
     private static MfaKeyId ParseMfaKeyId(uint value) => value <= 127
         ? new MfaKeyId(value) : throw new InvalidDataException("MFA key ID is out of range.");
 
-    private static ByteString EncryptMfaMetadata(MfaMetadata metadata, SvrKey svrKey)
+    private static ByteString EncryptMfaMetadata(MfaMetadata metadata, SvrKey svrKey, ReadOnlySpan<byte> iv)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(svrKey);
-        return ByteString.CopyFrom(metadata.Encrypt(svrKey).Serialize());
+        return ByteString.CopyFrom(metadata.Encrypt(svrKey, iv).Serialize());
     }
 }
