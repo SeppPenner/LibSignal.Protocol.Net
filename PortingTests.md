@@ -663,12 +663,12 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `proxy_from_parts_signal_tls` | open | Body comparison pending. |
-| `proxy_from_parts_signal_tcp` | open | Body comparison pending. |
-| `proxy_from_parts_signal_http` | open | Body comparison pending. |
-| `proxy_from_parts_signal_socks4` | open | Body comparison pending. |
-| `proxy_from_parts_signal_socks5` | open | Body comparison pending. |
-| `proxy_from_parts_invalid` | open | Body comparison pending. |
+| `proxy_from_parts_signal_tls` | ported | `SignalProxyConfigurationTests.SignalTlsRoutes` checks the seven original domain, IPv4 and IPv6 configurations, default or explicit port and system proxy trust. |
+| `proxy_from_parts_signal_tcp` | ported | `SignalProxyConfigurationTests.SignalTcpRoutes` checks both original development TCP selections, with default 80 or explicit 8080, and requires the development flag. |
+| `proxy_from_parts_signal_http` | ported | `SignalProxyConfigurationTests.HttpRoutes` checks original HTTP and HTTPS scheme selection, ports, credentials, domain and IP hosts and proxy-side target resolution. |
+| `proxy_from_parts_signal_socks4` | ported | `SignalProxyConfigurationTests.Socks4Routes` checks all eight original route settings and the correct local or remote target DNS flag. |
+| `proxy_from_parts_signal_socks5` | ported | `SignalProxyConfigurationTests.Socks5Routes` checks all nine aliases, host, port and credential combinations and the SOCKS5h DNS flag. |
+| `proxy_from_parts_invalid` | ported | `SignalProxyConfigurationTests.InvalidProxyParts` checks all five original failures and their separate managed diagnostics. |
 
 ### `rust/net/infra/src/route/resolve.rs`
 
