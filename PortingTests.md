@@ -1810,53 +1810,53 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `getCiphertextLength should return the correct length` | open | Body comparison pending. |
+| `getCiphertextLength should return the correct length` | covered | `AttachmentCipherTests.CiphertextLengthSweep` compares real ciphertext size against the calculator at each plaintext length 0 through 1024. The deterministic IV and key exercise the same CBC length boundaries. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/crypto/AttachmentCipherTest.kt`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `attachment_encryptDecrypt_nonIncremental_encryptedDigest` | open | Body comparison pending. |
-| `attachment_encryptDecrypt_nonIncremental_plaintextHash` | open | Body comparison pending. |
-| `attachment_encryptDecrypt_nonIncremental_bothIntegrityChecks` | open | Body comparison pending. |
-| `attachment_encryptDecrypt_incremental_encryptedDigest` | open | Body comparison pending. |
-| `attachment_encryptDecrypt_incremental_plaintextHash` | open | Body comparison pending. |
-| `attachment_encryptDecrypt_incremental_bothIntegrityChecks` | open | Body comparison pending. |
-| `attachment_encryptDecrypt_nonIncremental_manyFileSizes` | open | Body comparison pending. |
-| `attachment_encryptDecrypt_incremental_manyFileSizes` | open | Body comparison pending. |
-| `attachment_encryptDecrypt_skipAll_manyFileSizes` | open | Body comparison pending. |
-| `attachment_encryptDecryptEmpty_nonIncremental` | open | Body comparison pending. |
-| `attachment_encryptDecryptEmpty_incremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadKey_nonIncremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadKey_incremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadMac_nonIncremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadMac_incremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadEncryptedDigest_nonIncremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadEncryptedDigest_incremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadPlaintextHash_nonIncremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadPlaintextHash_incremental` | open | Body comparison pending. |
-| `attachment_decryptFailOnBadIncrementalDigest` | open | Body comparison pending. |
-| `archiveInnerAndOuterLayer_encryptDecryptEmpty` | open | Body comparison pending. |
-| `archiveInnerAndOuterLayer_decryptFailOnBadKey_nonIncremental` | open | Body comparison pending. |
-| `archiveInnerAndOuterLayer_decryptFailOnBadKey_incremental` | open | Body comparison pending. |
-| `archive_encryptDecrypt_nonIncremental` | open | Body comparison pending. |
-| `archive_encryptDecrypt_incremental` | open | Body comparison pending. |
-| `archive_encryptDecrypt_nonIncremental_manyFileSizes` | open | Body comparison pending. |
-| `archive_encryptDecrypt_incremental_manyFileSizes` | open | Body comparison pending. |
-| `archiveThumbnail_encryptDecrypt_manyFileSizes` | open | Body comparison pending. |
-| `archiveEncryptDecrypt_decryptFailOnInnerBadMac` | open | Body comparison pending. |
-| `archiveEncryptDecrypt_decryptFailOnOuterMac` | open | Body comparison pending. |
-| `archiveThumbnailEncryptDecrypt_decryptFailOnInnerBadMac` | open | Body comparison pending. |
-| `archiveThumbnailEncryptDecrypt_decryptFailOnOuterMac` | open | Body comparison pending. |
-| `sticker_encryptDecrypt` | open | Body comparison pending. |
-| `sticker_encryptDecryptEmpty` | open | Body comparison pending. |
-| `sticker_decryptFailOnBadKey` | open | Body comparison pending. |
-| `sticker_decryptFailOnBadMac` | open | Body comparison pending. |
-| `outputStream_writeAfterFlush` | open | Body comparison pending. |
-| `outputStream_flushMultipleTimes` | open | Body comparison pending. |
-| `outputStream_singleByteWrite` | open | Body comparison pending. |
-| `outputStream_mixedSingleByteAndArrayWrites` | open | Body comparison pending. |
-| `outputStream_singleByteWriteWithFlushes` | open | Body comparison pending. |
+| `attachment_encryptDecrypt_nonIncremental_encryptedDigest` | covered | `AttachmentCipherTests.RegularAttachment` reads and compares the complete one-MiB input without an incremental MAC, checking the encrypted digest alone. |
+| `attachment_encryptDecrypt_nonIncremental_plaintextHash` | covered | `AttachmentCipherTests.RegularAttachment` reads and compares the complete one-MiB input without an incremental MAC, checking the plaintext SHA-256 alone. |
+| `attachment_encryptDecrypt_nonIncremental_bothIntegrityChecks` | covered | `AttachmentCipherTests.RegularAttachment` reads and compares the complete one-MiB input without an incremental MAC, checking both integrity digests. |
+| `attachment_encryptDecrypt_incremental_encryptedDigest` | covered | `AttachmentCipherTests.RegularAttachment` reads and compares the complete one-MiB input with the inferred 64 KiB incremental MAC, checking the encrypted digest alone. |
+| `attachment_encryptDecrypt_incremental_plaintextHash` | covered | `AttachmentCipherTests.RegularAttachment` reads and compares the complete one-MiB input with the inferred 64 KiB incremental MAC, checking the plaintext SHA-256 alone. |
+| `attachment_encryptDecrypt_incremental_bothIntegrityChecks` | covered | `AttachmentCipherTests.RegularAttachment` reads and compares the complete one-MiB input with the inferred 64 KiB incremental MAC, checking both integrity digests. |
+| `attachment_encryptDecrypt_nonIncremental_manyFileSizes` | covered | `AttachmentCipherTests.LargeMediaBoundaries` reads and compares 100 seeded one-MiB-plus-offset payloads without an incremental MAC, enabling both integrity checks. |
+| `attachment_encryptDecrypt_incremental_manyFileSizes` | covered | `AttachmentCipherTests.LargeMediaBoundaries` reads and compares 100 seeded one-MiB-plus-offset payloads with the inferred 64 KiB incremental MAC, enabling both integrity checks. |
+| `attachment_encryptDecrypt_skipAll_manyFileSizes` | covered | `AttachmentCipherTests.LargeMediaBoundaries` authenticates and discards all 100 seeded payloads through Stream.Null and checks terminal EOF. The CLR Stream API consumes bytes through reads. |
+| `attachment_encryptDecryptEmpty_nonIncremental` | covered | `AttachmentCipherTests.RegularAttachment` checks exact empty plaintext and encrypted digest without an incremental MAC. |
+| `attachment_encryptDecryptEmpty_incremental` | covered | `AttachmentCipherTests.RegularAttachment` checks exact empty plaintext and encrypted digest with the inferred 64 KiB incremental MAC. |
+| `attachment_decryptFailOnBadKey_nonIncremental` | ported | `AttachmentCipherTests.AuthenticationFailures` encrypts the one-MiB input without an incremental MAC, opens with an all-zero key and no incremental metadata, and checks the immediate attachment MAC failure. |
+| `attachment_decryptFailOnBadKey_incremental` | ported | `AttachmentCipherTests.AuthenticationFailures` encrypts the one-MiB input with the inferred 64 KiB incremental MAC, opens with an all-zero key and no incremental metadata, and checks the immediate attachment MAC failure. |
+| `attachment_decryptFailOnBadMac_nonIncremental` | ported | `AttachmentCipherTests.AuthenticationFailures` increments the last trailer byte without an incremental MAC and checks the named attachment MAC failure when opening. |
+| `attachment_decryptFailOnBadMac_incremental` | ported | `AttachmentCipherTests.AuthenticationFailures` increments the last trailer byte with the inferred 64 KiB incremental MAC and checks the named final chunk MAC failure while draining. |
+| `attachment_decryptFailOnBadEncryptedDigest_nonIncremental` | ported | `AttachmentCipherTests.AuthenticationFailures` supplies only an all-zero encrypted digest without an incremental MAC and checks the digest mismatch when opening. |
+| `attachment_decryptFailOnBadEncryptedDigest_incremental` | ported | `AttachmentCipherTests.AuthenticationFailures` supplies only an all-zero encrypted digest with the inferred 64 KiB incremental MAC and checks the digest mismatch while draining. |
+| `attachment_decryptFailOnBadPlaintextHash_nonIncremental` | ported | `AttachmentCipherTests.AuthenticationFailures` increments the original plaintext hash's first byte without an incremental MAC and checks the independent plaintext hash error after reading. |
+| `attachment_decryptFailOnBadPlaintextHash_incremental` | ported | `AttachmentCipherTests.AuthenticationFailures` increments the original plaintext hash's first byte with the inferred 64 KiB incremental MAC and checks the independent plaintext hash error after reading. |
+| `attachment_decryptFailOnBadIncrementalDigest` | ported | `AttachmentCipherTests.AuthenticationFailures` uses a same-length invalid MAC sequence with the valid encrypted digest and asserts the exact incremental MAC verification failure. |
+| `archiveInnerAndOuterLayer_encryptDecryptEmpty` | covered | `AttachmentCipherTests.ArchivedAttachment` checks empty output with a padded inner and outer layer and no incremental MACs. |
+| `archiveInnerAndOuterLayer_decryptFailOnBadKey_nonIncremental` | ported | `AttachmentCipherTests.WrongArchiveKey` uses the Gwen Stacy payload without an incremental MAC and checks that the original incorrect outer archive key fails immediately even with its unrelated plaintext digest. |
+| `archiveInnerAndOuterLayer_decryptFailOnBadKey_incremental` | ported | `AttachmentCipherTests.WrongArchiveKey` uses the Gwen Stacy payload with the inferred 64 KiB incremental MAC and checks that the original incorrect outer archive key fails immediately even with its unrelated plaintext digest. |
+| `archive_encryptDecrypt_nonIncremental` | ported | `AttachmentCipherTests.ArchivedAttachment` reads the inner attachment without an incremental MAC through the original unpadded service-side outer layer and compares the entire one-MiB plaintext. |
+| `archive_encryptDecrypt_incremental` | ported | `AttachmentCipherTests.ArchivedAttachment` reads the inner attachment with the inferred 64 KiB incremental MAC through the original unpadded service-side outer layer and compares the entire one-MiB plaintext. |
+| `archive_encryptDecrypt_nonIncremental_manyFileSizes` | ported | `AttachmentCipherTests.LargeMediaBoundaries` checks 100 seeded one-MiB-plus-offset payloads without an incremental MAC with the original unpadded outer layer. |
+| `archive_encryptDecrypt_incremental_manyFileSizes` | ported | `AttachmentCipherTests.LargeMediaBoundaries` checks 100 seeded one-MiB-plus-offset payloads with the inferred 64 KiB incremental MAC with the original unpadded outer layer. |
+| `archiveThumbnail_encryptDecrypt_manyFileSizes` | covered | `AttachmentCipherTests.LargeMediaBoundaries` checks exact 100 seeded large payloads and the retained thumbnail padding size and zero bytes through the unpadded outer layer. |
+| `archiveEncryptDecrypt_decryptFailOnInnerBadMac` | ported | `AttachmentCipherTests.ArchivedCombinedMacFailure` matches the original damaged inner MAC, wrong outer key and encrypted digest in the plaintext hash field. `ArchivedMacFailure` independently proves inner MAC rejection with the correct outer key. |
+| `archiveEncryptDecrypt_decryptFailOnOuterMac` | ported | `AttachmentCipherTests.ArchivedCombinedMacFailure` matches the original damaged outer MAC and wrong outer key. `ArchivedMacFailure` independently proves outer MAC rejection with the right keys. |
+| `archiveThumbnailEncryptDecrypt_decryptFailOnInnerBadMac` | ported | `AttachmentCipherTests.ArchivedCombinedMacFailure` matches the original damaged inner MAC, wrong outer key and drained thumbnail. `ArchivedMacFailure` independently checks the inner MAC using the correct keys. |
+| `archiveThumbnailEncryptDecrypt_decryptFailOnOuterMac` | ported | `AttachmentCipherTests.ArchivedCombinedMacFailure` matches the original damaged outer MAC and wrong outer key. `ArchivedMacFailure` independently checks the damaged outer MAC with the correct keys. |
+| `sticker_encryptDecrypt` | ported | `AttachmentCipherTests.Sticker` checks the exact one-MiB plaintext under the derived pack key with no message padding. |
+| `sticker_encryptDecryptEmpty` | covered | `AttachmentCipherTests.Sticker` checks the empty ciphertext payload round trip with the derived pack key. |
+| `sticker_decryptFailOnBadKey` | ported | `AttachmentCipherTests.Sticker` checks an immediate attachment MAC error with an all-zero 32-byte pack key and the original padded one-MiB input. |
+| `sticker_decryptFailOnBadMac` | ported | `AttachmentCipherTests.Sticker` increments the final MAC byte of the padded one-MiB payload and checks the immediate named MAC failure. |
+| `outputStream_writeAfterFlush` | covered | `AttachmentCipherTests.OutputWriteSchedules` writes two one-MiB arrays separated by one flush, then compares the full concatenated plaintext. |
+| `outputStream_flushMultipleTimes` | covered | `AttachmentCipherTests.OutputWriteSchedules` writes two one-MiB arrays separated by three flushes and checks the full decryption. |
+| `outputStream_singleByteWrite` | covered | `AttachmentCipherTests.OutputWriteSchedules` writes a whole MiB a byte at a time and compares the plaintext. |
+| `outputStream_mixedSingleByteAndArrayWrites` | covered | `AttachmentCipherTests.OutputWriteSchedules` writes the original 512-byte array and 512 individual bytes and checks the complete result. |
+| `outputStream_singleByteWriteWithFlushes` | covered | `AttachmentCipherTests.OutputWriteSchedules` writes 256 bytes individually and flushes at original indexes 0, 64, 128 and 192. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/crypto/DigestValidatingInputStreamTest.kt`
 

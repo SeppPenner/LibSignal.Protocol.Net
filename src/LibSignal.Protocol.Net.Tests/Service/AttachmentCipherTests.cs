@@ -59,9 +59,11 @@ public sealed class AttachmentCipherTests
     {
         for (int length = 0; length <= 1024; length++)
         {
+            byte[] plaintext = new byte[length];
+            Array.Fill(plaintext, (byte)0x42);
             using var output = new MemoryStream();
             using (var cipher = new AttachmentCipherOutputStream(output, Key, Iv, leaveOpen: true))
-                cipher.Write(new byte[length]);
+                cipher.Write(plaintext);
             Assert.AreEqual(AttachmentCipherStreamUtil.GetCiphertextLength(length), output.Length, $"Plaintext length {length}");
         }
     }
@@ -149,9 +151,9 @@ public sealed class AttachmentCipherTests
     [DataRow(0, true, false)]
     [DataRow(0, false, true)]
     [DataRow(0, true, true)]
-    [DataRow(1024, true, false)]
-    [DataRow(1024, false, true)]
-    [DataRow(1024, true, true)]
+    [DataRow(64 * 1024, true, false)]
+    [DataRow(64 * 1024, false, true)]
+    [DataRow(64 * 1024, true, true)]
     public void RegularAttachment(int chunkSize, bool checkEncryptedDigest, bool checkPlaintextHash)
     {
         foreach (int length in new[] { 0, 1, 16, 541, 1023, 1024, 1025, 65_543, Mebibyte })
@@ -171,32 +173,45 @@ public sealed class AttachmentCipherTests
     [DataRow(0, 1)]
     [DataRow(0, 2)]
     [DataRow(0, 3)]
-    [DataRow(1024, 0)]
-    [DataRow(1024, 1)]
-    [DataRow(1024, 2)]
-    [DataRow(1024, 3)]
-    [DataRow(1024, 4)]
+    [DataRow(64 * 1024, 0)]
+    [DataRow(64 * 1024, 1)]
+    [DataRow(64 * 1024, 2)]
+    [DataRow(64 * 1024, 3)]
+    [DataRow(64 * 1024, 4)]
     public void AuthenticationFailures(int chunkSize, int damagedPart)
     {
-        byte[] plaintext = Data(3100, 71);
+        byte[] plaintext = Data(Mebibyte, 71);
         Encrypted encrypted = Encrypt(plaintext, Key, chunkSize);
-        byte[] key = (byte[])Key.Clone();
-        byte[] hash = SHA256.HashData(plaintext);
-        byte[] toDamage = damagedPart switch
+        byte[] key = damagedPart == 0 ? new byte[64] : Key;
+        if (damagedPart == 1)
+            encrypted.Bytes[^1]++;
+        byte[] digest = damagedPart == 2 ? new byte[32] : encrypted.Digest;
+        byte[]? hash = damagedPart == 3 ? SHA256.HashData(plaintext) : null;
+        if (hash is not null)
+            hash[0]++;
+        var integrity = hash is null ? new AttachmentCipherInputStream.IntegrityCheck(digest) :
+            new AttachmentCipherInputStream.IntegrityCheck(plaintextHash: hash);
+        Stream OpenCase() => AttachmentCipherInputStream.CreateForAttachment(new MemoryStream(encrypted.Bytes), encrypted.Bytes.Length,
+            plaintext.Length, key, integrity, damagedPart == 0 ? [] : damagedPart == 4 ? Data(encrypted.Incremental.Length, 132) : encrypted.Incremental,
+            damagedPart == 0 ? 0 : chunkSize);
+        if (damagedPart == 0 || (chunkSize == 0 && damagedPart is 1 or 2))
         {
-            0 => key,
-            1 => encrypted.Bytes,
-            2 => encrypted.Digest,
-            3 => hash,
-            _ => encrypted.Incremental
-        };
-        toDamage[^1] ^= 0x80;
-        var integrity = new AttachmentCipherInputStream.IntegrityCheck(encrypted.Digest, hash);
-        Assert.ThrowsExactly<CryptographicException>(() =>
+            var failure = Assert.ThrowsExactly<CryptographicException>(() => OpenCase().Dispose());
+            Assert.AreEqual(damagedPart == 2 ? "Encrypted attachment digest does not match." : "Attachment MAC does not match.", failure.Message);
+            return;
+        }
+        var deferredFailure = Assert.ThrowsExactly<CryptographicException>(() =>
         {
-            using var stream = Open(encrypted, plaintext.Length, key, integrity, chunkSize);
+            using var stream = OpenCase();
             stream.CopyTo(Stream.Null);
         });
+        Assert.AreEqual(damagedPart switch
+        {
+            1 => "Final MAC verification failed.",
+            2 => "Encrypted attachment digest does not match.",
+            3 => "Attachment plaintext hash does not match.",
+            _ => "Incremental MAC verification failed.",
+        }, deferredFailure.Message);
     }
 
     /// <summary>Allows a verified prefix to be read before checking the final chunks.</summary>
@@ -216,17 +231,17 @@ public sealed class AttachmentCipherTests
 
     /// <summary>Authenticates both backup media layers and strips their padding.</summary>
     [TestMethod]
-    [DataRow(0, 0)]
-    [DataRow(2399, 0)]
-    [DataRow(2399, 1024)]
-    [DataRow(Mebibyte, 0)]
-    [DataRow(Mebibyte, 64 * 1024)]
-    public void ArchivedAttachment(int length, int chunkSize) => CheckArchivedAttachment(Data(length, 41), chunkSize);
+    [DataRow(0, 0, true)]
+    [DataRow(2399, 0, false)]
+    [DataRow(2399, 1024, false)]
+    [DataRow(Mebibyte, 0, false)]
+    [DataRow(Mebibyte, 64 * 1024, false)]
+    public void ArchivedAttachment(int length, int chunkSize, bool padOuter) => CheckArchivedAttachment(Data(length, 41), chunkSize, padOuter);
 
-    private static void CheckArchivedAttachment(byte[] plaintext, int chunkSize)
+    private static void CheckArchivedAttachment(byte[] plaintext, int chunkSize, bool padOuter = false)
     {
         Encrypted inner = Encrypt(plaintext, Key, chunkSize);
-        Encrypted outer = Encrypt(inner.Bytes, OuterKey, 0);
+        Encrypted outer = Encrypt(inner.Bytes, OuterKey, 0, pad: padOuter);
         using var stream = AttachmentCipherInputStream.CreateForArchivedMedia(new MemoryStream(outer.Bytes), outer.Bytes.Length,
             OuterKey, inner.Bytes.Length, plaintext.Length, Key, SHA256.HashData(plaintext), inner.Incremental, chunkSize);
         Assert.IsTrue(Read(stream).AsSpan().SequenceEqual(plaintext), $"Plaintext length {plaintext.Length}");
@@ -254,14 +269,14 @@ public sealed class AttachmentCipherTests
     [TestMethod]
     [DataRow(false, true, 0)]
     [DataRow(false, false, 0)]
-    [DataRow(false, true, 1024)]
-    [DataRow(false, false, 1024)]
-    [DataRow(true, true, 0)]
-    [DataRow(true, false, 0)]
+    [DataRow(false, true, 64 * 1024)]
+    [DataRow(false, false, 64 * 1024)]
+    [DataRow(true, true, 64 * 1024)]
+    [DataRow(true, false, 64 * 1024)]
     public void ArchivedMacFailure(bool thumbnail, bool damageInner, int chunkSize)
     {
-        byte[] plaintext = Data(70_000, 41);
-        Encrypted inner = Encrypt(plaintext, Key, chunkSize);
+        byte[] plaintext = Data(Mebibyte, 41);
+        Encrypted inner = Encrypt(plaintext, Key, chunkSize, pad: false);
         if (damageInner)
             inner.Bytes[^1] ^= 1;
         Encrypted outer = Encrypt(inner.Bytes, OuterKey, 0, pad: !thumbnail);
@@ -278,23 +293,59 @@ public sealed class AttachmentCipherTests
         });
     }
 
+    /// <summary>Rejects the upstream archive inputs that combine a damaged MAC with an incorrect outer key.</summary>
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void ArchivedCombinedMacFailure(bool thumbnail, bool damageInner)
+    {
+        const int chunkSize = 64 * 1024;
+        byte[] plaintext = Data(Mebibyte, 411);
+        Encrypted inner = Encrypt(plaintext, Key, chunkSize, pad: false);
+        if (damageInner)
+            inner.Bytes[^1]++;
+        Encrypted outer = Encrypt(inner.Bytes, OuterKey, 0);
+        if (!damageInner)
+            outer.Bytes[^1]++;
+        var error = Assert.ThrowsExactly<CryptographicException>(() =>
+        {
+            using var input = new MemoryStream(outer.Bytes);
+            using var stream = thumbnail
+                ? AttachmentCipherInputStream.CreateForArchivedThumbnail(input, outer.Bytes.Length, Key, Key)
+                : AttachmentCipherInputStream.CreateForArchivedMedia(input, outer.Bytes.Length, Key, inner.Bytes.Length, plaintext.Length,
+                    Key, inner.Digest, inner.Incremental, chunkSize);
+            if (thumbnail && damageInner)
+                stream.CopyTo(Stream.Null);
+        });
+        Assert.AreEqual("Attachment MAC does not match.", error.Message);
+    }
+
     /// <summary>Rejects incorrect backup keys in either layer with both attachment receive modes.</summary>
     [TestMethod]
     [DataRow(true, 0)]
     [DataRow(false, 0)]
-    [DataRow(true, 1024)]
-    [DataRow(false, 1024)]
+    [DataRow(true, 64 * 1024)]
+    [DataRow(false, 64 * 1024)]
     public void WrongArchiveKey(bool innerKey, int chunkSize)
     {
-        byte[] plaintext = Data(65_777, 41);
+        byte[] plaintext = "Gwen Stacy"u8.ToArray();
         Encrypted inner = Encrypt(plaintext, Key, chunkSize);
         Encrypted outer = Encrypt(inner.Bytes, OuterKey, 0);
         byte[] bad = Data(64, 551);
+        if (!innerKey)
+        {
+            var failure = Assert.ThrowsExactly<CryptographicException>(() => AttachmentCipherInputStream.CreateForArchivedMedia(
+                new MemoryStream(outer.Bytes), outer.Bytes.Length, bad, inner.Bytes.Length, plaintext.Length, Key,
+                inner.Digest, inner.Incremental, chunkSize).Dispose());
+            Assert.AreEqual("Attachment MAC does not match.", failure.Message);
+            return;
+        }
         Assert.ThrowsExactly<CryptographicException>(() =>
         {
             using var input = new MemoryStream(outer.Bytes);
-            using var stream = AttachmentCipherInputStream.CreateForArchivedMedia(input, outer.Bytes.Length,
-                innerKey ? OuterKey : bad, inner.Bytes.Length, plaintext.Length, innerKey ? bad : Key,
+            using var stream = AttachmentCipherInputStream.CreateForArchivedMedia(input, outer.Bytes.Length, OuterKey, inner.Bytes.Length, plaintext.Length, bad,
                 SHA256.HashData(plaintext), inner.Incremental, chunkSize);
             stream.CopyTo(Stream.Null);
         });
@@ -304,6 +355,7 @@ public sealed class AttachmentCipherTests
     [TestMethod]
     [DataRow(0)]
     [DataRow(4097)]
+    [DataRow(Mebibyte)]
     public void Sticker(int length)
     {
         byte[] plaintext = Data(length, 41);
@@ -312,10 +364,12 @@ public sealed class AttachmentCipherTests
         Encrypted encrypted = Encrypt(plaintext, key, 0, pad: false);
         using var stream = AttachmentCipherInputStream.CreateForStickerData(encrypted.Bytes, packKey);
         CollectionAssert.AreEqual(plaintext, Read(stream));
-        byte[] wrongPackKey = Data(32, 101);
-        Assert.ThrowsExactly<CryptographicException>(() => AttachmentCipherInputStream.CreateForStickerData(encrypted.Bytes, wrongPackKey));
-        encrypted.Bytes[^1] ^= 1;
-        Assert.ThrowsExactly<CryptographicException>(() => AttachmentCipherInputStream.CreateForStickerData(encrypted.Bytes, packKey));
+        Encrypted incremental = Encrypt(plaintext, key, 64 * 1024);
+        var keyFailure = Assert.ThrowsExactly<CryptographicException>(() => AttachmentCipherInputStream.CreateForStickerData(incremental.Bytes, new byte[32]));
+        Assert.AreEqual("Attachment MAC does not match.", keyFailure.Message);
+        incremental.Bytes[^1]++;
+        var macFailure = Assert.ThrowsExactly<CryptographicException>(() => AttachmentCipherInputStream.CreateForStickerData(incremental.Bytes, packKey));
+        Assert.AreEqual("Attachment MAC does not match.", macFailure.Message);
     }
 
     private static Stream Open(Encrypted encrypted, int plaintextLength, byte[] key,
