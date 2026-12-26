@@ -657,7 +657,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `http_provider_route_order` | open | Body comparison pending. |
+| `http_provider_route_order` | open | `SignalRouteProviderReferenceTests.OriginalHttpProviderOrder` checks direct and front TCP endpoints, TLS and HTTP names, trust, paths, protocols and provider selection order. The per-front diagnostic labels in the original result are still missing. |
 
 ### `rust/net/infra/src/route/proxy.rs`
 
@@ -699,11 +699,11 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `websocket_routes` | open | Body comparison pending. |
-| `tls_proxy_route` | open | Body comparison pending. |
-| `socks_proxy_route` | open | Body comparison pending. |
-| `direct_then_proxy_preserves_global_ordering` | open | Body comparison pending. |
-| `reflector_proxy_expands_in_provider_order` | open | Body comparison pending. |
+| `websocket_routes` | ported | `SignalRouteProviderReferenceTests.OriginalWebSocketRoutes` checks the three original endpoint, SNI, HTTP authority, TLS policy, path and ALPN configurations, and connects to the direct route locally using three separate names. |
+| `tls_proxy_route` | covered | `SignalRouteProviderReferenceTests.OriginalProxyRouteOrder` checks the independent outer TLS proxy settings and target route. `SignalInfrastructureTests.ProxiedChat` checks transparent TLS on both legs with separate trust and a working inner WebSocket. |
+| `socks_proxy_route` | covered | `SignalRouteProviderReferenceTests.OriginalProxyRouteOrder` checks the original remote-DNS SOCKS5 route before its direct fallback, target and proxy ports and separate TLS name. `SignalInfrastructureTests.ProxiedChat` checks real SOCKS5h negotiation and target TLS. |
+| `direct_then_proxy_preserves_global_ordering` | ported | `SignalRouteProviderReferenceTests.OriginalProxyRouteOrder` checks the original two direct destinations before either proxied route, the target ports and SNI names, and the shared outer TLS proxy resolution. |
+| `reflector_proxy_expands_in_provider_order` | open | `SignalRouteProviderReferenceTests.OriginalReflectorProviderOrder` checks all 15 combined front choices and their ordering, target hosts and ports, front endpoints, authorities and ALPN. `SignalRouteTests.ReflectorTunnel` verifies an outer request with a User-Agent and the target authority. The original per-provider diagnostic labels and combined original User-Agent fixture are still missing. |
 | `connection_proxy_on_top_of_websocket_route_is_provider` | not applicable | Checks a nested Rust RouteProvider generic satisfies a compile-time trait bound and never establishes a connection. Managed route providers use concrete route records and delegates. |
 | `connect_slows_down_after_starting_a_connection` | covered | `SignalRouteTests.ConnectionStartsStaggerWithPendingCount` verifies only the first attempt starts immediately, the second is still pending at 499 ms and begins at 500 ms, and the third gets a longer delay. |
 | `connect_takes_first_successful` | ported | `SignalRouteRaceTests.OriginalFirstSuccessfulRoute` tries the original IPv6 sequence, returns route E and retains the four preceding failures while canceling an unfinished route without penalizing it. |
@@ -916,7 +916,7 @@ The script retains the existing review entries by source path and function.
 | `svr2_endpoints_have_known_group_id` | ported | `SignalEnvironmentReferenceTests.OriginalSvr2GroupIds` checks the current staging and production enclaves and the previous production enclave against the three original group IDs. |
 | `chat_has_confirmation_header` | ported | `SignalEnvironmentReferenceTests.OriginalWebSocketConfirmationPolicies` checks the exact timestamp header and both rejection cases on the direct and all fronted chat routes in production and staging. |
 | `cdsi_has_no_confirmation_header` | ported | `SignalEnvironmentReferenceTests.OriginalWebSocketConfirmationPolicies` checks rejection with and without a timestamp for direct and all fronted CDSI routes in production and staging. |
-| `connect_config_routes_respect_route_provider_settings` | open | Body comparison pending. |
+| `connect_config_routes_respect_route_provider_settings` | ported | `SignalRouteProviderReferenceTests.OriginalRouteProviderSettings` checks direct port 123, system trust, TLS 1.2 minimum, HTTP/1.1 and front selection. A local socket verifies the Nagle setting on every offered route in all four cases. |
 | `live_resolve_eq_static_resolution` | not applicable | Resolves deployed Signal chat and CDSI hostnames through live Cloudflare DNS and compares their current address sets to the static configuration. |
 
 ### `rust/net/src/svr2/types.rs`

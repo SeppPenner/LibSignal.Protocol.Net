@@ -60,11 +60,12 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
 
     internal RouteHistory.RouteKey RouteKey(Uri service, SignalCensorshipRoutes.Route route, Peer peer) =>
         new(route.Host(service), route.Port(service), peer.Address.ToString(),
-            route.Reflector?.TlsName ?? options.Proxy?.Scheme, peer.ProxyTarget);
+            route.Reflector?.TlsName ?? (route.BypassExplicitProxy ? null : options.Proxy?.Scheme), peer.ProxyTarget,
+            route.DomainFront is null ? route.Direct?.TlsName : null);
 
     internal async Task<Peer[]> ResolvePeersAsync(Uri service, SignalCensorshipRoutes.Route route, CancellationToken token)
     {
-        ProxyRoute? proxy = GetProxyRoute();
+        ProxyRoute? proxy = GetProxyRoute(route);
         Task<IPAddress[]> peers = ResolveRouteAsync(service, route, proxy, token);
         if (proxy?.ResolveTargetLocally != true ||
             IPAddress.TryParse(route.Host(service), out _))
@@ -171,7 +172,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     internal Func<DnsEndPoint, CancellationToken, ValueTask<Stream>> CreateTransportConnector(
         SignalCensorshipRoutes.Route? route, Uri? service, string? userAgent)
     {
-        if (GetProxyRoute() is { } proxy)
+        if (GetProxyRoute(route) is { } proxy)
         {
             return proxy.Mode switch
             {
@@ -202,7 +203,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     private async ValueTask<TlsConnection> ConnectServiceTlsAsync(SignalCensorshipRoutes.Route route, Uri service,
         Func<DnsEndPoint, CancellationToken, ValueTask<Stream>> connect, bool http2, bool usePreconnect, CancellationToken token)
     {
-        bool requireHttp2 = route.DomainFront?.Http2 ?? http2;
+        bool requireHttp2 = route.UseHttp2(http2);
         TlsConnection connected = usePreconnect && fixedAddress is not null
             ? await options.Preconnected.ConnectAsync(
                 new TlsRoute(RouteKey(service, route, new Peer(fixedAddress, fixedProxyTarget)), requireHttp2),
@@ -216,14 +217,15 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             long started = options.TimeProvider.GetTimestamp();
             var destination = new DnsEndPoint(route.Host(service), route.Port(service));
             Stream transport = await connect(destination, stop).ConfigureAwait(false);
-            SslStream tls = await AuthenticateWithTimeoutAsync(transport, route.DomainFront?.Trust ?? options.Tls,
-                destination.Host, requireHttp2 ? SslApplicationProtocol.Http2 : SslApplicationProtocol.Http11,
+            SslStream tls = await AuthenticateWithTimeoutAsync(transport, route.Trust(options.Tls),
+                route.TlsName(service), requireHttp2 ? SslApplicationProtocol.Http2 : SslApplicationProtocol.Http11,
                 started, stop, requireHttp2).ConfigureAwait(false);
             return new TlsConnection(tls, LocalAddress);
         }
     }
 
-    private ProxyRoute? GetProxyRoute() => options.Proxy is { } address
+    private ProxyRoute? GetProxyRoute(SignalCensorshipRoutes.Route? route) =>
+        route?.BypassExplicitProxy != true && options.Proxy is { } address
         ? ParseProxyAddress(address, options.AllowUnencryptedSignalProxyForTesting) : null;
 
     internal static ProxyRoute ParseProxyAddress(Uri proxy, bool allowUnencrypted = false)

@@ -21,7 +21,7 @@ internal sealed class RouteHistory(TimeProvider clock, bool dns = false)
     private TimeSpan lastReset = TimeSpan.MinValue;
 
     internal readonly record struct RouteKey(string Host, int Port, string Address, string? Proxy = null,
-        IPAddress? ProxyTarget = null);
+        IPAddress? ProxyTarget = null, string? TlsName = null);
 
     internal readonly record struct Outcome(RouteKey Key, TimeSpan Started, bool Succeeded, bool LongTerm = false);
 

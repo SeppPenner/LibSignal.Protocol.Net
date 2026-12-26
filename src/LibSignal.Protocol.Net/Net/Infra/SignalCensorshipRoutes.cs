@@ -33,15 +33,26 @@ internal static class SignalCensorshipRoutes
             new UriBuilder(scheme, TlsName, Port, PathPrefix + path).Uri;
     }
 
-    internal sealed record Route(Front? DomainFront = null, Front? Reflector = null)
+    internal sealed record FrontProvider(string HttpHost, string PathPrefix, SignalTlsPolicy Trust,
+        IReadOnlyList<string> TlsNames, bool UseAllDomains = false, bool Http2 = false);
+
+    internal sealed record DirectRoute(string DnsName, string TlsName, int Port, SignalTlsPolicy Trust, bool Http2,
+        string? HttpHost = null);
+
+    internal sealed record Route(Front? DomainFront = null, Front? Reflector = null, bool BypassExplicitProxy = false,
+        DirectRoute? Direct = null)
     {
-        internal string Host(Uri service) => DomainFront?.TlsName ?? service.IdnHost;
-        internal int Port(Uri service) => DomainFront?.Port ?? service.Port;
+        internal string Host(Uri service) => DomainFront?.TlsName ?? Direct?.DnsName ?? service.IdnHost;
+        internal string TlsName(Uri service) => DomainFront?.TlsName ?? Direct?.TlsName ?? service.IdnHost;
+        internal int Port(Uri service) => DomainFront?.Port ?? Direct?.Port ?? service.Port;
+        internal bool UseHttp2(bool serviceHttp2) => DomainFront?.Http2 ?? Direct?.Http2 ?? serviceHttp2;
+        internal SignalTlsPolicy Trust(SignalTlsPolicy serviceTrust) => DomainFront?.Trust ?? Direct?.Trust ?? serviceTrust;
+        internal string? HttpHost => DomainFront?.HttpHost ?? Direct?.HttpHost;
     }
 
     internal static IReadOnlyList<Route> ForService(Uri service, SignalNetworkOptions options, Func<int> randomIndex)
     {
-        List<Route> direct = [new Route()];
+        var direct = new Route();
         string host = service.IdnHost;
         bool staging = host.EndsWith(".staging.signal.org", StringComparison.Ordinal);
         string? prefix = host switch
@@ -54,31 +65,58 @@ internal static class SignalCensorshipRoutes
             _ => null,
         };
         if (prefix is null)
-            return direct;
+            return WithExplicitProxy([direct], options);
 
         string suffix = staging ? "-staging" : "";
         string fastlyHost = $"reflector{suffix}-signal.global.ssl.fastly.net";
         const string googleHost = "reflector-nrgwuv7kwq-uc.a.run.app";
-        if (options.DomainFronting != SignalDomainFronting.Disabled)
-        {
-            int index = randomIndex();
-            bool all = options.DomainFronting == SignalDomainFronting.AllDomains;
-            direct.AddRange(Names(FastlyNames, index, all).Select(name => new Route(
-                new Front(name, fastlyHost, prefix + suffix, SignalTlsPolicy.SystemTrust))));
-            direct.AddRange(Names(GoogleNames, index, all).Select(name => new Route(
-                new Front(name, googleHost, prefix + suffix, SignalTlsPolicy.GoogleReflectorRoots))));
-        }
+        IReadOnlyList<Route> routes = WithDomainFronts(direct,
+        [
+            new FrontProvider(fastlyHost, prefix + suffix, SignalTlsPolicy.SystemTrust, FastlyNames),
+            new FrontProvider(googleHost, prefix + suffix, SignalTlsPolicy.GoogleReflectorRoots, GoogleNames),
+        ], options.DomainFronting, randomIndex);
         if (!options.EnableCensorshipCircumvention || options.Proxy is not null)
-            return direct;
+            return WithExplicitProxy(routes, options);
 
         int reflectorIndex = randomIndex();
         string tunnel = "/tls-tunnel" + suffix;
         var fastly = new Front(FastlyNames[reflectorIndex % FastlyNames.Length], fastlyHost, tunnel, SignalTlsPolicy.SystemTrust);
         var google = new Front(GoogleNames[reflectorIndex % GoogleNames.Length], googleHost, tunnel, SignalTlsPolicy.GoogleReflectorRoots);
-        return [.. direct, .. direct.Select(route => route with { Reflector = fastly }),
-            .. direct.Select(route => route with { Reflector = google })];
+        return WithReflectors(routes, [fastly, google]);
     }
 
-    private static IEnumerable<string> Names(string[] names, int index, bool all) =>
-        all ? names : [names[index % names.Length]];
+    internal static IReadOnlyList<Route> WithDomainFronts(Route direct, IReadOnlyList<FrontProvider> providers,
+        SignalDomainFronting fronting, Func<int> randomIndex)
+    {
+        if (fronting == SignalDomainFronting.Disabled)
+            return [direct];
+        int index = randomIndex();
+        return [direct, .. providers.SelectMany(provider =>
+        {
+            bool useAll = provider.UseAllDomains || fronting == SignalDomainFronting.AllDomains;
+            return Names(provider.TlsNames, index, useAll).Select(name => direct with
+            {
+                DomainFront = new Front(name, provider.HttpHost, provider.PathPrefix, provider.Trust, Http2: provider.Http2),
+            });
+        })];
+    }
+
+    internal static IReadOnlyList<Route> WithExplicitProxy(IReadOnlyList<Route> routes, SignalNetworkOptions options)
+    {
+        if (options.Proxy is null || options.ProxyRouteOrder == SignalProxyRouteOrder.ProxyOnly)
+            return routes;
+        var direct = routes.Select(route => route with { BypassExplicitProxy = true });
+        return options.ProxyRouteOrder switch
+        {
+            SignalProxyRouteOrder.DirectThenProxy => [.. direct, .. routes],
+            SignalProxyRouteOrder.ProxyThenDirect => [.. routes, .. direct],
+            _ => throw new ArgumentOutOfRangeException(nameof(options), "Unknown proxy route order."),
+        };
+    }
+
+    internal static IReadOnlyList<Route> WithReflectors(IReadOnlyList<Route> routes, IReadOnlyList<Front> reflectors) =>
+        [.. routes, .. reflectors.SelectMany(reflector => routes.Select(route => route with { Reflector = reflector }))];
+
+    private static IEnumerable<string> Names(IReadOnlyList<string> names, int index, bool all) =>
+        all ? names : [names[index % names.Count]];
 }

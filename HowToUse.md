@@ -166,6 +166,8 @@ with bytes from `SerializeUnknownFields` when rebuilding a contact from app data
 
 Build separate reusable HTTPS clients for the Signal REST authority, storage service, and each CDN. `SignalNetwork.CreateHttpClient` applies your environment's TLS trust and routing policies. The caller owns the clients passed to `PushServiceSocket`.
 
+The default `ProxyRouteOrder.ProxyOnly` sends service connections through the configured proxy. Set `ProxyRouteOrder.DirectThenProxy` or `ProxyRouteOrder.ProxyThenDirect` to offer direct connections as well. Each mode offers a complete set of routes in the requested order.
+
 `CdnUploads` uses the signed upload location's path and query with the configured CDN client, even when the location contains an HTTP scheme.
 
 ```csharp

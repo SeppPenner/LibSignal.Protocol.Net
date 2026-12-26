@@ -9,6 +9,17 @@ using System.Threading;
 
 namespace LibSignal.Net;
 
+/// <summary>Chooses how service routes use an explicitly configured proxy.</summary>
+public enum SignalProxyRouteOrder
+{
+    /// <summary>Offer only routes through the configured proxy.</summary>
+    ProxyOnly,
+    /// <summary>Offer the direct route set first, followed by the same set through the proxy.</summary>
+    DirectThenProxy,
+    /// <summary>Offer the route set through the proxy first, followed by the direct set.</summary>
+    ProxyThenDirect,
+}
+
 /// <summary>Controls TLS, DNS, proxy routing and connection timeouts.</summary>
 public sealed class SignalNetworkOptions
 {
@@ -43,6 +54,9 @@ public sealed class SignalNetworkOptions
 
     /// <summary>An HTTP, HTTPS, SOCKS4, SOCKS4a, SOCKS, SOCKS5, SOCKS5h, or org.signal.tls proxy address.</summary>
     public Uri? Proxy { get; init; }
+
+    /// <summary>Controls whether direct service routes may be offered alongside the explicit proxy.</summary>
+    public SignalProxyRouteOrder ProxyRouteOrder { get; init; }
 
     /// <summary>Enables the upstream development-only UNENCRYPTED_FOR_TESTING Signal proxy URL.</summary>
     public bool AllowUnencryptedSignalProxyForTesting { get; init; }

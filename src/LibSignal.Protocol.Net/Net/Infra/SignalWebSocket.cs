@@ -73,10 +73,9 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             Uri connectUri = uri;
             IReadOnlyDictionary<string, string> connectHeaders = headers;
             if (route.DomainFront is { } front)
-            {
                 connectUri = new UriBuilder(front.Address("wss", uri.AbsolutePath)) { Query = uri.Query }.Uri;
-                connectHeaders = new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase) { ["Host"] = front.HttpHost };
-            }
+            if (route.HttpHost is { } httpHost)
+                connectHeaders = new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase) { ["Host"] = httpHost };
 
             headers.TryGetValue("user-agent", out string? userAgent);
             return peers.Select(peer => new RouteConnector.Candidate<SignalWebSocket>(
@@ -88,9 +87,10 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
                 SignalSockets sockets = routes.ForPeer(peer);
                 SignalWebSocket connected = await ConnectSingleAsync(connectUri,
                     sockets.CreateHandler(route, uri, userAgent, useHttp2, usePreconnect), network, connectHeaders, attempt,
-                    useHttp2: route.DomainFront?.Http2 ?? useHttp2,
+                    useHttp2: route.UseHttp2(useHttp2),
                     requireConfirmation: requireConfirmation ?? useHttp2).ConfigureAwait(false);
-                connected.IsDirect = network.Proxy is null && route.Reflector is null && route.DomainFront is null;
+                connected.IsDirect = (network.Proxy is null || route.BypassExplicitProxy) &&
+                    route.Reflector is null && route.DomainFront is null;
                 if (sockets.LocalAddress is { } local)
                     connected.NetworkAddresses = (peer.Address, local);
                 return connected;
@@ -133,7 +133,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             {
                 var connection = await sockets.ForPeer(peer)
                     .ConnectServiceTlsAsync(route, uri, userAgent, useHttp2, true, connect).ConfigureAwait(false);
-                var savedRoute = new SignalSockets.TlsRoute(sockets.RouteKey(uri, route, peer), route.DomainFront?.Http2 ?? useHttp2);
+                var savedRoute = new SignalSockets.TlsRoute(sockets.RouteKey(uri, route, peer), route.UseHttp2(useHttp2));
                 return new Preconnection(savedRoute, connection, network.TimeProvider.GetTimestamp());
             }
         }
