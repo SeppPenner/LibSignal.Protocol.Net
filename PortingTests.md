@@ -390,12 +390,12 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `redact_uuid` | open | Body comparison pending. |
-| `redact_e164` | open | Body comparison pending. |
-| `redact_hex` | open | Body comparison pending. |
-| `redact_base64` | open | Body comparison pending. |
-| `debug_as_str_of_bytes` | open | Body comparison pending. |
-| `redact_bytes_as_hex` | open | Body comparison pending. |
+| `redact_uuid` | ported | `ChatDiagnosticsReferenceTests.OriginalRedactedUuid` checks the exact masked UUID and both typed ID forms. |
+| `redact_e164` | ported | `ChatDiagnosticsReferenceTests.OriginalRedactedPhone` checks all three original numbers around the length cutoff. |
+| `redact_hex` | ported | `ChatDiagnosticsReferenceTests.OriginalRedactedHex` checks all four original hexadecimal inputs and skipped-character counts. |
+| `redact_base64` | ported | `ChatDiagnosticsReferenceTests.OriginalRedactedBase64` checks all eleven original padding and length permutations. |
+| `debug_as_str_of_bytes` | ported | `ChatDiagnosticsReferenceTests.OriginalPublicBytes` checks the empty, UTF-8 and two fallback hexadecimal values through the explicitly public-data formatter. |
+| `redact_bytes_as_hex` | ported | `ChatDiagnosticsReferenceTests.OriginalRedactedBytes` checks all three original byte fixtures and masked suffixes. |
 
 ### `rust/net/chat/src/registration/service.rs`
 
