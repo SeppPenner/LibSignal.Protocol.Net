@@ -15,6 +15,8 @@ namespace LibSignal.Net;
 /// <summary>A service authority and the upstream static DNS fallback for it.</summary>
 public sealed class SignalServiceEndpoint
 {
+    internal const string ChatConfirmationHeader = "x-signal-timestamp";
+
     /// <summary>Defines an HTTPS service authority and optional static DNS fallback addresses.</summary>
     public SignalServiceEndpoint(Uri address, IEnumerable<string>? staticAddresses = null)
     {
@@ -30,9 +32,11 @@ public sealed class SignalServiceEndpoint
         Address = direct.Address;
         StaticAddresses = direct.StaticAddresses;
         Routes = routes;
+        RequiresWebSocketConfirmation = direct.RequiresWebSocketConfirmation;
     }
 
     internal IReadOnlyList<SignalCensorshipRoutes.Route>? Routes { get; }
+    internal bool RequiresWebSocketConfirmation { get; init; }
 
     /// <summary>The HTTPS authority used for the Host header and TLS verification.</summary>
     public Uri Address { get; }
@@ -46,7 +50,7 @@ public sealed class SignalEnvironment
 {
     /// <summary>The production configuration in libsignal v0.110.0.</summary>
     public static SignalEnvironment Production { get; } = new(
-        Endpoint("grpc.chat.signal.org",
+        ChatEndpoint("grpc.chat.signal.org",
             "76.223.66.180", "15.197.251.99", "2600:9000:a507:ab6d:575d:9d9f:64af:7a5a", "2600:9000:a61f:527c:8e4a:4b48:bbfd:c9bb"),
         Endpoint("cdsi.signal.org",
             "40.122.45.194", "2603:1030:7::1"),
@@ -59,7 +63,7 @@ public sealed class SignalEnvironment
 
     /// <summary>The staging configuration in libsignal v0.110.0.</summary>
     public static SignalEnvironment Staging { get; } = new(
-        Endpoint("grpc.chat.staging.signal.org",
+        ChatEndpoint("grpc.chat.staging.signal.org",
             "99.83.186.178", "166.117.39.117", "2600:9000:a61f:527c:a456:24e3:e151:80d", "2600:9000:a507:ab6d:8674:deea:e137:6b31"),
         Endpoint("cdsi.staging.signal.org",
             "104.43.162.137", "2603:1030:7::732"),
@@ -132,4 +136,7 @@ public sealed class SignalEnvironment
 
     private static SignalServiceEndpoint Endpoint(string host, params string[] staticAddresses) =>
         new(new Uri("https://" + host), staticAddresses);
+
+    private static SignalServiceEndpoint ChatEndpoint(string host, params string[] staticAddresses) =>
+        new(new Uri("https://" + host), staticAddresses) { RequiresWebSocketConfirmation = true };
 }

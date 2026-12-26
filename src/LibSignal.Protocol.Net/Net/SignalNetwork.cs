@@ -127,12 +127,13 @@ public sealed class SignalNetwork
         EnclaveAuth credentials, Func<ReadOnlyMemory<byte>, EnclaveHandshake> authenticate, CancellationToken token)
     {
         var uri = new UriBuilder(service.Address) { Scheme = "wss", Path = path }.Uri;
-        return ConnectEnclaveAsync(uri, service.StaticAddresses, credentials, options, authenticate, token);
+        return ConnectEnclaveAsync(uri, service.StaticAddresses, credentials, options, authenticate, token,
+            service.RequiresWebSocketConfirmation);
     }
 
     internal static async Task<EnclaveConnection> ConnectEnclaveAsync(Uri uri, IReadOnlyList<IPAddress> fallback,
         EnclaveAuth credentials, SignalNetworkOptions options, Func<ReadOnlyMemory<byte>, EnclaveHandshake> authenticate,
-        CancellationToken token)
+        CancellationToken token, bool requireConfirmation = false)
     {
         ArgumentNullException.ThrowIfNull(credentials);
         using var deadline = new CancellationTokenSource(options.ConnectTimeout, options.TimeProvider);
@@ -141,7 +142,7 @@ public sealed class SignalNetwork
         try
         {
             var socket = await SignalWebSocket.ConnectAsync(uri, new SignalSockets(options, fallback), options, headers,
-                timeout.Token).ConfigureAwait(false);
+                timeout.Token, requireConfirmation: requireConfirmation).ConfigureAwait(false);
             return await EnclaveConnection.ConnectAsync(socket, authenticate, timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (!token.IsCancellationRequested)

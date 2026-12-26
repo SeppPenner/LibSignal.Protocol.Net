@@ -168,7 +168,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
             ulong.TryParse(check, NumberStyles.None, CultureInfo.InvariantCulture, out ulong milliseconds)
             ? milliseconds <= maximumDelay ? TimeSpan.FromMilliseconds(Math.Max(1, milliseconds)) : Timeout.InfiniteTimeSpan
             : TimeSpan.FromSeconds(5);
-        if (socket.Headers.TryGetValue("x-signal-timestamp", out var timestamps) &&
+        if (socket.Headers.TryGetValue(SignalServiceEndpoint.ChatConfirmationHeader, out var timestamps) &&
             ulong.TryParse(timestamps.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong timestamp))
             events.Writer.TryWrite(new ChatServerTimestamp(timestamp));
 
@@ -186,7 +186,8 @@ public sealed partial class ChatConnection : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(environment);
         SignalServiceEndpoint service = environment.Chat;
         var uri = new UriBuilder(service.Address) { Scheme = "wss", Path = "/v1/websocket/" }.Uri;
-        return ConnectCoreAsync(uri, chat ?? new(), network ?? new(), service.StaticAddresses, true, cancellationToken);
+        return ConnectCoreAsync(uri, chat ?? new(), network ?? new(), service.StaticAddresses, true, cancellationToken,
+            service.RequiresWebSocketConfirmation);
     }
 
     /// <summary>Opens a chat WebSocket at a custom secure URI with the supplied trust policy.</summary>
@@ -195,7 +196,8 @@ public sealed partial class ChatConnection : IAsyncDisposable
         ConnectCoreAsync(uri, chat, network, [], false, cancellationToken);
 
     internal static async Task<ChatConnection> ConnectCoreAsync(Uri uri, ChatConnectionOptions chat,
-        SignalNetworkOptions network, IReadOnlyList<IPAddress> fallback, bool useHttp2, CancellationToken token)
+        SignalNetworkOptions network, IReadOnlyList<IPAddress> fallback, bool useHttp2, CancellationToken token,
+        bool? requireConfirmation = null)
     {
         ArgumentNullException.ThrowIfNull(uri);
         ArgumentNullException.ThrowIfNull(chat);
@@ -203,11 +205,12 @@ public sealed partial class ChatConnection : IAsyncDisposable
         var routes = new SignalSockets(network, fallback);
         var headers = chat.Headers();
         var socket = await SignalWebSocket.ConnectAsync(uri, routes, network, headers, token, useHttp2,
-            usePreconnect: chat.Credentials is not null).ConfigureAwait(false);
+            usePreconnect: chat.Credentials is not null, requireConfirmation: requireConfirmation).ConfigureAwait(false);
         SignalGrpcClient? grpc = chat.UseGrpc && socket.SharedHttp2Transport is { } transport
             ? new SignalGrpcClient(new UriBuilder(uri) { Scheme = "https" }.Uri, transport, headers, network, ownsTransport: false)
             : null;
-        return new ChatConnection(socket, cancellation => ConnectCoreAsync(uri, chat, network, fallback, useHttp2, cancellation),
+        return new ChatConnection(socket,
+            cancellation => ConnectCoreAsync(uri, chat, network, fallback, useHttp2, cancellation, requireConfirmation),
             network, grpc, chat.RemoteConfiguration);
     }
 

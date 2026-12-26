@@ -38,7 +38,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
     internal static async Task<SignalWebSocket> ConnectAsync(Uri uri, SignalSockets routes,
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken,
         bool useHttp2 = false, IReadOnlyList<SignalCensorshipRoutes.Route>? configuredRoutes = null,
-        bool usePreconnect = false)
+        bool usePreconnect = false, bool? requireConfirmation = null)
     {
         if (uri.Scheme != "wss")
             throw new ArgumentException("A secure WebSocket URI is required.", nameof(uri));
@@ -88,7 +88,8 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
                 SignalSockets sockets = routes.ForPeer(peer);
                 SignalWebSocket connected = await ConnectSingleAsync(connectUri,
                     sockets.CreateHandler(route, uri, userAgent, useHttp2, usePreconnect), network, connectHeaders, attempt,
-                    useHttp2: route.DomainFront?.Http2 ?? useHttp2, requireConfirmation: useHttp2).ConfigureAwait(false);
+                    useHttp2: route.DomainFront?.Http2 ?? useHttp2,
+                    requireConfirmation: requireConfirmation ?? useHttp2).ConfigureAwait(false);
                 connected.IsDirect = network.Proxy is null && route.Reflector is null && route.DomainFront is null;
                 if (sockets.LocalAddress is { } local)
                     connected.NetworkAddresses = (peer.Address, local);
@@ -235,7 +236,7 @@ public sealed class SignalUpgradeException : IOException
         StatusCode = statusCode;
         Headers = headers ?? new Dictionary<string, IEnumerable<string>>();
         IsServerRejection = !requireConfirmation ||
-            Headers.Keys.Any(name => name.Equals("x-signal-timestamp", StringComparison.OrdinalIgnoreCase));
+            Headers.Keys.Any(name => name.Equals(SignalServiceEndpoint.ChatConfirmationHeader, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The HTTP status code returned by the peer.</summary>

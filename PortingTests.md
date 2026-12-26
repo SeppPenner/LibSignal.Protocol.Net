@@ -913,9 +913,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `svr2_endpoints_have_known_group_id` | open | Body comparison pending. |
-| `chat_has_confirmation_header` | open | Body comparison pending. |
-| `cdsi_has_no_confirmation_header` | open | Body comparison pending. |
+| `svr2_endpoints_have_known_group_id` | ported | `SignalEnvironmentReferenceTests.OriginalSvr2GroupIds` checks the current staging and production enclaves and the previous production enclave against the three original group IDs. |
+| `chat_has_confirmation_header` | ported | `SignalEnvironmentReferenceTests.OriginalWebSocketConfirmationPolicies` checks the exact timestamp header and both rejection cases on the direct and all fronted chat routes in production and staging. |
+| `cdsi_has_no_confirmation_header` | ported | `SignalEnvironmentReferenceTests.OriginalWebSocketConfirmationPolicies` checks rejection with and without a timestamp for direct and all fronted CDSI routes in production and staging. |
 | `connect_config_routes_respect_route_provider_settings` | open | Body comparison pending. |
 | `live_resolve_eq_static_resolution` | not applicable | Resolves deployed Signal chat and CDSI hostnames through live Cloudflare DNS and compares their current address sets to the static configuration. |
 
