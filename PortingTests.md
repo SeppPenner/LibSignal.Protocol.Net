@@ -318,17 +318,17 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_session_state` | open | Body comparison pending. |
-| `test_session_close_error` | open | Body comparison pending. |
-| `test_open_provisioning_session_disconnect` | open | Body comparison pending. |
-| `test_provisioning_session` | open | Body comparison pending. |
-| `test_session_qr_code_contents` | open | Body comparison pending. |
-| `test_session_closed_before_address` | open | Body comparison pending. |
-| `test_session_provision_message_before_qr_code_contents` | open | Body comparison pending. |
-| `test_session_errors` | open | Body comparison pending. |
-| `test_get_provisioning_public_key` | open | Body comparison pending. |
-| `test_send_provisioning_message` | open | Body comparison pending. |
-| `test_send_provisioning_message_too_large` | open | Body comparison pending. |
+| `test_session_state` | ported | `SignalProvisioningSessionTests.OriginalProvisioningSequence` runs the address, duplicate address, envelope, duplicate envelope and stream closure sequences. |
+| `test_session_close_error` | ported | `SignalProvisioningSessionTests.StreamClosureDetails` checks the transport status, malformed frame and timeout details. |
+| `test_open_provisioning_session_disconnect` | ported | `SignalProvisioningSessionTests.OriginalProvisioningStreamDisconnect` checks the anonymous stream and captured disconnect status. |
+| `test_provisioning_session` | ported | `SignalProvisioningSessionTests.OriginalProvisioningSession` verifies the original QR, sent key, complete decrypted payload and address and envelope permutations. |
+| `test_session_qr_code_contents` | ported | `SignalProvisioningSessionTests.OriginalProvisioningQrCode` checks the fixed address, public key, link version and primary-device platform flag. |
+| `test_session_closed_before_address` | ported | `SignalProvisioningSessionTests.OriginalProvisioningSession` checks stream closure before the address. |
+| `test_session_provision_message_before_qr_code_contents` | ported | `SignalProvisioningSessionTests.OriginalProvisioningReceiveBeforeQr` verifies that the address and envelope can arrive before the QR URI is requested. |
+| `test_session_errors` | ported | `SignalProvisioningSessionTests.OriginalProvisioningStreamFailures` checks unavailable and deadline status plus the malformed address and envelope ordering. |
+| `test_get_provisioning_public_key` | ported | `SignalGrpcServiceTests.OriginalProvisioningPublicKey` verifies the original six request and response combinations. |
+| `test_send_provisioning_message` | ported | `SignalGrpcServiceTests.OriginalSendProvisioningMessage` checks the four original envelopes and corresponding request and status. |
+| `test_send_provisioning_message_too_large` | ported | `SignalGrpcServiceTests.OriginalSendProvisioningMessage` rejects the original 96 KiB plus one byte envelope before creating a request. |
 
 ### `rust/net/chat/src/grpc/remote_configuration.rs`
 

@@ -24,7 +24,7 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 
 /// <summary>Exercises the secondary-device provisioning stream against a local service fake.</summary>
 [TestClass]
-public sealed class SignalProvisioningSessionTests
+public sealed partial class SignalProvisioningSessionTests
 {
     private static readonly ByteString Address = ByteString.CopyFromUtf8("abcdefghijklmnop");
 
@@ -119,7 +119,11 @@ public sealed class SignalProvisioningSessionTests
             Assert.AreEqual(ProvisioningReceiveError.SessionExpired,
                 (await Assert.ThrowsExactlyAsync<SignalServiceException<ProvisioningReceiveError>>(() => session.ReceiveAsync())).Error);
         else
-            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => session.ReceiveAsync());
+        {
+            var error = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => session.ReceiveAsync());
+            Assert.AreEqual(scenario == 2 ? "Missing provisioning closure reason." :
+                "The provisioning stream closed without a single closure reason.", error.Message);
+        }
     }
 
     private static string EncodeClosureDetails(int scenario)
@@ -159,13 +163,14 @@ public sealed class SignalProvisioningSessionTests
     }
 
     private sealed class ProvisioningHandler(Rpc.ProvisioningSessionEvent? first, bool closeImmediately = false,
-        string? closureDetails = null) : HttpMessageHandler
+        string? closureDetails = null, int status = 0, ByteString? expectedKey = null) : HttpMessageHandler
     {
         private readonly Pipe pipe = new();
         internal ByteString? PublicKey { get; private set; }
+        internal int Calls { get; private set; }
 
         internal SignalGrpcClient CreateClient() => new(new Uri("https://localhost"),
-            new HttpMessageInvoker(this, disposeHandler: false), new Dictionary<string, string>(),
+            new HttpMessageInvoker(this, disposeHandler: false), new Dictionary<string, string> { ["authorization"] = "Basic dGVzdDp0ZXN0" },
             new SignalNetworkOptions { StreamingRequestTimeout = TimeSpan.FromSeconds(10) }, ownsTransport: true);
 
         internal async Task SendAsync(Rpc.ProvisioningSessionEvent item, CancellationToken token = default)
@@ -181,11 +186,19 @@ public sealed class SignalProvisioningSessionTests
         /// <inheritdoc/>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Calls++;
             Assert.AreEqual("/org.signal.chat.provisioning.ProvisioningAnonymous/OpenProvisioningSession",
                 request.RequestUri!.AbsolutePath);
+            Assert.AreEqual(HttpMethod.Post, request.Method);
+            Assert.AreEqual(HttpVersion.Version20, request.Version);
+            Assert.IsNull(request.Headers.Authorization);
             byte[] data = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
+            Assert.AreEqual(0, data[0]);
+            Assert.AreEqual(data.Length - 5, BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(1, 4)));
             PublicKey = Rpc.OpenProvisioningSessionRequest.Parser.ParseFrom(data.AsSpan(5)).PublicKey;
             Assert.AreEqual(ProvisioningCipherV2.PublicKeySize, PublicKey.Length);
+            if (expectedKey is not null)
+                Assert.AreEqual(expectedKey, PublicKey);
             if (first is not null)
                 await SendAsync(first, cancellationToken);
             if (closeImmediately)
@@ -193,7 +206,7 @@ public sealed class SignalProvisioningSessionTests
 
             var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(pipe.Reader.AsStream()) };
             response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
-            response.TrailingHeaders.Add("grpc-status", closureDetails is null ? "0" : "1");
+            response.TrailingHeaders.Add("grpc-status", (closureDetails is not null ? 10 : status).ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (closureDetails is not null)
                 response.TrailingHeaders.Add("grpc-status-details-bin", closureDetails);
             return response;

@@ -45,14 +45,15 @@ public sealed class SignalProvisioningSession : IAsyncDisposable
     private readonly ProvisioningCipherV2 cipher;
     private readonly CancellationTokenSource stop;
     private readonly IAsyncEnumerator<ProvisioningRpc.ProvisioningSessionEvent> events;
+    private readonly EventSequence sequence = new();
     private readonly SemaphoreSlim operation = new(1, 1);
     private ByteString? address;
     private bool finished;
     private int disposing;
 
-    internal SignalProvisioningSession(SignalGrpcClient client, ProvisioningType type, CancellationToken cancellationToken)
+    internal SignalProvisioningSession(SignalGrpcClient client, ProvisioningCipherV2 cipher, CancellationToken cancellationToken)
     {
-        cipher = ProvisioningCipherV2.Generate(type);
+        this.cipher = cipher;
         stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         events = client.OpenProvisioningSessionAsync(new ProvisioningRpc.OpenProvisioningSessionRequest
         {
@@ -70,10 +71,6 @@ public sealed class SignalProvisioningSession : IAsyncDisposable
             if (address is null)
             {
                 var next = await ReadEventAsync("an address").ConfigureAwait(false);
-                if (next.ResponseCase == ProvisioningRpc.ProvisioningSessionEvent.ResponseOneofCase.Message)
-                    throw new InvalidDataException("Received a provisioning envelope before the address.");
-                if (next.Address.Length != 16)
-                    throw new InvalidDataException("Malformed provisioning address.");
                 address = next.Address;
             }
             return new ProvisioningQrCode(address, cipher.GetPublicKeyHash(), cipher.GetPresharedKey());
@@ -99,8 +96,6 @@ public sealed class SignalProvisioningSession : IAsyncDisposable
             if (address is null)
                 throw new InvalidOperationException("Obtain the provisioning QR-code values before receiving the envelope.");
             var next = await ReadEventAsync("an envelope").ConfigureAwait(false);
-            if (next.ResponseCase == ProvisioningRpc.ProvisioningSessionEvent.ResponseOneofCase.Address)
-                throw new InvalidDataException("Received a second provisioning address.");
             try
             {
                 return cipher.Decrypt(next.Message.Span);
@@ -179,9 +174,38 @@ public sealed class SignalProvisioningSession : IAsyncDisposable
                 throw new InvalidDataException("Missing provisioning closure reason.", error);
             throw new SignalServiceException<ProvisioningReceiveError>(ProvisioningReceiveError.SessionExpired, error);
         }
-        if (events.Current.ResponseCase == ProvisioningRpc.ProvisioningSessionEvent.ResponseOneofCase.None)
-            throw new InvalidDataException("The provisioning session event has no contents.");
-        return events.Current;
+        return sequence.Accept(events.Current);
+    }
+
+    internal sealed class EventSequence
+    {
+        private enum State { AwaitingAddress, AwaitingEnvelope, Finished }
+
+        private State state;
+
+        internal ProvisioningRpc.ProvisioningSessionEvent Accept(ProvisioningRpc.ProvisioningSessionEvent item)
+        {
+            switch (item.ResponseCase)
+            {
+                case ProvisioningRpc.ProvisioningSessionEvent.ResponseOneofCase.Address:
+                    if (state != State.AwaitingAddress)
+                        throw new InvalidDataException("Received a second provisioning address.");
+                    if (item.Address.Length != 16)
+                        throw new InvalidDataException($"Malformed provisioning address ({item.Address.Length} bytes).");
+                    state = State.AwaitingEnvelope;
+                    break;
+                case ProvisioningRpc.ProvisioningSessionEvent.ResponseOneofCase.Message:
+                    if (state == State.AwaitingAddress)
+                        throw new InvalidDataException("Received a provisioning envelope before the address.");
+                    if (state == State.Finished)
+                        throw new InvalidDataException("Received a second provisioning envelope.");
+                    state = State.Finished;
+                    break;
+                default:
+                    throw new InvalidDataException("The provisioning session event has no contents.");
+            }
+            return item;
+        }
     }
 }
 
@@ -189,7 +213,7 @@ public sealed partial class SignalGrpcClient
 {
     /// <summary>Generates fresh provisioning secrets and creates the secondary device's gRPC session.</summary>
     public SignalProvisioningSession OpenProvisioningSession(ProvisioningType type, CancellationToken cancellationToken = default) =>
-        new(this, type, cancellationToken);
+        new(this, ProvisioningCipherV2.Generate(type), cancellationToken);
 
     /// <summary>Fetches a provisioning public key and verifies it against the secondary device's QR-code hash.</summary>
     public async Task<ByteString> GetProvisioningPublicKeyAsync(ReadOnlyMemory<byte> address,
@@ -207,7 +231,7 @@ public sealed partial class SignalGrpcClient
             throw new InvalidDataException("Missing provisioning public key response.");
         ByteString key = response.PublicKey;
         if (key.Length != ProvisioningCipherV2.PublicKeySize)
-            throw new InvalidDataException("Malformed provisioning public key.");
+            throw new InvalidDataException($"Malformed provisioning public key ({key.Length} bytes).");
         if (!ProvisioningCipherV2.PublicKeyHashMatches(key.Span, expectedPublicKeyHash.Span))
             throw new SignalServiceException<ProvisioningPeerError>(ProvisioningPeerError.PublicKeyMismatch);
         return key;
