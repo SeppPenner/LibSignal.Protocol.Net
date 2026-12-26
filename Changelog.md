@@ -13,6 +13,8 @@ Change history
 
   Add base-mode Signal HPKE through `PublicKey.HpkeSeal` and `PrivateKey.HpkeOpen` and share the receiver with linked-device metadata. Accept zero-length HKDF output.
 
+  Verify local PIN hashes with omitted PHC version and cost fields using the upstream Argon2 defaults.
+
   Exercise complete client workflows against a local HTTPS and WebSocket mock. Add a console example that registers accounts, links a device, sends messages, transfers an attachment and sends a Groups v2 sender-key message.
 
   Allow pinned gRPC and enclave connections to custom endpoints. Verify incremental attachment MACs during service retrieval and save the account-level SVR2 backup session before exposure.

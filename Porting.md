@@ -151,6 +151,8 @@ with zero skips. The unit suite includes curve25519-dalek generator, scalar, and
 libsodium Ristretto255 comparisons, Poksho transcripts, account key and PIN vectors, and upstream
 zkgroup presentation, signature, blob and ciphertext fixtures. The credential tests exercise
 canonical encodings, expiration boundaries, and rejection of mismatched inputs.
+Local PIN fixtures check the Rust Argon2 defaults when a PHC version or cost parameter is
+absent. The username candidate test checks each of the eight upstream ranges in output order.
 
 The official Node oracle derives the same group parameters and exchanges ACI, PNI, profile key and
 blob ciphertexts with C#. It issues credentials for C# clients, receives credentials from C# issuers,

@@ -94,6 +94,32 @@ public sealed class AccountKeyTests
         Assert.IsNull(pin.DecodeMasterKey(ciphertext));
     }
 
+    /// <summary>Checks official PHC verification with absent version and lane parameters.</summary>
+    [TestMethod]
+    [DataRow("$v=19", ",p=1")]
+    [DataRow("", ",p=1")]
+    [DataRow("$v=19", "")]
+    [DataRow("", "")]
+    public void LocalPinHashOptionalFields(string version, string lanes)
+    {
+        string encoded = $"$argon2i{version}$m=512,t=64{lanes}$ICEiIyQlJicoKSorLC0uLw$NeZzhiNv4cRmRMct9scf7d838bzmHJvrZtU/0BH0v/U";
+        Assert.IsTrue(PinHash.VerifyLocalHash(encoded, "apassword"u8));
+        Assert.IsFalse(PinHash.VerifyLocalHash(encoded, "wrongpin"u8));
+    }
+
+    /// <summary>Uses the upstream memory and iteration defaults when they are absent.</summary>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("$v=19$t=2,p=1")]
+    [DataRow("$v=19$m=19456,p=1")]
+    public void LocalPinHashDefaultCosts(string settings)
+    {
+        // Generated with standard Argon2id defaults and verified with native libsignal v0.110.0.
+        string encoded = $"$argon2id{settings}$ICEiIyQlJicoKSorLC0uLw$1R15lxBEapLrBeNO8ayy6EygujjGBYuso4vPLUvT3MQ";
+        Assert.IsTrue(PinHash.VerifyLocalHash(encoded, "apassword"u8));
+        Assert.IsFalse(PinHash.VerifyLocalHash(encoded, "wrongpin"u8));
+    }
+
     /// <summary>Round-trips fixed-length MFA metadata, including timestamp and name boundaries.</summary>
     [TestMethod]
     public void MfaMetadataRoundTrip()

@@ -86,9 +86,22 @@ public sealed class UsernameTests
         Assert.HasCount(20, candidates);
         Assert.AreEqual(20, candidates.Select(x => x.Discriminator).Distinct().Count());
         Assert.IsTrue(candidates.All(candidate => candidate.Nickname == "Test_User"));
-        Assert.AreEqual(4, candidates.Count(candidate => candidate.Discriminator < 100));
-        Assert.AreEqual(3, candidates.Count(candidate => candidate.Discriminator is >= 100 and < 1000));
-        Assert.AreEqual(3, candidates.Count(candidate => candidate.Discriminator is >= 1000 and < 10000));
+        (ulong Start, ulong End, int Count)[] ranges =
+        [
+            (1, 100, 4), (100, 1_000, 3), (1_000, 10_000, 3), (10_000, 100_000, 2),
+            (100_000, 1_000_000, 2), (1_000_000, 10_000_000, 2),
+            (10_000_000, 100_000_000, 2), (100_000_000, 1_000_000_000, 2),
+        ];
+        int offset = 0;
+        foreach (var (start, end, count) in ranges)
+        {
+            foreach (var candidate in candidates.AsSpan(offset, count))
+            {
+                Assert.IsGreaterThanOrEqualTo(start, candidate.Discriminator);
+                Assert.IsLessThan(end, candidate.Discriminator);
+            }
+            offset += count;
+        }
     }
 
     /// <summary>Round-trips links at representative username lengths and authenticates before decryption.</summary>

@@ -105,7 +105,7 @@ public sealed class PinHash
     {
         ArgumentNullException.ThrowIfNull(encoded);
         string[] fields = encoded.Split('$');
-        if (fields.Length != 6 || fields[0].Length != 0 || !fields[2].StartsWith("v=", StringComparison.Ordinal))
+        if (fields.Length is < 4 or > 6 || fields[0].Length != 0)
             throw new FormatException("Invalid Argon2 PHC string.");
 
         int type = fields[1] switch
@@ -115,30 +115,58 @@ public sealed class PinHash
             "argon2d" => Argon2Parameters.Argon2d,
             _ => -1,
         };
-        if (type < 0 || !ParseNumber(fields[2].AsSpan(2), out int version) || version is not (0x10 or 0x13))
+        if (type < 0)
             return false;
 
-        int memory = 0, iterations = 0, lanes = 0;
-        foreach (var parameter in fields[3].Split(','))
+        int version = Argon2Parameters.Version13;
+        int parameterField = 2;
+        int saltField = fields.Length - 2;
+        if (fields[parameterField].StartsWith("v=", StringComparison.Ordinal))
         {
-            if (parameter.Length < 3 || parameter[1] != '=' || !ParseNumber(parameter.AsSpan(2), out int value) || value <= 0)
+            if (!ParseNumber(fields[parameterField].AsSpan(2), out version) ||
+                (version != Argon2Parameters.Version10 && version != Argon2Parameters.Version13))
                 return false;
-            switch (parameter[0])
+            parameterField++;
+        }
+        if (saltField - parameterField is < 0 or > 1)
+            throw new FormatException("Invalid Argon2 PHC string.");
+
+        int? memory = null, iterations = null, lanes = null;
+        if (parameterField < saltField)
+        {
+            foreach (var parameter in fields[parameterField].Split(','))
             {
-                case 'm' when memory == 0: memory = value; break;
-                case 't' when iterations == 0: iterations = value; break;
-                case 'p' when lanes == 0: lanes = value; break;
-                default: return false;
+                if (parameter.Length < 3 || parameter[1] != '=' ||
+                    !ParseNumber(parameter.AsSpan(2), out int value) || value <= 0)
+                    return false;
+                switch (parameter[0])
+                {
+                    case 'm' when memory is null: memory = value; break;
+                    case 't' when iterations is null: iterations = value; break;
+                    case 'p' when lanes is null: lanes = value; break;
+                    default: return false;
+                }
             }
         }
 
-        var salt = DecodeBase64(fields[4]);
-        var hash = DecodeBase64(fields[5]);
-        if (lanes == 0 || lanes > 0xffffff || memory < 8 * lanes || iterations == 0 ||
+        // Defaults from the pinned Rust Argon2 ParamsBuilder.
+        int memoryCost = memory ?? 19 * 1024;
+        int timeCost = iterations ?? 2;
+        int parallelism = lanes ?? 1;
+        var salt = DecodeBase64(fields[saltField]);
+        var hash = DecodeBase64(fields[saltField + 1]);
+        if (parallelism > 0xffffff || memoryCost < 8 * parallelism ||
             salt.Length is < 8 or > 48 || hash.Length is < 10 or > 64)
             return false;
-        var actual = Argon2(pin, salt, type, version, memory, iterations, lanes, hash.Length);
-        return CryptographicOperations.FixedTimeEquals(hash, actual);
+        var actual = Argon2(pin, salt, type, version, memoryCost, timeCost, parallelism, hash.Length);
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(hash, actual);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(actual);
+        }
     }
 
     private static bool ParseNumber(ReadOnlySpan<char> value, out int decoded) =>
