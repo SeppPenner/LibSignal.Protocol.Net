@@ -726,8 +726,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `successful_connect` | open | Body comparison pending. |
-| `authorization_rejected` | open | Body comparison pending. |
+| `successful_connect` | ported | `ProxyTunnelTests.HttpConnect` checks the exact CONNECT target, Host and Basic credentials and bidirectional tunnel bytes. |
+| `authorization_rejected` | ported | `ProxyTunnelTests.HttpConnect` answers the CONNECT request with HTTP 407 and checks the caller reports tunnel failure. |
 
 ### `rust/net/infra/src/tcp_ssl/proxy/reflector.rs`
 
@@ -743,16 +743,16 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `socks5_server_basic_e2e` | open | Body comparison pending. |
-| `server_rejects_authentication` | open | Body comparison pending. |
-| `protocol_display_and_debug_are_log_safe` | open | Body comparison pending. |
+| `socks5_server_basic_e2e` | ported | `ProxyTunnelTests.Socks5Connect` checks both authentication modes, both IPv4 and hostname targets, and the tunneled bytes. |
+| `server_rejects_authentication` | ported | `ProxyTunnelTests.Socks5AuthenticationRejected` checks the supplied username and password and rejects authentication before any destination request. |
+| `protocol_display_and_debug_are_log_safe` | ported | `ProxyTunnelTests.ProxyDiagnosticsRedactCredentials` checks SOCKS4 and SOCKS5 diagnostics expose the proxy host and protocol while suppressing credentials. |
 
 ### `rust/net/infra/src/tcp_ssl/proxy.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `connect_through_proxy` | open | Body comparison pending. |
-| `connect_through_unencrypted_proxy` | open | Body comparison pending. |
+| `connect_through_proxy` | covered | `SignalInfrastructureTests.ProxiedChat` uses localhost TLS to the proxy, a second TLS session with separate trust to the destination, and checks an HTTP upgrade and health response inside the tunnel. |
+| `connect_through_unencrypted_proxy` | covered | `SignalInfrastructureTests.ProxiedChat` uses a plaintext connection to the localhost proxy and checks the TLS destination, HTTP upgrade and health response. |
 
 ### `rust/net/infra/src/tcp_ssl.rs`
 

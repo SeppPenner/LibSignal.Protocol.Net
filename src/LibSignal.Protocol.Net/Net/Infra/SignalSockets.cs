@@ -31,7 +31,11 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
 
     internal enum ProxyMode { Http, Https, Socks4, Socks5, SignalTls, SignalTcp }
 
-    internal sealed record ProxyRoute(string Host, int Port, ProxyMode Mode, bool ResolveTargetLocally, NetworkCredential? Credentials);
+    internal sealed record ProxyRoute(string Host, int Port, ProxyMode Mode, bool ResolveTargetLocally, NetworkCredential? Credentials)
+    {
+        /// <inheritdoc/>
+        public override string ToString() => $"{Mode} at {Host}:{Port}";
+    }
 
     internal readonly record struct TlsRoute(RouteHistory.RouteKey Key, bool Http2);
 
@@ -164,7 +168,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         };
     }
 
-    private Func<DnsEndPoint, CancellationToken, ValueTask<Stream>> CreateTransportConnector(
+    internal Func<DnsEndPoint, CancellationToken, ValueTask<Stream>> CreateTransportConnector(
         SignalCensorshipRoutes.Route? route, Uri? service, string? userAgent)
     {
         if (GetProxyRoute() is { } proxy)
