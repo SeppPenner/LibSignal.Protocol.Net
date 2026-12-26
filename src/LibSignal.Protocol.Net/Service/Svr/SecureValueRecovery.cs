@@ -35,24 +35,38 @@ public sealed class SecureValueRecoveryV2
     {
     }
 
-    internal SecureValueRecoveryV2(SignalWebSocket authenticated, ulong groupId,
+    /// <summary>Uses the grouped PIN policy and transport of a custom authenticated SVR2 enclave.</summary>
+    public SecureValueRecoveryV2(SignalWebSocket authenticated, ulong groupId,
         Func<EnclaveAuth, CancellationToken, Task<ISvr2Protocol>> connect) =>
-        (this.authenticated, this.groupId, this.connect) = (authenticated, groupId, connect);
+        (this.authenticated, this.groupId, this.connect) =
+        (authenticated ?? throw new ArgumentNullException(nameof(authenticated)), groupId,
+            connect ?? throw new ArgumentNullException(nameof(connect)));
 
     /// <summary>Fetches the short-lived credentials for the current SVR2 enclave.</summary>
     public Task<EnclaveAuth> GetAuthorizationAsync(CancellationToken cancellationToken = default) =>
         authenticated.RequestJsonAsync<EnclaveAuth>(HttpMethod.Get, "/v2/svr/auth", cancellationToken: cancellationToken);
 
     /// <summary>Uploads the encrypted master key and returns exposure state that can be saved and resumed.</summary>
-    public async Task<Svr2BackupSession> SetPinAsync(string pin, SvrKey masterKey, uint maxTries = 10,
-        CancellationToken cancellationToken = default)
+    public Task<Svr2BackupSession> SetPinAsync(string pin, SvrKey masterKey, uint maxTries = 10,
+        CancellationToken cancellationToken = default) =>
+        StartPinBackupAsync(pin, masterKey, maxTries, exposeImmediately: true, cancellationToken);
+
+    internal Task<Svr2BackupSession> UploadPinBackupAsync(string pin, SvrKey masterKey, uint maxTries,
+        CancellationToken cancellationToken) =>
+        StartPinBackupAsync(pin, masterKey, maxTries, exposeImmediately: false, cancellationToken);
+
+    private async Task<Svr2BackupSession> StartPinBackupAsync(string pin, SvrKey masterKey, uint maxTries,
+        bool exposeImmediately, CancellationToken cancellationToken)
     {
         EnclaveAuth auth = await GetAuthorizationAsync(cancellationToken).ConfigureAwait(false);
         PinHash hash = MakePinHash(pin, auth);
         ISvr2Protocol client = await connect(auth, cancellationToken).ConfigureAwait(false);
         await using var disposable = client as IAsyncDisposable;
-        return await Svr2BackupSession.StartAsync(client, hash.GetAccessKey(), hash.EncodeMasterKey(masterKey),
-            maxTries, cancellationToken).ConfigureAwait(false);
+        var accessKey = hash.GetAccessKey();
+        var ciphertext = hash.EncodeMasterKey(masterKey);
+        return await (exposeImmediately
+            ? Svr2BackupSession.StartAsync(client, accessKey, ciphertext, maxTries, cancellationToken)
+            : Svr2BackupSession.UploadAsync(client, accessKey, ciphertext, maxTries, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>Finishes exposing a saved backup without resetting its remaining attempts.</summary>

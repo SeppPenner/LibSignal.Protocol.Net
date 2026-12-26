@@ -222,18 +222,26 @@ public sealed class Svr2BackupSession
     public static async Task<Svr2BackupSession> StartAsync(ISvr2Protocol connection, ReadOnlyMemory<byte> pin,
         ReadOnlyMemory<byte> data, uint maxTries, CancellationToken cancellationToken = default)
     {
-        var session = FromUploaded(pin, data, maxTries);
-        var saved = session.wire;
-        await Svr2Operations.BackupAsync(connection, saved.Pin.Memory, saved.Data.Memory, maxTries, cancellationToken).ConfigureAwait(false);
+        var session = await UploadAsync(connection, pin, data, maxTries, cancellationToken).ConfigureAwait(false);
         try
         {
-            await Svr2Operations.ExposeAsync(connection, saved.Data.Memory, cancellationToken).ConfigureAwait(false);
+            await Svr2Operations.ExposeAsync(connection, session.wire.Data.Memory, cancellationToken).ConfigureAwait(false);
             return Completed();
         }
         catch (Exception error) when (error is IOException or CryptographicException or WebSocketException or OperationCanceledException)
         {
             return session;
         }
+    }
+
+    internal static async Task<Svr2BackupSession> UploadAsync(ISvr2Protocol connection, ReadOnlyMemory<byte> pin,
+        ReadOnlyMemory<byte> data, uint maxTries, CancellationToken cancellationToken)
+    {
+        var session = FromUploaded(pin, data, maxTries);
+        var saved = session.wire;
+        await Svr2Operations.BackupAsync(connection, saved.Pin.Memory, saved.Data.Memory, maxTries, cancellationToken)
+            .ConfigureAwait(false);
+        return session;
     }
 
     /// <summary>Resumes exposure if necessary, without uploading the backup again.</summary>

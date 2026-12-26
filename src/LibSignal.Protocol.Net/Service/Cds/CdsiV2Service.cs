@@ -21,7 +21,9 @@ public sealed class CdsiV2Service
     /// <summary>Uses the CDSI service configured in the selected Signal network.</summary>
     public CdsiV2Service(SignalNetwork network) : this(network.ConnectCdsiAsync) { }
 
-    internal CdsiV2Service(Func<EnclaveAuth, CancellationToken, Task<CdsiClient>> connect) => this.connect = connect;
+    /// <summary>Uses the supplied connection factory for an authenticated CDSI client.</summary>
+    public CdsiV2Service(Func<EnclaveAuth, CancellationToken, Task<CdsiClient>> connect) =>
+        this.connect = connect ?? throw new ArgumentNullException(nameof(connect));
 
     /// <summary>Fetches the short-lived CDSI credentials for the authenticated account.</summary>
     public static Task<EnclaveAuth> GetAuthorizationAsync(SignalWebSocket authenticated,

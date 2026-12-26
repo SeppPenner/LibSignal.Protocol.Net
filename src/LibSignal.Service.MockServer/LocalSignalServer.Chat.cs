@@ -76,6 +76,8 @@ public sealed partial class LocalSignalServer
         account.Devices.Clear();
         account.AciKey = aciKey;
         account.PniKey = pniKey;
+        if (TryValue(request.GetProperty("accountAttributes"), "unidentifiedAccessKey", out var access))
+            account.AccessKey = Decode(access.GetString()!);
         account.Devices.Add(1, primary);
         accounts[aci.ToString()] = account;
         sessions.Remove(sessionId);

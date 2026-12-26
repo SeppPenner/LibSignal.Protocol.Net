@@ -394,7 +394,7 @@ public sealed class SignalServiceAccountManager(AccountApi account, LinkDeviceAp
         uint maxTries = 10, CancellationToken cancellationToken = default)
     {
         var service = RequireSvr();
-        var session = await service.SetPinAsync(pin, masterKey, maxTries, cancellationToken).ConfigureAwait(false);
+        var session = await service.UploadPinBackupAsync(pin, masterKey, maxTries, cancellationToken).ConfigureAwait(false);
         await save(session, cancellationToken).ConfigureAwait(false);
         await service.ResumeAsync(session, cancellationToken).ConfigureAwait(false);
     }

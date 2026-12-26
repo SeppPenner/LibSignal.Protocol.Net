@@ -127,6 +127,17 @@ public sealed class SignalNetwork
             evidence => NitroAttestation.Start(evidence.Span, expectedPcrs, raftConfig, DateTimeOffset.UtcNow),
             cancellationToken);
 
+    /// <summary>Connects to a custom secure enclave WebSocket and authenticates its initial evidence with the supplied policy.</summary>
+    public Task<EnclaveConnection> ConnectEnclaveAsync(Uri endpoint, EnclaveAuth credentials,
+        Func<ReadOnlyMemory<byte>, EnclaveHandshake> authenticate, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        ArgumentNullException.ThrowIfNull(authenticate);
+        if (endpoint is not { IsAbsoluteUri: true, Scheme: "wss", UserInfo.Length: 0 })
+            throw new ArgumentException("Expected a secure WebSocket endpoint.", nameof(endpoint));
+        return ConnectEnclaveAsync(endpoint, [], credentials, options, authenticate, cancellationToken);
+    }
+
     private Task<EnclaveConnection> ConnectEnclaveAsync(SignalServiceEndpoint service, string path,
         EnclaveAuth credentials, Func<ReadOnlyMemory<byte>, EnclaveHandshake> authenticate, CancellationToken token)
     {

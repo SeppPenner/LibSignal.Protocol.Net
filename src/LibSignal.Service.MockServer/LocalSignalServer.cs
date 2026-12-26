@@ -34,10 +34,12 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
     private readonly object gate = new();
     private readonly Dictionary<string, VerificationSession> sessions = [];
     private readonly Dictionary<string, Account> accounts = [];
+    private readonly Dictionary<string, TransparencyReplay> transparency = [];
     private readonly KeyPair root = KeyPair.Generate();
     private readonly KeyPair signer = KeyPair.Generate();
     private readonly ServerCertificate serverCertificate;
     private ulong nextRequestId;
+    private int transparencySearches;
 
     private LocalSignalServer(WebApplication app, X509Certificate2 certificate)
     {
@@ -86,6 +88,8 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         app.MapWhen(context => context.Request.Path == "/v1/websocket/", branch => branch.Run(mock.ChatAsync));
         app.MapWhen(context => context.Request.Path == "/v1/websocket/provisioning/",
             branch => branch.Run(mock.ProvisioningAsync));
+        app.MapWhen(context => context.Request.Path == "/enclave/cdsi" || context.Request.Path == "/enclave/svr2",
+            branch => branch.Run(mock.EnclaveAsync));
         app.MapWhen(context => context.Request.Path.StartsWithSegments("/org.signal.chat.device.Devices") ||
             context.Request.Path.StartsWithSegments("/org.signal.chat.account.Accounts"),
             branch => branch.Run(mock.GrpcAsync));
@@ -116,6 +120,19 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
     {
         lock (gate)
             return accounts[destination.ToString()].Devices[device.Value].Pending.Count;
+    }
+
+    /// <summary>Installs a recorded signed key transparency response for the given search and tree sizes.</summary>
+    public void AddKeyTransparencyReplay(Aci aci, ulong distinguishedSize, ulong lastSize, ReadOnlySpan<byte> response)
+    {
+        lock (gate)
+            transparency.Add(aci.ToString(), new(distinguishedSize, lastSize, ByteString.CopyFrom(response)));
+    }
+
+    /// <summary>Counts searches that matched a recorded key transparency response.</summary>
+    public int KeyTransparencySearches
+    {
+        get { lock (gate) return transparencySearches; }
     }
 
     /// <inheritdoc/>
@@ -219,7 +236,10 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         }
     }
 
-    private static async Task<WebSocketMessage?> ReadFrameAsync(Socket socket, CancellationToken token)
+    private static async Task<WebSocketMessage?> ReadFrameAsync(Socket socket, CancellationToken token) =>
+        await ReadPacketAsync(socket, token) is { } packet ? WebSocketMessage.Parser.ParseFrom(packet) : null;
+
+    private static async Task<byte[]?> ReadPacketAsync(Socket socket, CancellationToken token)
     {
         using var message = new MemoryStream();
         var buffer = new byte[8192];
@@ -231,7 +251,7 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
                 return null;
             message.Write(buffer, 0, result.Count);
         } while (!result.EndOfMessage);
-        return WebSocketMessage.Parser.ParseFrom(message.ToArray());
+        return message.ToArray();
     }
 
     private static async Task SendFramesAsync(Socket socket, ChannelReader<WebSocketMessage> outgoing, CancellationToken token)
@@ -261,6 +281,9 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
                 ["v1", "devices", "wait_for_linked_device", string token] when method == "GET" =>
                     WaitForLinkedDevice(token, device),
                 ["v1", "keepalive"] => new(200),
+                ["v1", "key-transparency", "search"] when method == "POST" && device is null => ReplayTransparency(body),
+                ["v2", "directory", "auth"] when method == "GET" => EnclaveAuthorization(device, cdsi: true),
+                ["v2", "svr", "auth"] when method == "GET" => EnclaveAuthorization(device, cdsi: false),
                 ["v1", "accounts", "username_hash", "confirm"] when method == "PUT" => ConfirmUsername(device, body),
                 ["v1", "accounts", "username_hash", string hash] when method == "GET" && device is null => LookupUsername(hash),
                 ["v1", "accounts", "username_link", string handle] when method == "GET" && device is null =>
@@ -317,6 +340,19 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
     }
 
     private static JsonDocument ReadJson(ByteString body) => JsonDocument.Parse(body.Memory);
+
+    private Reply ReplayTransparency(ByteString body)
+    {
+        using var request = ReadJson(body);
+        var query = request.RootElement;
+        if (!transparency.TryGetValue(Field(query, "aci"), out var replay) ||
+            query.GetProperty("distinguishedTreeHeadSize").GetUInt64() != replay.DistinguishedSize ||
+            query.GetProperty("lastTreeHeadSize").GetUInt64() != replay.LastSize)
+            return new(404);
+        transparencySearches++;
+        return Json(new { serializedResponse = replay.Response.ToBase64().TrimEnd('=') });
+    }
+
     private static string Field(JsonElement value, string name) => value.GetProperty(name).GetString()!;
     private static string Query(string query, string name) =>
         Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(query).GetValueOrDefault(name).ToString();
@@ -333,6 +369,7 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
     }
 
     private sealed record Reply(int Status, ByteString? Body = null, string ContentType = "application/json");
+    private sealed record TransparencyReplay(ulong DistinguishedSize, ulong LastSize, ByteString Response);
 
     private sealed class VerificationSession(string number)
     {
@@ -354,6 +391,9 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         internal string StoragePassword { get; } = Guid.NewGuid().ToString("N");
         internal StorageManifest? Manifest { get; set; }
         internal Dictionary<ByteString, StorageItem> Records { get; } = [];
+        internal byte[]? AccessKey { get; set; }
+        internal string CdsiPassword { get; } = Guid.NewGuid().ToString("N");
+        internal string SvrPassword { get; } = Guid.NewGuid().ToString("N");
     }
 
     private sealed class Device(Account account, byte id, string password, DeviceKeys aci, DeviceKeys pni)

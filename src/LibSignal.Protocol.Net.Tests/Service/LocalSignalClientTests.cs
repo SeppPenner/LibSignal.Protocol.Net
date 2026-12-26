@@ -12,10 +12,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.Core;
+using LibSignal.Attest;
 using LibSignal.Net;
 using LibSignal.Protocol;
 using LibSignal.Service;
 using LibSignal.Service.Account;
+using LibSignal.Service.Cds;
 using LibSignal.Service.Crypto;
 using LibSignal.Service.GroupsV2;
 using LibSignal.Service.Keys;
@@ -29,6 +31,7 @@ using LibSignal.Service.Provisioning;
 using LibSignal.Service.Messages.Multidevice;
 using LibSignal.Service.Profiles;
 using LibSignal.Service.Storage;
+using LibSignal.Service.Svr;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ServiceSocket = LibSignal.Service.WebSocket.SignalWebSocket;
@@ -243,8 +246,17 @@ public sealed partial class LocalSignalClientTests
                 () => auth.Credentials, "local-test");
             Profiles = new ProfileService(authenticated, anonymous, server.ZkGroupPublicParams);
             Groups = new GroupsV2Service(new GroupsV2Api(authenticated, Socket), new(server.ZkGroupPublicParams), 32);
+            var network = new SignalNetwork(SignalEnvironment.Production, options);
+            var enclaveKey = server.EnclavePublicKey;
+            Task<EnclaveConnection> ConnectEnclaveAsync(string path, EnclaveAuth credentials, CancellationToken token) =>
+                network.ConnectEnclaveAsync(new UriBuilder(server.Authority) { Scheme = "wss", Path = path }.Uri,
+                    credentials, evidence => EnclaveHandshake.StartWithPinnedKey(evidence.Span, enclaveKey), token);
+            var discovery = new CdsiV2Service(async (credentials, token) =>
+                new CdsiClient(await ConnectEnclaveAsync("/enclave/cdsi", credentials, token)));
+            var svr = new SecureValueRecoveryV2(authenticated, LocalSignalServer.SvrGroupId, async (credentials, token) =>
+                new Svr2Client(await ConnectEnclaveAsync("/enclave/svr2", credentials, token)));
             Account = new SignalServiceAccountManager(new AccountApi(authenticated, grpc), Links, Profiles,
-                usernames: new UsernameApi(anonymous));
+                svr: svr, cdsi: discovery, authenticated: authenticated, usernames: new UsernameApi(anonymous));
             Storage = new StorageService(new StorageServiceApi(authenticated, Socket),
                 new StorageKey(linkAccount.Entropy!.DeriveSvrKey().DeriveStorageServiceKey()));
             Sender = new SignalServiceMessageSender(stores, device, new MessageApi(authenticated, anonymous), Keys,

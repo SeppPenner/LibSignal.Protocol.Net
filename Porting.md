@@ -72,8 +72,14 @@ The identity scenarios reserve and confirm a username, resolve and rotate its
 encrypted link, detect a changed safety number after re-registration, and
 recover a lost session by resending in response to a retry receipt.
 
-Open work includes CDSI, SVR, key transparency and message backup.
-The console client and its usage guide are also pending.
+The enclave scenarios use pinned Noise responders on local WebSockets. CDSI
+returns account matches after token acknowledgement. SVR2 persists exposure
+state, enforces PIN attempts and restores the same key on a linked device. The
+key transparency endpoint replays a recorded signed search at its recorded
+verification time. A received message is exported as encrypted backup frames
+and readable JSON, and a modified container fails validation.
+
+The console client and its usage guide are pending.
 
 ## Stage 3c verification
 

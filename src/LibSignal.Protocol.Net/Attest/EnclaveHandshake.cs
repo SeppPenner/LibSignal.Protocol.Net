@@ -6,6 +6,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using Google.Protobuf;
 using LibSignal.Attest.Dcap;
 using LibSignal.Attest.Noise;
@@ -33,6 +34,16 @@ public sealed class EnclaveHandshake : IDisposable
             noise.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Starts a Noise NK-HFS handshake using a preconfigured responder key.</summary>
+    /// <remarks>Use this policy for a private endpoint with a key distributed out of band. The peer sends
+    /// its raw 32-byte key as the first frame. Use SGX or Nitro attestation for endpoints that require attested code.</remarks>
+    public static EnclaveHandshake StartWithPinnedKey(ReadOnlySpan<byte> advertisedKey, ReadOnlySpan<byte> trustedKey)
+    {
+        if (trustedKey.Length != 32 || !CryptographicOperations.FixedTimeEquals(advertisedKey, trustedKey))
+            throw new AttestationException("The enclave did not advertise the configured responder key.");
+        return new EnclaveHandshake(new EnclaveClaims(trustedKey.ToArray(), null, null), NoisePattern.NkHfs);
     }
 
     /// <summary>Returns the initial Noise packet to send after validating attestation.</summary>

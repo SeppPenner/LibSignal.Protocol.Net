@@ -30,6 +30,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="LibSignal.Protocol.Net.Tests" />
     <InternalsVisibleTo Include="LibSignal.Protocol.Net.InteropTests" />
+    <InternalsVisibleTo Include="LibSignal.Service.MockServer" />
   </ItemGroup>
 
   <ItemGroup>
