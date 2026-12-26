@@ -2386,42 +2386,42 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `round trip - reads multiple contacts in order` | open | Body comparison pending. |
-| `round trip - preserves every field` | open | Body comparison pending. |
-| `round trip - contact with only an e164` | open | Body comparison pending. |
-| `round trip - contact with only an aci` | open | Body comparison pending. |
-| `round trip - zero expire timer and version read back as absent but zero inbox position is kept` | open | Body comparison pending. |
-| `round trip - avatars of differing sizes stay aligned with their contacts` | open | Body comparison pending. |
-| `round trip - closing an avatar stream does not close the contacts stream` | open | Body comparison pending. |
-| `round trip - skips an unread avatar` | open | Body comparison pending. |
-| `round trip - skips the rest of a partially read avatar` | open | Body comparison pending. |
-| `wire - parses a legacy string aci` | open | Body comparison pending. |
-| `wire - prefers the binary aci over the string aci` | open | Body comparison pending. |
-| `wire - an unparseable aci falls back to the e164` | open | Body comparison pending. |
-| `wire - an all-zero aci is treated as absent and falls back to the e164` | open | Body comparison pending. |
-| `wire - a contact with no address is skipped and counted` | open | Body comparison pending. |
-| `wire - a contact with an unparseable aci and no e164 is skipped and counted` | open | Body comparison pending. |
-| `wire - a skipped contact's avatar is skipped with it` | open | Body comparison pending. |
-| `wire - zero expire timer is treated as absent but zero inbox position is kept` | open | Body comparison pending. |
-| `wire - positive expire timer and version are kept` | open | Body comparison pending. |
-| `wire - avatar without a content type defaults to image wildcard` | open | Body comparison pending. |
-| `wire - avatar with a content type keeps it` | open | Body comparison pending. |
-| `wire - avatar message without a length means no avatar` | open | Body comparison pending. |
-| `wire - zero length avatar is present and empty` | open | Body comparison pending. |
-| `wire - empty input yields no contacts` | open | Body comparison pending. |
-| `wire - record lengths above 127 use multi-byte varints` | open | Body comparison pending. |
-| `wire - unknown proto fields are ignored` | open | Body comparison pending. |
-| `malformed - garbage contact details fail the read with an IOException` | open | Body comparison pending. |
-| `malformed - a varint truncated by end of input fails the read` | open | Body comparison pending. |
-| `malformed - contact details truncated by end of input fail the read` | open | Body comparison pending. |
-| `malformed - an avatar truncated by end of input fails the read after the avatar is consumed` | open | Body comparison pending. |
-| `malformed - an avatar truncated by end of input fails the read even if left unread` | open | Body comparison pending. |
-| `malformed - an out of range contact details length fails the read` | open | Body comparison pending. |
-| `malformed - an avatar length above the int range fails the read` | open | Body comparison pending. |
-| `malformed - a record with no address does not stop later good records` | open | Body comparison pending. |
-| `malformed - a record that does not decode stops the read before later good records` | open | Body comparison pending. |
-| `write - the avatar length on the wire is the byte count actually read, not the declared length` | open | Body comparison pending. |
-| `write - an empty avatar is omitted and its stream is still closed` | open | Body comparison pending. |
+| `round trip - reads multiple contacts in order` | ported | `DeviceContactsTests.ContactOrder` reads all three original addresses in order and reaches end of input. |
+| `round trip - preserves every field` | ported | `DeviceContactsTests.ContactRoundTrip` checks the complete field projection and reads the avatar payload. |
+| `round trip - contact with only an e164` | ported | `DeviceContactsTests.SingleAddress` round-trips the E164 with no ACI. |
+| `round trip - contact with only an aci` | ported | `DeviceContactsTests.SingleAddress` round-trips the ACI with no E164. |
+| `round trip - zero expire timer and version read back as absent but zero inbox position is kept` | ported | `DeviceContactsTests.ContactRoundTrip` normalizes explicit zero timer and version to absent and retains zero inbox position. |
+| `round trip - avatars of differing sizes stay aligned with their contacts` | ported | `DeviceContactsTests.DifferingAvatarSizes` checks the exact long and short avatars around the contact without an avatar. |
+| `round trip - closing an avatar stream does not close the contacts stream` | ported | `DeviceContactsTests.AvatarAlignment` reads the next contact after closing the first avatar. |
+| `round trip - skips an unread avatar` | ported | `DeviceContactsTests.AvatarAlignment` reads the next contact without consuming the first avatar. |
+| `round trip - skips the rest of a partially read avatar` | ported | `DeviceContactsTests.AvatarAlignment` leaves a partial avatar and checks the next contact is still aligned. |
+| `wire - parses a legacy string aci` | ported | `DeviceContactsTests.WireAddresses` parses the legacy ACI string with no numeric fallback. |
+| `wire - prefers the binary aci over the string aci` | ported | `DeviceContactsTests.WireAddresses` uses the binary ACI when both encode different identities. |
+| `wire - an unparseable aci falls back to the e164` | ported | `DeviceContactsTests.WireAddresses` retains the E164 and omits the unparseable ACI. |
+| `wire - an all-zero aci is treated as absent and falls back to the e164` | ported | `DeviceContactsTests.WireAddresses` retains the E164 and omits the all-zero ACI. |
+| `wire - a contact with no address is skipped and counted` | ported | `DeviceContactsTests.WireAddresses` skips the addressless contact and checks the skip count. |
+| `wire - a contact with an unparseable aci and no e164 is skipped and counted` | ported | `DeviceContactsTests.WireAddresses` skips a contact with only an unparseable ACI and checks the count. |
+| `wire - a skipped contact's avatar is skipped with it` | ported | `DeviceContactsTests.WireAddresses` consumes the skipped contact's raw avatar before parsing the next record. |
+| `wire - zero expire timer is treated as absent but zero inbox position is kept` | ported | `DeviceContactsTests.WireTimers` maps an explicit zero timer to absent and retains a zero inbox position. |
+| `wire - positive expire timer and version are kept` | ported | `DeviceContactsTests.WireTimers` checks both positive timer and version from the framed record. |
+| `wire - avatar without a content type defaults to image wildcard` | ported | `DeviceContactsTests.AvatarContentType` checks the image wildcard and the three original payload bytes. |
+| `wire - avatar with a content type keeps it` | ported | `DeviceContactsTests.AvatarContentType` checks the original JPEG content type and payload bytes. |
+| `wire - avatar message without a length means no avatar` | ported | `DeviceContactsTests.WireAvatarPresence` distinguishes missing length from length zero and reaches end of input. |
+| `wire - zero length avatar is present and empty` | ported | `DeviceContactsTests.WireAvatarPresence` keeps the zero-length stream and verifies immediate EOF. |
+| `wire - empty input yields no contacts` | ported | `DeviceContactsTests.RecordFraming` enumerates an empty stream without a record. |
+| `wire - record lengths above 127 use multi-byte varints` | ported | `DeviceContactsTests.MultiByteRecordLength` reads the 300-byte name with the original multibyte prefix. |
+| `wire - unknown proto fields are ignored` | ported | `DeviceContactsTests.UnknownFields` uses unknown protobuf field 99 and checks the retained address and name. |
+| `malformed - garbage contact details fail the read with an IOException` | covered | `DeviceContactsTests.MalformedMiddleRecord` rejects the original four FF bytes as an InvalidProtocolBufferException between valid records. `RecordFraming` also rejects a single-record malformed protobuf. |
+| `malformed - a varint truncated by end of input fails the read` | ported | `DeviceContactsTests.OriginalLengthFailures` detects EOF during the varint prefix. |
+| `malformed - contact details truncated by end of input fail the read` | ported | `DeviceContactsTests.OriginalLengthFailures` detects EOF during the declared contact payload. |
+| `malformed - an avatar truncated by end of input fails the read after the avatar is consumed` | ported | `DeviceContactsTests.TruncatedAvatar` detects a short payload while consuming the avatar. |
+| `malformed - an avatar truncated by end of input fails the read even if left unread` | ported | `DeviceContactsTests.TruncatedAvatar` detects a short payload while advancing past the unread avatar. |
+| `malformed - an out of range contact details length fails the read` | ported | `DeviceContactsTests.OriginalLengthFailures` rejects each original out-of-range length with the managed invalid-data error. |
+| `malformed - an avatar length above the int range fails the read` | ported | `DeviceContactsTests.AvatarLength` rejects the oversized unsigned avatar length before a stream is exposed. |
+| `malformed - a record with no address does not stop later good records` | ported | `DeviceContactsTests.MalformedMiddleRecord` retains both valid neighbors and increments the missing-address count. |
+| `malformed - a record that does not decode stops the read before later good records` | ported | `DeviceContactsTests.MalformedMiddleRecord` checks the first good record and fails on the original malformed middle record. |
+| `write - the avatar length on the wire is the byte count actually read, not the declared length` | ported | `DeviceContactsTests.WriterAvatarLengthUsesData` checks the actual wire header length and the payload independently of the caller's declared size. |
+| `write - an empty avatar is omitted and its stream is still closed` | ported | `DeviceContactsTests.AvatarLength` checks that the empty avatar is omitted and closes its stream. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/NetworkResultTest.kt`
 

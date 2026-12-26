@@ -868,10 +868,10 @@ Android UI, database integration, job scheduling and RxJava adapters are app con
 | `api/messages/multidevice/BlockedListMessage.kt` | ported | Converts the linked-device blocked list payload. |
 | `api/messages/multidevice/ConfigurationMessage.java` | ported | Exposes presence-preserving sync preferences. |
 | `api/messages/multidevice/ContactsMessage.java` | ported | Sends the contacts attachment pointer and completion flag. |
-| `api/messages/multidevice/DeviceContact.kt` | ported | Stage 9a contact framing model. |
-| `api/messages/multidevice/DeviceContactAvatar.kt` | ported | Stage 9a bounded inline avatar stream. |
-| `api/messages/multidevice/DeviceContactsReader.kt` | ported | Stage 9a reader advances past unread avatar bytes. |
-| `api/messages/multidevice/DeviceContactsWriter.kt` | ported | Stage 9a writer frames contacts and inline avatar data. |
+| `api/messages/multidevice/DeviceContact.kt` | ported | DeviceContact preserves the optional E164 and ACI, name, timer and timer version, inbox position and avatar. A contact needs at least one address. |
+| `api/messages/multidevice/DeviceContactAvatar.kt` | ported | DeviceContactAvatar exposes the declared length, content type and bounded payload stream. The reader can advance after disposal or a partial read. |
+| `api/messages/multidevice/DeviceContactsReader.kt` | ported | DeviceContactsReader parses sized ContactDetails records, prefers binary ACI to legacy text, keeps explicit inbox position zero, counts addressless skips and drains unread inline avatars. |
+| `api/messages/multidevice/DeviceContactsWriter.kt` | ported | DeviceContactsWriter emits delimited ContactDetails and appends exactly the avatar bytes read. It owns the input avatar stream and omits the avatar entry when the stream is empty. |
 | `api/messages/multidevice/DeviceInfo.kt` | ported | Typed device data and authenticated name and creation-time decoding. |
 | `api/messages/multidevice/KeysMessage.kt` | ported | Converts linked-device key sync with field presence. |
 | `api/messages/multidevice/MessageRequestResponseMessage.java` | ported | Converts request replies for individuals or groups. |
@@ -1101,10 +1101,10 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/messages/multidevice/BlockedListMessage.kt` | ported | Converts the linked-device blocked list payload. |
 | `api/messages/multidevice/ConfigurationMessage.java` | ported | Exposes presence-preserving sync preferences. |
 | `api/messages/multidevice/ContactsMessage.java` | ported | Sends the contacts attachment pointer and completion flag. |
-| `api/messages/multidevice/DeviceContact.kt` | ported | Stage 9a contact framing model. |
-| `api/messages/multidevice/DeviceContactAvatar.kt` | ported | Stage 9a bounded inline avatar stream. |
-| `api/messages/multidevice/DeviceContactsReader.kt` | ported | Stage 9a reader advances past unread avatar bytes. |
-| `api/messages/multidevice/DeviceContactsWriter.kt` | ported | Stage 9a writer frames contacts and inline avatar data. |
+| `api/messages/multidevice/DeviceContact.kt` | ported | DeviceContact preserves the optional E164 and ACI, name, timer and timer version, inbox position and avatar. A contact needs at least one address. |
+| `api/messages/multidevice/DeviceContactAvatar.kt` | ported | DeviceContactAvatar exposes the declared length, content type and bounded payload stream. The reader can advance after disposal or a partial read. |
+| `api/messages/multidevice/DeviceContactsReader.kt` | ported | DeviceContactsReader parses sized ContactDetails records, prefers binary ACI to legacy text, keeps explicit inbox position zero, counts addressless skips and drains unread inline avatars. |
+| `api/messages/multidevice/DeviceContactsWriter.kt` | ported | DeviceContactsWriter emits delimited ContactDetails and appends exactly the avatar bytes read. It owns the input avatar stream and omits the avatar entry when the stream is empty. |
 | `api/messages/multidevice/DeviceInfo.kt` | ported | Typed device data and authenticated name and creation-time decoding. |
 | `api/messages/multidevice/KeysMessage.kt` | ported | Converts linked-device key sync with field presence. |
 | `api/messages/multidevice/MessageRequestResponseMessage.java` | ported | Converts request replies for individuals or groups. |
@@ -1460,5 +1460,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 36 | 46 | 21 | 136 |
-| `Android src/test` | 727 | 149 | 137 | 12 | 429 |
+| `Android src/test` | 727 | 184 | 138 | 12 | 393 |
 <!-- /upstream-test-totals -->
