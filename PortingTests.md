@@ -674,9 +674,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `returns_error_on_resolution_failure` | open | Body comparison pending. |
-| `runs_resolutions_in_parallel` | open | Body comparison pending. |
-| `resolve_hostnames_in_real_route` | open | Body comparison pending. |
+| `returns_error_on_resolution_failure` | ported | `SignalRouteTests.RouteFailsWhenNameHasNoAddresses` checks the pending lookup for hostname, signals no DNS records and asserts the managed HTTP race reports no route. |
+| `runs_resolutions_in_parallel` | ported | `SignalRouteTests.ResolvesLocalSocksRoute` requires both original route lookups to start before either completes and tries both reply orders. Managed route providers resolve at most the proxy and the service, while the Rust generic provider fixture accepts an arbitrary three-host vector. |
+| `resolve_hostnames_in_real_route` | ported | `SignalRouteTests.ResolvesLocalSocksRoute` checks the original six address pairs in order and verifies each race key has the expected host, port, proxy scheme and target address. |
 
 ### `rust/net/infra/src/route/schedule.rs`
 

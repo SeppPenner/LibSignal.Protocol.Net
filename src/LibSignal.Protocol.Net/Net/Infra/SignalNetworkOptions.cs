@@ -16,8 +16,11 @@ public sealed class SignalNetworkOptions
     private RouteHistory? services;
     private TlsPreconnectCache<SignalSockets.TlsRoute, SignalSockets.TlsConnection>? preconnected;
 
-    internal SignalDns Resolver => LazyInitializer.EnsureInitialized(ref resolver,
-        () => new SignalDns(UseIpv6, UseDnsOverHttps, TimeProvider));
+    internal SignalDns Resolver
+    {
+        get => LazyInitializer.EnsureInitialized(ref resolver, () => new SignalDns(UseIpv6, UseDnsOverHttps, TimeProvider));
+        init => resolver = value;
+    }
 
     internal RouteHistory Routes => LazyInitializer.EnsureInitialized(ref routes, () => new RouteHistory(TimeProvider));
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Port of rust/net/infra/src/route.rs, rust/net/infra/src/route/{schedule,connect/interface_monitor}.rs and
+// Port of rust/net/infra/src/route.rs, rust/net/infra/src/route/{resolve,schedule,connect/interface_monitor}.rs and
 // rust/net/src/{connect_state,env}.rs tests (libsignal v0.110.0).
 
 #nullable enable
@@ -26,6 +26,89 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 [TestClass]
 public sealed class SignalRouteTests
 {
+    /// <summary>Provides the cancellation token for asynchronous tests.</summary>
+    public TestContext TestContext { get; set; } = null!;
+
+    /// <summary>Reports a route failure when the only route's resolver returns no data.</summary>
+    [TestMethod]
+    public async Task RouteFailsWhenNameHasNoAddresses()
+    {
+        var clock = new FakeTimeProvider();
+        var reply = new TaskCompletionSource<IPAddress[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requested = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = new SignalNetworkOptions
+        {
+            TimeProvider = clock,
+            Resolver = new SignalDns(true, false, clock, (host, _) =>
+            {
+                requested.SetResult(host);
+                return reply.Task;
+            }),
+        };
+        Task<SignalSockets.HttpRoute> result = new SignalSockets(options, []).ConnectHttpRoutesAsync(
+            new Uri("https://hostname/"), null, [new()], false, TestContext.CancellationToken);
+        Assert.AreEqual("hostname", await requested.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken));
+        Assert.IsFalse(result.IsCompleted);
+        reply.SetResult([]);
+        var error = await Assert.ThrowsExactlyAsync<IOException>(() => result);
+        Assert.AreEqual("No route connected.", error.Message);
+    }
+
+    /// <summary>Resolves both hostnames of a local-resolution SOCKS route concurrently and emits all address pairs in order.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ResolvesLocalSocksRoute(bool proxyFirst)
+    {
+        var clock = new FakeTimeProvider();
+        var proxyReply = new TaskCompletionSource<IPAddress[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var targetReply = new TaskCompletionSource<IPAddress[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = Channel.CreateUnbounded<string>();
+        var options = new SignalNetworkOptions
+        {
+            TimeProvider = clock,
+            Proxy = new Uri("socks5://proxy-domain:1080"),
+            Resolver = new SignalDns(true, false, clock, (host, _) =>
+            {
+                Assert.IsTrue(started.Writer.TryWrite(host));
+                return host == "proxy-domain" ? proxyReply.Task : targetReply.Task;
+            }),
+        };
+        var route = new SignalCensorshipRoutes.Route();
+        var service = new Uri("https://target-domain:443/");
+        var connector = new SignalSockets(options, []);
+        Task<SignalSockets.Peer[]> resolve = connector.ResolvePeersAsync(service, route, TestContext.CancellationToken);
+        string[] names = new string[2];
+        for (int i = 0; i < names.Length; i++)
+            names[i] = await started.Reader.ReadAsync(TestContext.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        CollectionAssert.AreEquivalent(new[] { "proxy-domain", "target-domain" }, names);
+        var proxy4 = IPAddress.Parse("192.0.2.100");
+        var proxy6 = IPAddress.Parse("3fff::ffff");
+        var target4 = IPAddress.Parse("192.0.2.1");
+        var secondTarget4 = IPAddress.Parse("192.0.2.2");
+        var target6 = IPAddress.Parse("3fff::1234");
+        if (proxyFirst)
+            proxyReply.SetResult([proxy4, proxy6]);
+        else
+            targetReply.SetResult([target4, secondTarget4, target6]);
+        Assert.IsFalse(resolve.IsCompleted);
+        if (proxyFirst)
+            targetReply.SetResult([target4, secondTarget4, target6]);
+        else
+            proxyReply.SetResult([proxy4, proxy6]);
+
+        SignalSockets.Peer[] expected =
+        [
+            new(proxy6, target6), new(proxy4, target4), new(proxy4, secondTarget4),
+            new(proxy6, target4), new(proxy6, secondTarget4), new(proxy4, target6),
+        ];
+        SignalSockets.Peer[] actual = await resolve.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
+        CollectionAssert.AreEqual(expected, actual);
+        foreach (var peer in actual)
+            Assert.AreEqual(new RouteHistory.RouteKey("target-domain", 443, peer.Address.ToString(), "socks5", peer.ProxyTarget),
+                connector.RouteKey(service, route, peer));
+    }
+
     /// <summary>Starts the next connection after 500 ms with one attempt pending and after 1000 ms with two.</summary>
     [TestMethod]
     public async Task ConnectionStartsStaggerWithPendingCount()
