@@ -80,12 +80,21 @@ public sealed partial class BackupUpdatePayloadTests
             case "zero": color.Id = 0; break;
         }
         Check(() => ChatStyleRules.CustomColors(variant == "duplicate" ? [color, color] : [color]), error);
+        if (variant == "solid")
+        {
+            var colors = ChatStyleRules.CustomColors([color]);
+            CollectionAssert.AreEqual(new[] { 333uL }, colors.Keys.ToArray());
+            var solid = JsonSerializer.SerializeToElement(colors[333]).GetProperty("Solid");
+            Assert.AreEqual(0xff123456u, solid.GetProperty("color").GetUInt32());
+        }
         if (variant == "gradient")
         {
             var gradient = JsonSerializer.SerializeToElement(ChatStyleRules.CustomColors([color])[333]).GetProperty("Gradient");
             Assert.AreEqual(123u, gradient.GetProperty("angle").GetUInt32());
+            Assert.AreEqual(2, gradient.GetProperty("colors").GetArrayLength());
             Assert.AreEqual(0xff009999u, gradient.GetProperty("colors")[0].GetProperty("color").GetUInt32());
             Assert.AreEqual(0f, gradient.GetProperty("colors")[0].GetProperty("position").GetSingle());
+            Assert.AreEqual(0xff005555u, gradient.GetProperty("colors")[1].GetProperty("color").GetUInt32());
             Assert.AreEqual(1f, gradient.GetProperty("colors")[1].GetProperty("position").GetSingle());
         }
     }

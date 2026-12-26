@@ -1349,14 +1349,14 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `valid_chat_style` | open | Body comparison pending. |
-| `valid_gradient` | open | Body comparison pending. |
-| `valid_custom_chat_color` | open | Body comparison pending. |
-| `custom_color` | open | Body comparison pending. |
-| `chat_style` | open | Body comparison pending. |
-| `custom_color_map_sorts_when_serializing` | open | Body comparison pending. |
-| `custom_color_map_rejects_duplicates` | open | Body comparison pending. |
-| `custom_color_map_rejects_id_zero` | open | Body comparison pending. |
+| `valid_chat_style` | covered | `BackupUpdatePayloadTests.ChatStyleFields` checks the gradient-aqua wallpaper, auto bubble color and dimming setting. |
+| `valid_gradient` | ported | `BackupUpdatePayloadTests.CustomChatColorFields` verifies angle 123 and both ARGB/position pairs in canonical position order. |
+| `valid_custom_chat_color` | ported | `BackupUpdatePayloadTests.CustomChatColorFields` checks key 333 and the retained ARGB value 0xFF123456. |
+| `custom_color` | covered | `BackupUpdatePayloadTests.CustomChatColorFields` checks uneven counts, an empty gradient, extra stops, an out-of-range stop and a transparent solid. |
+| `chat_style` | covered | `BackupUpdatePayloadTests.ChatStyleFields` checks absent wallpaper, absent bubble color, unknown color ID and presets, and valid and empty wallpaper photo pointers. |
+| `custom_color_map_sorts_when_serializing` | covered | `BackupUpdatePayloadTests.CustomChatColorsSortById` verifies reversed insertion orders serialize identically and checks numeric key order. |
+| `custom_color_map_rejects_duplicates` | covered | `BackupUpdatePayloadTests.CustomChatColorFields` rejects a repeated key 333 and checks the diagnostic. |
+| `custom_color_map_rejects_id_zero` | covered | `BackupUpdatePayloadTests.CustomChatColorFields` rejects key zero and checks the diagnostic. |
 
 ### `rust/message-backup/src/backup/chat/contact_message.rs`
 
