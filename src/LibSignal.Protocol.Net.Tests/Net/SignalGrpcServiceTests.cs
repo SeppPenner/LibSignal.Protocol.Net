@@ -311,10 +311,11 @@ public sealed partial class SignalGrpcServiceTests
     [DataRow(DonationBadgeVisibility.SetVisible, 0)]
     public async Task DonationRedemptionVariants(DonationBadgeVisibility visibility, int outcome)
     {
-        var server = ServerSecretParams.Generate(new byte[32]);
-        var context = ReceiptCredentialRequestContext.Create(new byte[16], new byte[32]);
-        var presentation = context.Receive(server.GetPublicParams(), context.Request.Issue(server, 86400, 2, new byte[32]))
-            .Present(server.GetPublicParams(), new byte[32]);
+        var server = ServerSecretParams.Generate(DonationFixtureBytes((byte)'s'));
+        var context = ReceiptCredentialRequestContext.Create(DonationFixtureBytes((byte)'r', 16), DonationFixtureBytes((byte)'r'));
+        var presentation = context.Receive(server.GetPublicParams(),
+            context.Request.Issue(server, 1771545600, 200, DonationFixtureBytes((byte)'i')))
+            .Present(server.GetPublicParams(), DonationFixtureBytes((byte)'p'));
         var request = new Donations.RedeemReceiptRequest
         {
             ReceiptCredentialPresentation = ByteString.CopyFrom(presentation.Serialize()),
@@ -328,22 +329,24 @@ public sealed partial class SignalGrpcServiceTests
                 response.Success = new Empty();
                 break;
             case 2:
-                response.FailedAuthentication = new Errors.FailedZkAuthentication();
+                response.FailedAuthentication = new Errors.FailedZkAuthentication { Description = "bad!" };
                 break;
             case 3:
-                response.AlreadyRedeemed = new Errors.FailedPrecondition();
+                response.AlreadyRedeemed = new Errors.FailedPrecondition { Description = "taken" };
                 break;
         }
-        using var fake = new Reply("/org.signal.chat.donations.Donations/RedeemReceipt", request, response);
-        using var client = fake.CreateClient();
+        using var fake = new Reply("/org.signal.chat.donations.Donations/RedeemReceipt", request, response, expectAuthorization: true);
+        using var client = fake.CreateClient(authenticated: true);
         if (outcome == 1)
             await client.RedeemDonationReceiptAsync(presentation, visibility);
         else if (outcome == 0)
-            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.RedeemDonationReceiptAsync(presentation, visibility));
+            Assert.AreEqual("Missing donation receipt result.", (await Assert.ThrowsExactlyAsync<InvalidDataException>(
+                () => client.RedeemDonationReceiptAsync(presentation, visibility))).Message);
         else
             Assert.AreEqual(outcome == 2 ? DonationReceiptError.InvalidReceipt : DonationReceiptError.AlreadyRedeemed,
                 (await Assert.ThrowsExactlyAsync<SignalServiceException<DonationReceiptError>>(
                     () => client.RedeemDonationReceiptAsync(presentation, visibility))).Error);
+        Assert.AreEqual(1, fake.Calls);
     }
 
     /// <summary>Applies subscription receipt timestamp bounds and proof validation to the returned credential.</summary>

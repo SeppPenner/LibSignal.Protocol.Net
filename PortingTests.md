@@ -192,8 +192,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_redeem_donation_receipt` | open | Body comparison pending. |
-| `test_create_donation_permits` | open | Body comparison pending. |
+| `test_redeem_donation_receipt` | ported | `SignalGrpcServiceTests.DonationRedemptionVariants` checks all six original responses, three visibility mappings, the fixed receipt presentation, request authentication and typed errors. |
+| `test_create_donation_permits` | ported | `SignalGrpcServiceTests.OriginalDonationPermits` checks ordered equality of three serialized permits and rejects empty, wrong issuer, wrong count, too distant and unaligned responses using the original fixture seeds. |
 
 ### `rust/net/chat/src/grpc/keys.rs`
 
@@ -259,7 +259,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_create_stripe_boost` | open | Body comparison pending. |
+| `test_create_stripe_boost` | ported | `SignalGrpcServiceTests.OriginalStripeBoost` checks all six original requests, including card, SEPA and iDEAL, donation levels 1 and 100, both error responses and the exact fixed permit, over an anonymous request. |
 
 ### `rust/net/chat/src/grpc/payments.rs`
 
