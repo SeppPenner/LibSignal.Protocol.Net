@@ -363,6 +363,8 @@ Use `ChatDiagnostics` to mask chat identifiers in application logs. Reserve `For
 
 `ChatResponse.GetHeaderValues` reads a header case-insensitively and preserves repeated values in wire order. On a failed upgrade, `SignalUpgradeException` exposes the HTTP status, response receipt time and any confirmed retry delay. A route that disconnects during the upgrade gives the remaining routes a chance to connect.
 
+Set `SignalNetworkOptions.WebSocketIdle` when you need separate deadlines for client inactivity, peer inactivity and disconnecting a silent peer. These deadlines use the configured `TimeProvider`. A message from the peer resets its idle deadline. Sending a message only resets the local idle deadline.
+
 Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check.
 
 Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.

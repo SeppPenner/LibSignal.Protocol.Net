@@ -804,9 +804,9 @@ The script retains the existing review entries by source path and function.
 | `terminates_gracefully_after_outgoing_close` | covered | `WebSocketConnectionReferenceTests.OriginalWebSocketOutgoingAndClose` closes output explicitly, verifies the peer sees normal close and disposes the stream. Managed writes are owned by the socket caller. |
 | `handles_remote_close_with_error` | ported | `WebSocketConnectionReferenceTests.OriginalWebSocketAbnormalClose` receives the original Going Away code and reason, preserved in the managed close event. |
 | `handles_error_from_remote` | ported | `WebSocketConnectionReferenceTests.OriginalWebSocketRemoteReset` observes premature WebSocket transport loss from a real TCP reset. |
-| `sends_ping_after_local_inactivity` | open | Body comparison pending. |
-| `sends_ping_after_remote_inactivity_then_time_out` | covered | `WebSocketConnectionReferenceTests.OriginalWebSocketRemoteIdleTimeout` captures a real ping from the configured platform timer, withholds pong and verifies the receive times out independently of caller cancellation. The test scales the 12-second and eight-second intervals to 120 and 80 ms. |
-| `incoming_message_resets_server_timeout` | open | Body comparison pending. |
+| `sends_ping_after_local_inactivity` | ported | `WebSocketConnectionReferenceTests.OriginalWebSocketLocalIdlePing` checks two distinct masked Ping payloads at 123 and 246 virtual seconds over TLS without a Pong. `SignalWebSocketTests.Http2IndependentIdlePing` checks the same control path on extended CONNECT. |
+| `sends_ping_after_remote_inactivity_then_time_out` | ported | `WebSocketConnectionReferenceTests.OriginalWebSocketIdleDeadlines` captures the masked Ping at exactly 12 virtual seconds and the disconnect at exactly 20 seconds without a reply, independently of caller cancellation. |
+| `incoming_message_resets_server_timeout` | ported | `WebSocketConnectionReferenceTests.OriginalWebSocketIdleDeadlines` receives the original server text at 10 seconds, sends the original client text at 20 seconds and checks Ping at 20 seconds and disconnection at 30 seconds from the last inbound message. |
 
 ### `rust/net/infra/src/ws.rs`
 

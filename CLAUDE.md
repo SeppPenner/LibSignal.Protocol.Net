@@ -84,6 +84,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Apply the selected HTTPS route's path prefix to the escaped path and query. Reuse an HTTP connection only for its selected authority, path prefix and protocol.
 - Match preconnected TLS sockets by resolved route and ALPN. Consume them only for authenticated chat, and retain service cooldowns across local network changes.
 - Allow TCP route candidates to race. Serialize their service TLS handshakes and WebSocket upgrades, and treat an upgrade disconnect as a failed route attempt. Preserve the upgrade response receipt time and repeated chat response headers.
+- Keep independent WebSocket idle deadlines on the configured clock. Only inbound traffic extends the remote disconnect deadline. Serialize explicit Ping frames with WebSocket writes across HTTP/1.1 and HTTP/2.
 - Schedule address spacing after applying the greater of the service cooldown and the route cooldown. Test timing and interface changes with a virtual clock.
 - Keep the bundled gRPC method paths and protobuf types aligned with the service descriptors. Apply the descriptor's authentication requirement when constructing requests and verify service-specific conversions with local fakes.
 - Preserve optional field presence and oneof outcomes in account, backup and profile conversions. Keep MFA metadata errors local to the affected key, reuse the signed presentation across a backup media batch sequence, and verify profile authentication before decoding fields.

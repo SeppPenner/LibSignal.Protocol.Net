@@ -18,6 +18,7 @@ using LibSignal.Net.Proto.Chat;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.Protocol.Net.Tests.Net;
@@ -91,6 +92,60 @@ public sealed class SignalWebSocketTests
         // ClientWebSocket normalizes a close without a status to NormalClosure and an empty reason.
         Assert.AreEqual("", close.CloseReason);
         Assert.AreEqual((ushort)WebSocketCloseStatus.NormalClosure, close.CloseCode);
+    }
+
+    /// <summary>Sends an independent idle Ping through extended CONNECT while retaining the shared HTTP/2 transport.</summary>
+    [TestMethod]
+    public async Task Http2IndependentIdlePing()
+    {
+        using var tls = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        await using var app = await SignalHttpTests.StartServerAsync(tls, async context =>
+        {
+            if (context.Request.Path == "/ready")
+            {
+                await context.Response.WriteAsync("ready", tls.Token);
+                return;
+            }
+            Assert.AreEqual("HTTP/2", context.Request.Protocol);
+            Assert.IsTrue(context.WebSockets.IsWebSocketRequest);
+            var connect = context.Features.Get<IHttpExtendedConnectFeature>();
+            Assert.IsNotNull(connect);
+            await using var stream = await connect.AcceptAsync();
+            byte[] frame = new byte[7];
+            await stream.ReadExactlyAsync(frame, tls.Token);
+            Assert.AreEqual(0x89, frame[0]);
+            Assert.AreEqual(0x81, frame[1]);
+            Assert.AreEqual(1, frame[2] ^ frame[6]);
+            await stream.WriteAsync(new byte[] { 0x82, 1, 42 }, tls.Token);
+            await stream.WriteAsync(new byte[] { 0x88, 0 }, tls.Token);
+            await stream.FlushAsync(tls.Token);
+        }, webSockets: true);
+        Uri uri = new UriBuilder(app.Urls.Single()) { Scheme = "wss", Host = "localhost" }.Uri;
+        var network = new SignalNetworkOptions
+        {
+            TimeProvider = clock,
+            Tls = tls.Trust,
+            UseIpv6 = false,
+            UseDnsOverHttps = false,
+            WebSocketIdle = new(TimeSpan.FromSeconds(123), Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan),
+        };
+        await using var socket = await SignalWebSocket.ConnectAsync(uri, new SignalSockets(network, [IPAddress.Loopback]),
+            network, new Dictionary<string, string>(), tls.Token, useHttp2: true);
+        Assert.IsNotNull(socket.SharedHttp2Transport);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new UriBuilder(uri) { Scheme = "https", Path = "/ready" }.Uri)
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+        };
+        using var response = await socket.SharedHttp2Transport.SendAsync(request, tls.Token);
+        Assert.AreEqual("ready", await response.Content.ReadAsStringAsync(tls.Token));
+        var next = socket.ReceiveAsync(tls.Token).AsTask();
+        clock.Advance(TimeSpan.FromSeconds(123));
+        var frame = await next;
+        Assert.AreEqual(WebSocketMessageType.Binary, frame.Type);
+        CollectionAssert.AreEqual(new byte[] { 42 }, frame.Payload.ToArray());
+        Assert.AreEqual(WebSocketMessageType.Close, (await socket.ReceiveAsync(tls.Token)).Type);
     }
 
     /// <summary>Preserves the HTTP error from a rejected extended CONNECT.</summary>

@@ -29,6 +29,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
     internal bool IsDirect { get; private set; }
     internal SignalConnectionInfo? ConnectionInfo { get; private set; }
+    private WebSocketIdleStream? IdleStream { get; init; }
 
     IReadOnlyDictionary<string, IEnumerable<string>> IChatTransport.Headers => Headers;
     (IPAddress Target, IPAddress Local)? IChatTransport.NetworkAddresses => NetworkAddresses;
@@ -46,6 +47,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             throw new ArgumentException("A secure WebSocket URI is required.", nameof(uri));
         if (network.MaxWebSocketMessageBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(network), "The message size limit must be positive.");
+        network.WebSocketIdle?.Validate();
 
         using var deadline = new CancellationTokenSource(network.ConnectTimeout, network.TimeProvider);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
@@ -187,8 +189,11 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
         SignalNetworkOptions network, IReadOnlyDictionary<string, string> headers, CancellationToken token,
         bool useHttp2 = false, bool requireConfirmation = false, bool keepAlive = true)
     {
+        var idleHandler = keepAlive && network.WebSocketIdle is { } idle
+            ? new WebSocketUpgradeHandler(handler, idle, network.TimeProvider)
+            : null;
         var socket = new ClientWebSocket();
-        var invoker = new HttpMessageInvoker(handler);
+        var invoker = new HttpMessageInvoker((HttpMessageHandler?)idleHandler ?? handler);
         try
         {
             const string extensionHeader = "Sec-WebSocket-Extensions";
@@ -196,8 +201,8 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
                 throw new ArgumentException("WebSocket extensions cannot be configured on HTTP/2 upgrade requests.", nameof(headers));
 
             socket.Options.CollectHttpResponseDetails = true;
-            socket.Options.KeepAliveInterval = keepAlive ? network.KeepAliveInterval : TimeSpan.Zero;
-            if (keepAlive)
+            socket.Options.KeepAliveInterval = keepAlive && idleHandler is null ? network.KeepAliveInterval : TimeSpan.Zero;
+            if (keepAlive && idleHandler is null)
                 socket.Options.KeepAliveTimeout = network.KeepAliveTimeout;
             var shutdown = useHttp2 ? new Http2Shutdown() : null;
             if (shutdown is not null)
@@ -213,7 +218,13 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             if (useHttp2 && socket.HttpResponseHeaders is { } response &&
                 response.Keys.Any(name => name.Equals(extensionHeader, StringComparison.OrdinalIgnoreCase)))
                 throw new WebSocketException(WebSocketError.HeaderError, "The peer returned an unsolicited WebSocket extension.");
-            return new SignalWebSocket(socket, invoker, network.MaxWebSocketMessageBytes) { Http2Shutdown = shutdown?.Notification };
+            WebSocketIdleStream? stream = idleHandler?.UpgradedStream;
+            stream?.Start(socket);
+            return new SignalWebSocket(socket, invoker, network.MaxWebSocketMessageBytes)
+            {
+                Http2Shutdown = shutdown?.Notification,
+                IdleStream = stream,
+            };
         }
         catch (Exception error)
         {
@@ -234,10 +245,13 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
     internal ValueTask SendAsync(ReadOnlyMemory<byte> message, WebSocketMessageType messageType,
         CancellationToken cancellationToken) => socket.SendAsync(message, messageType, true, cancellationToken);
 
-    internal Task CloseOutputAsync(CancellationToken cancellationToken) =>
-        socket.State is WebSocketState.Open or WebSocketState.CloseReceived
-            ? socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cancellationToken)
-            : Task.CompletedTask;
+    internal Task CloseOutputAsync(CancellationToken cancellationToken)
+    {
+        if (socket.State is not (WebSocketState.Open or WebSocketState.CloseReceived))
+            return Task.CompletedTask;
+        IdleStream?.Stop();
+        return socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cancellationToken);
+    }
 
     /// <inheritdoc/>
     public async ValueTask<EnclaveFrame> ReceiveAsync(CancellationToken cancellationToken = default)
@@ -250,6 +264,12 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             try
             {
                 result = await socket.ReceiveAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested &&
+                IdleStream?.Terminal is { } terminal && error is ObjectDisposedException or OperationCanceledException or WebSocketException)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(terminal);
+                throw;
             }
             catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested &&
                 error.InnerException is AggregateException causes && causes.InnerExceptions.Any(

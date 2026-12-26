@@ -546,9 +546,9 @@ connect-state table above tracks individual cases.
 
 ### Coverage still open
 
-- Three Rust networking functions remain open. The
-  [function ledger](PortingTests.md) names the WebSocket Ping without Pong,
-  independent remote-idle reset, and fallback after a failed HTTP/2 handshake.
+- The Rust `connect_h2_successful` test remains open for fallback after an
+  HTTP/2 handshake fails on an established TLS transport. See the
+  [function ledger](PortingTests.md).
 - The [function ledger](PortingTests.md) names the tests that require live Signal
   services, public DNS or a deployed proxy and records the dependency for each case.
 - The Stage 9d production body audit is still open. The
@@ -986,14 +986,14 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 4,365 unit and 84 interop
+Debug and Release each build with zero warnings and pass 4,368 unit and 84 interop
 cases with zero skips. The production inventory lists 231 ported files, 143 intentional replacements
 and eight inapplicable files. The test inventory lists 52 ported
 files, two intentional replacements and six inapplicable files. Ported rows identify
 the current managed counterpart, including the mappings carried forward from Stages
 9a through 9c. The notes describe known differences. The Android test audit checks
 the inputs and assertions of all 727 upstream functions. The production body audit
-and three Rust networking functions remain open.
+and the HTTP/2 handshake fallback test remain open.
 
 File paths are relative to the indicated upstream tree. The common prefix
 `java/org/whispersystems/signalservice/` is omitted.
@@ -1459,7 +1459,7 @@ reconciled under their declaring function.
 <!-- upstream-test-totals -->
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
-| `rust/net` | 599 | 496 | 72 | 28 | 3 |
+| `rust/net` | 599 | 499 | 71 | 28 | 1 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 154 | 63 | 22 | 0 |

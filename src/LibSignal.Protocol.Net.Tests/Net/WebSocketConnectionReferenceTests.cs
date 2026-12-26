@@ -12,6 +12,7 @@ using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Net;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.Protocol.Net.Tests.Net;
@@ -156,20 +157,111 @@ public sealed class WebSocketConnectionReferenceTests
     public async Task OriginalWebSocketLocalIdlePing()
     {
         using var remote = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var firstPing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondPing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task server = remote.RunAsync(async (ssl, request, token) =>
         {
             await LocalSignalWebSocket.UpgradeRawAsync(ssl, request, "", token);
             var (first, payload) = await ReadClientFrame(ssl, token);
             Assert.AreEqual(9, first);
-            await SendServerFrame(ssl, 10, payload, token);
+            CollectionAssert.AreEqual(new byte[] { 1 }, payload);
+            firstPing.TrySetResult();
             var (second, nextPayload) = await ReadClientFrame(ssl, token);
             Assert.AreEqual(9, second);
             CollectionAssert.AreNotEqual(payload, nextPayload);
-            await SendServerFrame(ssl, 10, nextPayload, token);
+            CollectionAssert.AreEqual(new byte[] { 2 }, nextPayload);
+            secondPing.TrySetResult();
             await SendServerFrame(ssl, 8, [], token);
         });
-        await using var client = await Open(remote, TimeSpan.FromMilliseconds(123), TimeSpan.FromSeconds(5));
-        Assert.AreEqual(WebSocketMessageType.Close, (await client.ReceiveAsync(remote.Token)).Type);
+        var idle = new SignalWebSocketIdleOptions(TimeSpan.FromSeconds(123), Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        await using var client = await Open(remote, clock: clock, idle: idle);
+        Task<EnclaveFrame> read = client.ReceiveAsync(remote.Token).AsTask();
+        clock.Advance(TimeSpan.FromMilliseconds(122999));
+        Assert.IsFalse(firstPing.Task.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await firstPing.Task.WaitAsync(remote.Token);
+        Assert.AreEqual(DateTimeOffset.UnixEpoch.AddSeconds(123), clock.GetUtcNow());
+
+        clock.Advance(TimeSpan.FromMilliseconds(122999));
+        Assert.IsFalse(secondPing.Task.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await secondPing.Task.WaitAsync(remote.Token);
+        Assert.AreEqual(DateTimeOffset.UnixEpoch.AddSeconds(246), clock.GetUtcNow());
+        Assert.AreEqual(WebSocketMessageType.Close, (await read).Type);
+        await server;
+    }
+
+    /// <summary>Checks exact remote idle deadlines, advancing them only when the server sends a message.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task OriginalWebSocketIdleDeadlines(bool traffic)
+    {
+        using var remote = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var sendInbound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outgoing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task server = remote.RunAsync(async (ssl, request, token) =>
+        {
+            await LocalSignalWebSocket.UpgradeRawAsync(ssl, request, "", token);
+            if (traffic)
+            {
+                await sendInbound.Task.WaitAsync(token);
+                await SendServerFrame(ssl, 1, "from server"u8.ToArray(), token);
+                var (sent, text) = await ReadClientFrame(ssl, token);
+                Assert.AreEqual(1, sent);
+                CollectionAssert.AreEqual("from the client"u8.ToArray(), text);
+                outgoing.TrySetResult();
+            }
+            var (opcode, payload) = await ReadClientFrame(ssl, token);
+            Assert.AreEqual(9, opcode);
+            CollectionAssert.AreEqual(new byte[] { 1 }, payload);
+            ping.TrySetResult();
+            await finish.Task.WaitAsync(token);
+        });
+        var pingAt = TimeSpan.FromSeconds(traffic ? 20 : 12);
+        var disconnectAt = TimeSpan.FromSeconds(traffic ? 30 : 20);
+        await using var client = await Open(remote, clock: clock,
+            idle: new SignalWebSocketIdleOptions(Timeout.InfiniteTimeSpan, pingAt, disconnectAt));
+        try
+        {
+            Task<EnclaveFrame> pending = client.ReceiveAsync(remote.Token).AsTask();
+            if (traffic)
+            {
+                clock.Advance(TimeSpan.FromSeconds(10));
+                sendInbound.TrySetResult();
+                var incoming = await pending;
+                Assert.AreEqual(WebSocketMessageType.Text, incoming.Type);
+                CollectionAssert.AreEqual("from server"u8.ToArray(), incoming.Payload.ToArray());
+            }
+            DateTimeOffset heardAt = clock.GetUtcNow();
+            if (traffic)
+            {
+                pending = client.ReceiveAsync(remote.Token).AsTask();
+                clock.Advance(TimeSpan.FromSeconds(10));
+                await client.SendAsync("from the client"u8.ToArray(), WebSocketMessageType.Text, remote.Token);
+                await outgoing.Task.WaitAsync(remote.Token);
+            }
+            clock.Advance(heardAt + pingAt - clock.GetUtcNow() - TimeSpan.FromMilliseconds(1));
+            Assert.IsFalse(ping.Task.IsCompleted);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            await ping.Task.WaitAsync(remote.Token);
+            Assert.AreEqual(pingAt, clock.GetUtcNow() - heardAt);
+            clock.Advance(disconnectAt - pingAt - TimeSpan.FromMilliseconds(1));
+            Assert.IsFalse(pending.IsCompleted);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            var failure = await Assert.ThrowsExactlyAsync<TimeoutException>(() => pending);
+            Assert.AreEqual("The WebSocket peer exceeded the remote idle timeout.", failure.Message);
+            Assert.AreEqual(disconnectAt, clock.GetUtcNow() - heardAt);
+            Assert.IsFalse(remote.Token.IsCancellationRequested);
+        }
+        finally
+        {
+            finish.TrySetResult();
+        }
         await server;
     }
 
@@ -222,12 +314,14 @@ public sealed class WebSocketConnectionReferenceTests
         await server;
     }
 
-    private static Task<SignalWebSocket> Open(LocalSignalWebSocket remote, TimeSpan? interval = null, TimeSpan? timeout = null)
+    private static Task<SignalWebSocket> Open(LocalSignalWebSocket remote, TimeSpan? interval = null, TimeSpan? timeout = null,
+        TimeProvider? clock = null, SignalWebSocketIdleOptions? idle = null)
     {
         var options = new SignalNetworkOptions
         {
-            Tls = remote.Trust, UseDnsOverHttps = false,
+            Tls = remote.Trust, UseIpv6 = false, UseDnsOverHttps = false,
             KeepAliveInterval = interval ?? Timeout.InfiniteTimeSpan, KeepAliveTimeout = timeout ?? Timeout.InfiniteTimeSpan,
+            TimeProvider = clock ?? TimeProvider.System, WebSocketIdle = idle,
         };
         return SignalWebSocket.ConnectAsync(remote.Uri, new SignalSockets(options, []), options,
             new Dictionary<string, string>(), remote.Token);

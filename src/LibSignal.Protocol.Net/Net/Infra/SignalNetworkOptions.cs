@@ -94,6 +94,9 @@ public sealed class SignalNetworkOptions
     /// <summary>How long to wait for the peer to answer a keep alive ping.</summary>
     public TimeSpan KeepAliveTimeout { get; init; } = TimeSpan.FromSeconds(14);
 
+    /// <summary>Independent WebSocket inactivity limits. When supplied, these replace the keep alive interval and timeout.</summary>
+    public SignalWebSocketIdleOptions? WebSocketIdle { get; init; }
+
     /// <summary>The default timeout for chat and HTTP requests.</summary>
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
