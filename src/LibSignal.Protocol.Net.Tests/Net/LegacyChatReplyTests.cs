@@ -25,21 +25,33 @@ public sealed partial class LiveSignalTests
 
     /// <summary>Checks legacy upload form paths, padded presentation headers and reply classification.</summary>
     [TestMethod]
-    [DataRow(false, 200u)]
-    [DataRow(false, 401u)]
-    [DataRow(false, 403u)]
-    [DataRow(false, 413u)]
-    [DataRow(false, 500u)]
-    [DataRow(true, 200u)]
-    [DataRow(true, 401u)]
-    [DataRow(true, 403u)]
-    [DataRow(true, 413u)]
-    [DataRow(true, 500u)]
-    public async Task LegacyBackupUploadForm(bool media, uint status)
+    [DataRow(false, 200u, true)]
+    [DataRow(false, 401u, true)]
+    [DataRow(false, 403u, true)]
+    [DataRow(false, 413u, true)]
+    [DataRow(false, 500u, true)]
+    [DataRow(true, 200u, true)]
+    [DataRow(true, 401u, true)]
+    [DataRow(true, 403u, true)]
+    [DataRow(true, 413u, true)]
+    [DataRow(true, 500u, true)]
+    [DataRow(false, 200u, false)]
+    [DataRow(true, 200u, false)]
+    public async Task LegacyBackupUploadForm(bool media, uint status, bool original)
     {
-        const string formBody = """
-            {"cdn":123,"key":"abcde","headers":{"one":"val1","two":"val2"},"signedUploadLocation":"https://example.org/upload"}
+        string location = original ? "http://example.org/upload" : "https://example.org/upload";
+        string formBody = $$"""
+            {"cdn":123,"key":"abcde","headers":{"one":"val1","two":"val2"},"signedUploadLocation":"{{location}}"}
             """;
+        var authentication = original ? SignalGrpcServiceTests.BackupPresentationForWebSocket() : new Backup.SignedPresentation
+        {
+            Presentation = ByteString.CopyFrom([0xfb, 0xff]),
+            PresentationSignature = ByteString.CopyFrom([0xff]),
+        };
+        string[] expectedHeaders = original
+            ? [$"x-signal-zk-auth: {authentication.Presentation.ToBase64()}",
+                $"x-signal-zk-auth-signature: {authentication.PresentationSignature.ToBase64()}"]
+            : ["x-signal-zk-auth: +/8=", "x-signal-zk-auth-signature: /w=="];
         using var fake = new LocalSignalWebSocket();
         Task server = fake.RunAsync(async (ssl, request, token) =>
         {
@@ -49,23 +61,17 @@ public sealed partial class LiveSignalTests
             Assert.AreEqual("GET", message.Verb);
             Assert.AreEqual(media ? "/v1/archives/media/upload/form?uploadLength=12345" :
                 "/v1/archives/upload/form?uploadLength=12345", message.Path);
-            CollectionAssert.AreEquivalent(new[] { "x-signal-zk-auth: +/8=", "x-signal-zk-auth-signature: /w==" },
-                message.Headers);
+            CollectionAssert.AreEquivalent(expectedHeaders, message.Headers);
             Assert.IsFalse(message.HasBody);
             await ReplyAsync(socket, message, status == 200 ? formBody : null, token, status);
         });
         await using var client = await ConnectLegacyChatAsync(fake);
-        var authentication = new Backup.SignedPresentation
-        {
-            Presentation = ByteString.CopyFrom([0xfb, 0xff]),
-            PresentationSignature = ByteString.CopyFrom([0xff]),
-        };
         if (status == 200)
         {
             ChatUploadForm form = await client.GetBackupUploadFormAsync(authentication, 12345, media, fake.Token);
             Assert.AreEqual(123u, form.Cdn);
             Assert.AreEqual("abcde", form.Key);
-            Assert.AreEqual(new Uri("https://example.org/upload"), form.UploadLocation);
+            Assert.AreEqual(new Uri(location), form.UploadLocation);
             Assert.HasCount(2, form.Headers);
             Assert.AreEqual("val1", form.Headers["one"]);
             Assert.AreEqual("val2", form.Headers["two"]);

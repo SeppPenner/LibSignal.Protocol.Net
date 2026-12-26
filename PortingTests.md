@@ -14,7 +14,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `expected_presentation_and_signature` | open | Body comparison pending. |
+| `expected_presentation_and_signature` | ported | `SignalGrpcServiceTests.OriginalBackupPresentationAndSignature` recreates the original credential, server parameters and signing keys, then matches the exact serialized presentation and signature. |
 
 ### `rust/net/chat/src/api/keytrans/integration_tests.rs`
 
@@ -442,8 +442,8 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_upload_form` | covered | `LiveSignalTests.LegacyBackupUploadForm` checks the anonymous GET path, credential headers, absent body, returned form and error status cases. The fixture uses HTTPS to satisfy managed upload URI validation. |
-| `test_get_media_upload_form` | covered | `LiveSignalTests.LegacyBackupUploadForm` checks the media GET path with length 12345, credential headers, absent body, returned form and error status cases. The fixture uses HTTPS to satisfy managed upload URI validation. |
+| `test_get_upload_form` | ported | `LiveSignalTests.LegacyBackupUploadForm` checks the exact anonymous message-backup GET path, original signed request headers, absent body, original HTTP form and all four error statuses. |
+| `test_get_media_upload_form` | ported | `LiveSignalTests.LegacyBackupUploadForm` checks the exact anonymous media-backup GET path, original signed request headers, absent body, original HTTP form and all four error statuses. |
 
 ### `rust/net/chat/src/ws/keytrans.rs`
 

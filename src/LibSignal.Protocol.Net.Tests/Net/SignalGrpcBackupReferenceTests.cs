@@ -12,8 +12,10 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
+using LibSignal.AccountKeys;
 using LibSignal.Core;
 using LibSignal.Net;
+using LibSignal.ZkCredential;
 using LibSignal.ZkGroup;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Backup = LibSignal.Net.Grpc.Backups;
@@ -23,6 +25,18 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 
 public sealed partial class SignalGrpcServiceTests
 {
+    private const string ReferenceBackupServerParameters =
+        "AIRCHmMrkZXZ9ZuwKJkA0GeMOaDSdVsU26AghADhY3l5XBYwf0UCtm2tvvYsbnPgh9uIUyERm0Wg3v7pFtg+OEfsM6fwjdBFqAgfeqs1pT9nwp2Wp6oGdAfCTrGcqraXJoyAiwAh3vogu7ltucNKh25zKiOkIeIEJNrjbx2eEwkFnqLYuk/noxaOi2Zl7R5d7+vn0Me0d2AZhu0Uuk1vpTIuYf+X4UJXV/N5TYYxwOe/OQHu4zZmdaPjtPN1EHFJC5ALV+8BY9dN5ddS7iTL1uq1ksURAA9hAZzC9/aTr7J7";
+
+    private const string ReferenceBackupCredentialBytes =
+        "AACkl2kAAAAAyQAAAAAAAAACAAAAAAAAAMUH8mZNP0qDpXFbK2e3dKL04Zw1UhyJ5ab+RlRLhAYELu5/fvwOhxzvxcnNGpqppkGOWc7SSN0kEU0MMIslejR+FDPRx0BWeRTeMmr2ngFVaHUjmazUmgCAPkr0BuLjShTidN9UW8r2M6FjodEtF/8=";
+
+    private const string ReferenceBackupSigningKey =
+        "KMhdmPEusAwoT3C2LzIbmGX6z+3HMbhgbrXmUwRfGF0=";
+
+    private const string ReferenceBackupPublicKey =
+        "BWp7eOx6q6IlijMPozln1bY34JoLFZhGu3PLDnn7hO9t";
+
     private static readonly Backup.SignedPresentation ReferenceBackupPresentation = new()
     {
         Presentation = ByteString.FromBase64(
@@ -129,7 +143,7 @@ public sealed partial class SignalGrpcServiceTests
             "SetPublicKey" => (new Backup.SetPublicKeyRequest
             {
                 SignedPresentation = ReferenceBackupPresentation,
-                PublicKey = ByteString.FromBase64("BWp7eOx6q6IlijMPozln1bY34JoLFZhGu3PLDnn7hO9t"),
+                PublicKey = ByteString.FromBase64(ReferenceBackupPublicKey),
             }, success ? new Backup.SetPublicKeyResponse { Success = new() } : new() { FailedAuthentication = rejection },
                 client => client.SetBackupPublicKeyAsync(auth)),
             "GetCdnCredentials" => (new Backup.GetCdnCredentialsRequest { SignedPresentation = ReferenceBackupPresentation, Cdn = 15 },
@@ -463,6 +477,39 @@ public sealed partial class SignalGrpcServiceTests
         new(item.SourceAttachmentCdn, item.SourceKey, item.ObjectLength, item.MediaId,
             ByteString.CopyFrom(item.HmacKey.Concat(item.EncryptionKey).ToArray()));
 
+    internal static Backup.SignedPresentation BackupPresentationForWebSocket() => ReferenceBackupPresentation.Clone();
+
+    /// <summary>Recreates the original deterministic backup credential and signed presentation.</summary>
+    [TestMethod]
+    public void OriginalBackupPresentationAndSignature()
+    {
+        // These are the individual values drawn by the upstream fixture from its seeded RNG.
+        var server = GenericServerSecretParams.Generate(Convert.FromHexString(
+            "b2d6a87ec06934ff5857e678d073000de42ffadfa3f464f8e92bbcc7bc8d22ee"), CredentialMode.Legacy);
+        var parameters = server.GetPublicParams();
+        var entropy = AccountEntropyPool.Parse("k2eb813xuidtxtou46cwjgjyzf62aukw4gl4qc88uhmjh0nxps5vpcjmoq2soa5e");
+        var aci = new Aci(new Guid("cf6ce5bf-4224-4650-b587-a172ed1ce552"));
+        var context = BackupAuthCredentialRequestContext.Create(entropy.DeriveBackupKey(), aci);
+        var issued = context.Request.Issue(server, BackupRedemptionTime, BackupLevel.Paid, BackupCredentialType.Media,
+            Convert.FromHexString("b420ae6b7631610e810f737914e6997b686558fd71089ddd463b4e54838f0b39"));
+        var credential = context.Receive(issued, parameters, BackupRedemptionTime, BackupCredentialType.Media);
+        var signingKey = PrivateKey.Deserialize(Convert.FromHexString(
+            "2ec85d98f12eb00c284f70b62f321b9865facfedc731b8606eb5e653045f18dd"));
+        CollectionAssert.AreEqual(Convert.FromBase64String(ReferenceBackupSigningKey),
+            signingKey.Serialize());
+        Assert.AreEqual(ByteString.FromBase64(ReferenceBackupPublicKey),
+            ByteString.CopyFrom(signingKey.GetPublicKey().Serialize()));
+        CollectionAssert.AreEqual(Convert.FromBase64String(
+            ReferenceBackupServerParameters),
+            parameters.Serialize());
+        CollectionAssert.AreEqual(Convert.FromBase64String(
+            ReferenceBackupCredentialBytes),
+            credential.Serialize());
+        using var random = new ReferenceBackupRandom();
+        var auth = new BackupAuthentication(credential, parameters, signingKey, random);
+        Assert.AreEqual(ReferenceBackupPresentation, auth.Present());
+    }
+
     private static void AssertReferenceBackupHeaders(IReadOnlyDictionary<string, string> headers)
     {
         Assert.HasCount(2, headers);
@@ -473,10 +520,10 @@ public sealed partial class SignalGrpcServiceTests
     private static BackupAuthentication ReferenceBackupAuthentication(ReferenceBackupRandom random)
     {
         var server = GenericServerPublicParams.Deserialize(Convert.FromBase64String(
-            "AIRCHmMrkZXZ9ZuwKJkA0GeMOaDSdVsU26AghADhY3l5XBYwf0UCtm2tvvYsbnPgh9uIUyERm0Wg3v7pFtg+OEfsM6fwjdBFqAgfeqs1pT9nwp2Wp6oGdAfCTrGcqraXJoyAiwAh3vogu7ltucNKh25zKiOkIeIEJNrjbx2eEwkFnqLYuk/noxaOi2Zl7R5d7+vn0Me0d2AZhu0Uuk1vpTIuYf+X4UJXV/N5TYYxwOe/OQHu4zZmdaPjtPN1EHFJC5ALV+8BY9dN5ddS7iTL1uq1ksURAA9hAZzC9/aTr7J7"));
+            ReferenceBackupServerParameters));
         var credential = BackupAuthCredential.Deserialize(Convert.FromBase64String(
-            "AACkl2kAAAAAyQAAAAAAAAACAAAAAAAAAMUH8mZNP0qDpXFbK2e3dKL04Zw1UhyJ5ab+RlRLhAYELu5/fvwOhxzvxcnNGpqppkGOWc7SSN0kEU0MMIslejR+FDPRx0BWeRTeMmr2ngFVaHUjmazUmgCAPkr0BuLjShTidN9UW8r2M6FjodEtF/8="));
-        var signer = PrivateKey.Deserialize(Convert.FromBase64String("KMhdmPEusAwoT3C2LzIbmGX6z+3HMbhgbrXmUwRfGF0="));
+            ReferenceBackupCredentialBytes));
+        var signer = PrivateKey.Deserialize(Convert.FromBase64String(ReferenceBackupSigningKey));
         return new BackupAuthentication(credential, server, signer, random);
     }
 
