@@ -8,11 +8,15 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Net;
 using LibSignal.Protocol.Net.Tests.Net;
@@ -127,6 +131,72 @@ public sealed class ServiceTrustTests
             request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
             request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
             return request;
+        }
+    }
+
+    /// <summary>Rejects a localhost TLS handshake carrying only a leaf signed by a generated blocked issuer.</summary>
+    [TestMethod]
+    public async Task TlsRejectsLeafWithOmittedBlockedIssuer()
+    {
+        using ECDsa signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa subject = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var ca = new CertificateRequest("CN=Fixture Blocked CA", signer, HashAlgorithmName.SHA256);
+        ca.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        ca.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+        using var root = ca.CreateSelfSigned(now.AddMinutes(-10), now.AddHours(1));
+        var request = new CertificateRequest("CN=localhost", subject, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("localhost");
+        request.CertificateExtensions.Add(names.Build());
+        using var cert = request.Create(root, now.AddMinutes(-1), now.AddMinutes(30), [3]);
+        using var withKey = cert.CopyWithPrivateKey(subject);
+        using var leaf = X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pkcs12), null);
+        byte[] blocked = signer.ExportSubjectPublicKeyInfo();
+        byte[][] hashes = [SHA256.HashData(blocked)];
+        var keys = new Lazy<AsymmetricKeyParameter[]>(() => [PublicKeyFactory.CreateKey(blocked)]);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+        listener.Start();
+        Task server = ServeAsync();
+        using var client = new TcpClient(AddressFamily.InterNetworkV6);
+        await client.ConnectAsync(IPAddress.IPv6Loopback, ((IPEndPoint)listener.LocalEndpoint).Port, stop.Token);
+        await using var ssl = new SslStream(client.GetStream());
+        using var chainConfiguration = NewChain();
+        bool inspected = false;
+        var options = new SslClientAuthenticationOptions
+        {
+            TargetHost = "localhost", CertificateChainPolicy = chainConfiguration.ChainPolicy,
+            RemoteCertificateValidationCallback = (_, peer, chain, _) =>
+            {
+                Assert.IsNotNull(peer);
+                CollectionAssert.AreEqual(leaf.RawData, peer.GetRawCertData());
+                Assert.IsNotNull(chain);
+                Assert.HasCount(1, chain.ChainElements);
+                inspected = true;
+                return SignalNativeTrust.ValidateChain(peer, chain, SslPolicyErrors.None, hashes, keys);
+            },
+        };
+        await Assert.ThrowsExactlyAsync<AuthenticationException>(() => ssl.AuthenticateAsClientAsync(options, stop.Token));
+        Assert.IsTrue(inspected);
+        await server;
+
+        async Task ServeAsync()
+        {
+            using var peer = await listener.AcceptTcpClientAsync(stop.Token);
+            await using var stream = new SslStream(peer.GetStream());
+            try
+            {
+                await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = leaf }, stop.Token);
+            }
+            catch (AuthenticationException)
+            {
+                // The client is expected to abort the handshake.
+            }
+            catch (IOException)
+            {
+                // A TLS transport can close while the peer is reporting the rejection.
+            }
         }
     }
 
