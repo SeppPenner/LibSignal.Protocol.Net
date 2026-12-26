@@ -243,7 +243,8 @@ public sealed partial class LocalSignalClientTests
                 () => auth.Credentials, "local-test");
             Profiles = new ProfileService(authenticated, anonymous, server.ZkGroupPublicParams);
             Groups = new GroupsV2Service(new GroupsV2Api(authenticated, Socket), new(server.ZkGroupPublicParams), 32);
-            Account = new SignalServiceAccountManager(new AccountApi(authenticated, grpc), Links, Profiles);
+            Account = new SignalServiceAccountManager(new AccountApi(authenticated, grpc), Links, Profiles,
+                usernames: new UsernameApi(anonymous));
             Storage = new StorageService(new StorageServiceApi(authenticated, Socket),
                 new StorageKey(linkAccount.Entropy!.DeriveSvrKey().DeriveStorageServiceKey()));
             Sender = new SignalServiceMessageSender(stores, device, new MessageApi(authenticated, anonymous), Keys,
@@ -345,7 +346,10 @@ public sealed partial class LocalSignalClientTests
             Certificate = SenderCertificate.Deserialize(certificate);
         }
 
-        internal async Task<ReceivedServiceMessage.Success> ReceiveAsync(CancellationToken token)
+        internal async Task<ReceivedServiceMessage.Success> ReceiveAsync(CancellationToken token) =>
+            Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(await ReceiveResultAsync(token));
+
+        internal async Task<ReceivedServiceMessage> ReceiveResultAsync(CancellationToken token)
         {
             if (deliveries is null)
             {
@@ -357,8 +361,7 @@ public sealed partial class LocalSignalClientTests
                 if (deliveries.Current is not ChatIncomingMessage incoming)
                     continue;
                 var envelope = Envelope.Parser.ParseFrom(incoming.Envelope.Span);
-                var decrypted = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(
-                    await receiver.ReceiveAsync(envelope, incoming.Timestamp, token));
+                var decrypted = await receiver.ReceiveAsync(envelope, incoming.Timestamp, token);
                 await incoming.AcknowledgeAsync(200, token);
                 // A reply on this socket confirms the server has processed the preceding acknowledgement.
                 await authenticated.RequestAsync(HttpMethod.Get, "/v1/keepalive", cancellationToken: token);

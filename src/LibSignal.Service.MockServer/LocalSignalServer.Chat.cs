@@ -64,15 +64,22 @@ public sealed partial class LocalSignalServer
         string sessionId = Field(request, "sessionId");
         if (password.Length == 0 || !sessions.TryGetValue(sessionId, out var session) || !session.Verified || session.Number != number)
             return new(403);
-        if (accounts.Values.Any(account => account.Number == number))
-            return new(409);
-        var aci = new Aci(Guid.NewGuid()).ToServiceId();
-        var pni = new Pni(Guid.NewGuid()).ToServiceId();
-        var account = new Account(number, aci, pni, Field(request, "aciIdentityKey"), Field(request, "pniIdentityKey"));
-        account.Devices.Add(1, NewDevice(account, 1, password, request));
-        accounts.Add(aci.ToString(), account);
+        var existing = accounts.Values.FirstOrDefault(account => account.Number == number);
+        var aci = existing?.Aci ?? new Aci(Guid.NewGuid()).ToServiceId();
+        var pni = existing?.Pni ?? new Pni(Guid.NewGuid()).ToServiceId();
+        string aciKey = Field(request, "aciIdentityKey");
+        string pniKey = Field(request, "pniIdentityKey");
+        var account = existing ?? new Account(number, aci, pni, aciKey, pniKey);
+        var primary = NewDevice(account, 1, password, request);
+        foreach (var old in account.Devices.Values)
+            old.Connection?.TryComplete();
+        account.Devices.Clear();
+        account.AciKey = aciKey;
+        account.PniKey = pniKey;
+        account.Devices.Add(1, primary);
+        accounts[aci.ToString()] = account;
         sessions.Remove(sessionId);
-        return Json(new { uuid = aci.Uuid, pni = pni.Uuid, number, storageCapable = true });
+        return Json(new { uuid = aci.Uuid, pni = pni.Uuid, number, storageCapable = true, reregistration = existing is not null });
     }
 
     private static Device NewDevice(Account account, byte id, string password, JsonElement request)

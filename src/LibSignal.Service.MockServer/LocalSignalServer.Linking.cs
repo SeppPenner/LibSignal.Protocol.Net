@@ -122,7 +122,7 @@ public sealed partial class LocalSignalServer
         });
     }
 
-    private async Task DevicesGrpcAsync(HttpContext context)
+    private async Task GrpcAsync(HttpContext context)
     {
         using var input = new MemoryStream();
         await context.Request.Body.CopyToAsync(input, context.RequestAborted);
@@ -138,7 +138,9 @@ public sealed partial class LocalSignalServer
             else if (bytes.Length < 5 || bytes[0] != 0 || BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(1)) != bytes.Length - 5)
                 grpcStatus = 3;
             else
-                (grpcStatus, response) = DeviceRpc(path, device, bytes.AsSpan(5));
+                (grpcStatus, response) = path.StartsWith("/org.signal.chat.device.Devices/", StringComparison.Ordinal)
+                    ? DeviceRpc(path, device, bytes.AsSpan(5))
+                    : AccountRpc(path, device.Account, bytes.AsSpan(5));
         }
         context.Response.ContentType = "application/grpc";
         if (response is not null)

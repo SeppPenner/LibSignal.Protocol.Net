@@ -86,8 +86,9 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         app.MapWhen(context => context.Request.Path == "/v1/websocket/", branch => branch.Run(mock.ChatAsync));
         app.MapWhen(context => context.Request.Path == "/v1/websocket/provisioning/",
             branch => branch.Run(mock.ProvisioningAsync));
-        app.MapWhen(context => context.Request.Path.StartsWithSegments("/org.signal.chat.device.Devices"),
-            branch => branch.Run(mock.DevicesGrpcAsync));
+        app.MapWhen(context => context.Request.Path.StartsWithSegments("/org.signal.chat.device.Devices") ||
+            context.Request.Path.StartsWithSegments("/org.signal.chat.account.Accounts"),
+            branch => branch.Run(mock.GrpcAsync));
         app.MapWhen(context => context.Request.Path == "/" || context.Request.Path.StartsWithSegments("/upload") ||
             context.Request.Path.StartsWithSegments("/attachments") || context.Request.Path.StartsWithSegments("/avatars"),
             branch => branch.Run(mock.CdnAsync));
@@ -260,6 +261,10 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
                 ["v1", "devices", "wait_for_linked_device", string token] when method == "GET" =>
                     WaitForLinkedDevice(token, device),
                 ["v1", "keepalive"] => new(200),
+                ["v1", "accounts", "username_hash", "confirm"] when method == "PUT" => ConfirmUsername(device, body),
+                ["v1", "accounts", "username_hash", string hash] when method == "GET" && device is null => LookupUsername(hash),
+                ["v1", "accounts", "username_link", string handle] when method == "GET" && device is null =>
+                    LookupUsernameLink(handle),
                 ["ping"] => new(200),
                 ["v1", "profile"] when method == "PUT" => ProfileWrite(device, body),
                 ["v1", "profile", .. var rest] when method == "GET" => ProfileRead(rest, query, device, headers),
@@ -341,8 +346,8 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         internal string Number { get; } = number;
         internal ServiceId Aci { get; } = aci;
         internal ServiceId Pni { get; } = pni;
-        internal string AciKey { get; } = aciKey;
-        internal string PniKey { get; } = pniKey;
+        internal string AciKey { get; set; } = aciKey;
+        internal string PniKey { get; set; } = pniKey;
         internal Dictionary<byte, Device> Devices { get; } = [];
         internal JsonElement? Profile { get; set; }
         internal string? Avatar { get; set; }

@@ -68,8 +68,11 @@ join through an invite link, administrator promotion, signed changes and history
 Both remote members decrypt the same sender-key message after the mock validates
 the group send token and fans out the sealed sender payload.
 
-Open work includes CDSI, SVR, usernames, key
-transparency, message backup, safety number changes and retry receipt recovery.
+The identity scenarios reserve and confirm a username, resolve and rotate its
+encrypted link, detect a changed safety number after re-registration, and
+recover a lost session by resending in response to a retry receipt.
+
+Open work includes CDSI, SVR, key transparency and message backup.
 The console client and its usage guide are also pending.
 
 ## Stage 3c verification
