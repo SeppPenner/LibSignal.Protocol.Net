@@ -132,18 +132,19 @@ public sealed class ProvisioningSocket : IAsyncDisposable
                     Response = new WebSocketResponseMessage { Id = request.Id, Status = 200, Message = "OK" }
                 }, receiveToken).ConfigureAwait(false);
 
-                if (request.Verb != "PUT" || !request.HasBody)
+                if (!request.HasBody)
                     continue;
-                if (request.Path == "/v1/address")
+                switch (ProvisioningRequest.Decode(request))
                 {
-                    var value = ServiceResponseMapper.ReadProto(request.Body.Memory, ProvisioningAddress.Parser);
-                    if (value.Address.Length == 0)
+                    case ProvisioningRequest.Rejected { Error: ProvisioningRequest.Reason.MalformedBody } error:
+                        throw new MalformedServiceResponseException("The service returned malformed protobuf.", error.Cause);
+                    case ProvisioningRequest.Address { Value.Length: 0 }:
                         throw new MalformedServiceResponseException("The provisioning address is missing.");
-                    address.TrySetResult(value.Address);
-                }
-                else if (request.Path == "/v1/message" && address.Task.IsCompletedSuccessfully)
-                {
-                    return request.Body;
+                    case ProvisioningRequest.Address received:
+                        address.TrySetResult(received.Value);
+                        break;
+                    case ProvisioningRequest.Envelope received when address.Task.IsCompletedSuccessfully:
+                        return received.Value;
                 }
             }
         }

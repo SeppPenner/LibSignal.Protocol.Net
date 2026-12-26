@@ -734,7 +734,7 @@ The script retains the existing review entries by source path and function.
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
 | `raw_reflector_success_test` | ported | `ReflectorStreamTests.OriginalReflectorExchange` checks the original path, both authorities and both exact binary payloads over localhost TLS. |
-| `upgrade_failure_maps_to_proxy_protocol` | ported | `ReflectorStreamTests.OriginalReflectorUpgradeFailure` returns the original HTTP 403 and checks that it is surfaced as reflector tunnel failure rather than a chat rejection. |
+| `upgrade_failure_maps_to_proxy_protocol` | ported | `ReflectorStreamTests.OriginalReflectorUpgradeFailure` returns the original HTTP 403 and checks the reported reflector tunnel failure. |
 | `text_frame_rejected` | ported | `ReflectorStreamTests.OriginalReflectorTextPoisoning` reads the exact unexpected text frame and receives an InvalidDataException. |
 | `writes_larger_than_frame_cap_are_chunked` | ported | `ReflectorStreamTests.OriginalReflectorFrameLimit` sends the original 64-KiB plus 100-byte payload and checks the exact two binary messages required by managed Stream.WriteAsync. |
 | `stream_is_poisoned_after_error` | ported | `ReflectorStreamTests.OriginalReflectorTextPoisoning` checks subsequent read, write and flush operations all fail immediately after the invalid frame, with valid data already pending. |
@@ -844,9 +844,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `provisioning_address` | open | Body comparison pending. |
-| `provisioning_envelope` | open | Body comparison pending. |
-| `malformed_provisioning_events` | open | Body comparison pending. |
+| `provisioning_address` | ported | `ProvisioningRequestTests.OriginalProvisioningAddress` decodes the original address and also checks the verb, path and address errors. |
+| `provisioning_envelope` | ported | `ProvisioningRequestTests.OriginalProvisioningEnvelope` preserves the full original encoded envelope and its fields. |
+| `malformed_provisioning_events` | ported | `ProvisioningRequestTests.OriginalMalformedProvisioningEvents` runs the original GET, missing body, invalid address protobuf and unrecognized path inputs. |
 
 ### `rust/net/src/chat/ws.rs`
 

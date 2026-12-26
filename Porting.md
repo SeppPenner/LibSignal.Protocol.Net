@@ -986,7 +986,7 @@ Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
 Debug and Release each build with zero warnings and pass 3,808 unit and 84 interop
-cases with zero skips. The production inventory lists 232 ported files, 142 intentional replacements
+cases with zero skips. The production inventory lists 231 ported files, 143 intentional replacements
 and eight inapplicable files. The test inventory lists 52 ported
 files, two intentional replacements and six inapplicable files. Ported rows identify
 the current managed counterpart, including the mappings carried forward from Stages
@@ -1028,9 +1028,9 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/crypto/IncrementalMacAdditionalValidationsInputStream.kt` | ported | Uses incremental MAC validation with the declared MAC, encrypted digest and plaintext hash. |
 | `api/crypto/MacValidatingInputStream.kt` | ported | Validates received stream authentication. |
 | `api/crypto/NoCipherOutputStream.java` | ported | Passes bytes through the digesting upload stream. |
-| `api/crypto/ProfileCipher.java` | ported | Encrypts and authenticates versioned profile fields. |
-| `api/crypto/ProfileCipherInputStream.java` | ported | Authenticates avatars before exposing plaintext. |
-| `api/crypto/ProfileCipherOutputStream.java` | ported | Writes encrypted avatars and their upload digest. |
+| `api/crypto/ProfileCipher.java` | ported | `ProfileCipher` applies the 53/257 UTF-8 name buckets, 128/254/512 about buckets and fixed emoji padding. It preserves AES-GCM nonce and tag layout, little-endian payment length, optional booleans and constant-time unidentified-access verification. |
+| `api/crypto/ProfileCipherInputStream.java` | intentionally replaced | The Android reader keeps a 16-byte rolling tag buffer and authenticates at EOF. `ProfileCipherInputStream` authenticates a complete ciphertext snapshot during construction and then serves reads from that snapshot. The ciphertext cursor timing differs and the matching Java test assertion remains open. |
+| `api/crypto/ProfileCipherOutputStream.java` | ported | `ProfileCipherOutputStream` writes the 12-byte nonce immediately, encrypts writes and appends the remaining ciphertext and 16-byte tag on disposal. The digest covers all transmitted bytes, and the length helper adds exactly 28 bytes. |
 | `api/crypto/SignalGroupCipher.java` | ported | Adapter encrypts and decrypts with a sender key store. |
 | `api/crypto/SignalGroupSessionBuilder.java` | ported | Adapter creates and applies sender key distributions. |
 | `api/crypto/SignalSealedSessionCipher.java` | ported | Stage 9a adapter uses managed sealed sender and the receiver validates certificate and inner sender. |
@@ -1153,7 +1153,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/profiles/SignalServiceProfile.kt` | ported | Typed encrypted profile fields and public metadata. |
 | `api/profiles/SignalServiceProfileWrite.kt` | ported | Applies authenticated encryption and field padding before writing a profile. |
 | `api/provisioning/ProvisioningMessage.kt` | ported | Builds and reads the provision message, including optional backup material. |
-| `api/provisioning/ProvisioningSocket.kt` | ported | Receives and acknowledges the provisioning address and the encrypted message. |
+| `api/provisioning/ProvisioningSocket.kt` | ported | `ProvisioningSocket` sends keep-alives, acknowledges address and message requests, enforces address and session deadlines, exposes the allocated address in the QR URI, and decrypts the message with the same secondary key. The shared legacy decoder checks verb, path and address protobuf. |
 | `api/provisioning/RestoreMethod.kt` | ported | Stage 9b exposes the primary device restore selection request with its opaque token. |
 | `api/push/DistributionId.java` | ported | The service sender and sender key store use `Guid` for distribution IDs. |
 | `api/push/exceptions/AlreadyVerifiedException.kt` | intentionally replaced | `RegistrationStatusException` distinguishes this condition through `RegistrationFailure` and retains any session metadata. |
@@ -1324,7 +1324,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `internal/push/http/OutputStreamFactory.java` | intentionally replaced | The managed CDN uploader accepts stream content, while attachment and profile cipher streams retain ownership and finalization behavior at their direct entry points. |
 | `internal/push/http/PartialSendBatchCompleteListener.java` | intentionally replaced | Managed upload and message callbacks report the completed batch and per-message progress. |
 | `internal/push/http/PartialSendCompleteListener.java` | intentionally replaced | Managed upload and message callbacks report the completed batch and per-message progress. |
-| `internal/push/http/ProfileCipherOutputStreamFactory.java` | intentionally replaced | The managed CDN uploader accepts stream content, while attachment and profile cipher streams retain ownership and finalization behavior at their direct entry points. |
+| `internal/push/http/ProfileCipherOutputStreamFactory.java` | intentionally replaced | `ProfileService` directly constructs `ProfileCipherOutputStream` with the profile key and upload buffer, disposes it to append the tag and uploads the complete encrypted stream. |
 | `internal/push/http/ResumableUploadSpec.kt` | ported | The resumable upload model preserves CDN, location and object metadata, including progress and resume paths. |
 | `internal/push/IdentityCheckRequest.kt` | intentionally replaced | `ProfileService` builds the JSON `elements` request and decodes each service ID and identity key. |
 | `internal/push/IdentityCheckResponse.kt` | intentionally replaced | `ProfileService` builds the JSON `elements` request and decodes each service ID and identity key. |
@@ -1458,7 +1458,7 @@ reconciled under their declaring function.
 <!-- upstream-test-totals -->
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
-| `rust/net` | 599 | 240 | 51 | 28 | 280 |
+| `rust/net` | 599 | 243 | 51 | 28 | 277 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 154 | 63 | 22 | 0 |
