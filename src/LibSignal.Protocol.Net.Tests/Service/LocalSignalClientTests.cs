@@ -26,6 +26,8 @@ using LibSignal.Service.Proto;
 using LibSignal.Service.Registration;
 using LibSignal.Service.Provisioning;
 using LibSignal.Service.Messages.Multidevice;
+using LibSignal.Service.Profiles;
+using LibSignal.Service.Storage;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ServiceSocket = LibSignal.Service.WebSocket.SignalWebSocket;
@@ -238,6 +240,10 @@ public sealed partial class LocalSignalClientTests
             Keys = new KeysApi(authenticated, anonymous);
             Socket = new PushServiceSocket(http, http, new Dictionary<uint, HttpClient> { [0] = http, [3] = http },
                 () => auth.Credentials, "local-test");
+            Profiles = new ProfileService(authenticated, anonymous, server.ZkGroupPublicParams);
+            Account = new SignalServiceAccountManager(new AccountApi(authenticated, grpc), Links, Profiles);
+            Storage = new StorageService(new StorageServiceApi(authenticated, Socket),
+                new StorageKey(linkAccount.Entropy!.DeriveSvrKey().DeriveStorageServiceKey()));
             Sender = new SignalServiceMessageSender(stores, device, new MessageApi(authenticated, anonymous), Keys,
                 new AttachmentUploader(authenticated, new CdnUploads(Socket)));
             receiver = new SignalServiceMessageReceiver(stores, device, [server.SenderTrustRoot], Socket);
@@ -248,6 +254,9 @@ public sealed partial class LocalSignalClientTests
         internal ServiceId Id => Stores.Aci.ToServiceId();
         internal KeysApi Keys { get; }
         internal PushServiceSocket Socket { get; }
+        internal ProfileService Profiles { get; }
+        internal SignalServiceAccountManager Account { get; }
+        internal StorageService Storage { get; }
         internal LinkDeviceApi Links { get; }
         internal ProvisioningAccount LinkAccount { get; }
         internal SignalServiceMessageSender Sender { get; }

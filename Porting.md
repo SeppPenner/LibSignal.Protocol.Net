@@ -58,8 +58,13 @@ codes, HTTP/2 device listing and removal, and encrypted sent transcripts, read
 sync and contacts. The attachment scenario checks the CDN ciphertext digest,
 recovers the original plaintext and rejects altered digest and MAC values.
 
+The profile scenario issues a versioned profile credential through zkgroup and
+verifies the decrypted name, settings and avatar. A linked device reads and updates
+the encrypted storage manifest and record, and a conflicting write preserves the
+stored version.
+
 Open work includes Groups v2 credentials and state plus sender-key fan-out
-verification, versioned profiles, storage, CDSI, SVR, usernames, key
+verification, CDSI, SVR, usernames, key
 transparency, message backup, safety number changes and retry receipt recovery.
 The console client and its usage guide are also pending.
 

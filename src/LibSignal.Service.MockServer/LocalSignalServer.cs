@@ -14,6 +14,7 @@ using LibSignal.Net;
 using LibSignal.Net.Proto.Chat;
 using LibSignal.Protocol;
 using LibSignal.Service.Proto;
+using LibSignal.Service.Proto.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -259,6 +260,11 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
                 ["v1", "devices", "wait_for_linked_device", string token] when method == "GET" =>
                     WaitForLinkedDevice(token, device),
                 ["v1", "keepalive"] => new(200),
+                ["ping"] => new(200),
+                ["v1", "profile"] when method == "PUT" => ProfileWrite(device, body),
+                ["v1", "profile", .. var rest] when method == "GET" => ProfileRead(rest, query, device, headers),
+                ["v1", "storage", "auth"] when method == "GET" => StorageAuth(device),
+                ["v1", "storage", .. var rest] => StorageRequest(method, rest, query, authorization, body),
                 ["v4", "attachments", "form", "upload"] when method == "GET" && device is not null =>
                     CreateAttachmentForm(query),
                 ["v1", "certificate", "delivery"] when device is not null => IssueCertificate(device, query),
@@ -335,6 +341,11 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         internal string AciKey { get; } = aciKey;
         internal string PniKey { get; } = pniKey;
         internal Dictionary<byte, Device> Devices { get; } = [];
+        internal JsonElement? Profile { get; set; }
+        internal string? Avatar { get; set; }
+        internal string StoragePassword { get; } = Guid.NewGuid().ToString("N");
+        internal StorageManifest? Manifest { get; set; }
+        internal Dictionary<ByteString, StorageItem> Records { get; } = [];
     }
 
     private sealed class Device(Account account, byte id, string password, DeviceKeys aci, DeviceKeys pni)
