@@ -262,7 +262,7 @@ string comparableJson = ComparableBackup.Read(frames, BackupPurpose.RemoteBackup
 
 Omit the forward secrecy token for legacy backups. The overload accepting a `BackupKey` and backup ID supports local backups created with a different ACI. Choose `DeviceTransfer`, `RemoteBackup`, or `TakeoutExport` to match how the backup was created.
 
-Use `BackupFrames.Write` to write a header and frames, then pass the length-delimited stream to `BackupContainer.Encrypt`. Include one account frame and a Self recipient for a complete backup. Supply the forward secrecy metadata for the modern container format. `LibSignal.MessageBackup.Json.BackupJsonExporter` sanitizes keys and disappearing content from a takeout export. Comparable JSON contains private backup data.
+Use `BackupFrames.Write` to write a header and frames, then pass the length-delimited stream to `BackupContainer.Encrypt`. Include one account frame and a Self recipient for a complete backup. Supply the forward secrecy metadata for the modern container format. `LibSignal.MessageBackup.Json.BackupJsonExporter` sanitizes keys and disappearing content from a takeout export. Comparable JSON contains private backup data. Its `backup_level` field uses the validated numeric tier when present.
 
 ## Provision a secondary device
 

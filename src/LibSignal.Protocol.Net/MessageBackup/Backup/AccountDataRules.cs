@@ -133,13 +133,13 @@ internal sealed class AccountDataRules
         var colors = WithContext("chat style: ", () => ChatStyleRules.CustomColors(input.CustomChatColors));
         var defaultStyle = input.DefaultChatStyle is { } style ? WithContext("chat style: ", () => ChatStyleRules.Style(style, colors)) : null;
 
-        string? backupLevel = input.HasBackupTier ? input.BackupTier switch
+        BackupLevel? backupLevel = input.HasBackupTier ? input.BackupTier switch
         {
-            (ulong)BackupLevel.Free => "Free",
-            (ulong)BackupLevel.Paid => "Paid",
+            (ulong)BackupLevel.Free => BackupLevel.Free,
+            (ulong)BackupLevel.Paid => BackupLevel.Paid,
             _ => throw Error($"unknown backup tier value: {input.BackupTier}"),
         } : null;
-        if (input.OptimizeOnDeviceStorage && backupLevel != "Paid")
+        if (input.OptimizeOnDeviceStorage && backupLevel != BackupLevel.Paid)
             throw Error("optimize on device storage is enabled without paid tier");
 
         var autoDownload = input.AutoDownloadSettings is { } auto ? AutoDownload(auto) : null;
@@ -168,7 +168,7 @@ internal sealed class AccountDataRules
             default_chat_style = defaultStyle,
             custom_chat_colors = colors,
             optimize_on_device_storage = input.OptimizeOnDeviceStorage,
-            backup_level = backupLevel,
+            backup_level = (ulong?)backupLevel,
             default_sent_media_quality = mediaQuality,
             auto_download_settings = autoDownload,
             screen_lock_timeout = input.HasScreenLockTimeoutMinutes ? 60000UL * input.ScreenLockTimeoutMinutes : (ulong?)null,

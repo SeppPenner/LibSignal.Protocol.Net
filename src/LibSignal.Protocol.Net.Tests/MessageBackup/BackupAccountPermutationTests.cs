@@ -105,7 +105,7 @@ public sealed class BackupAccountPermutationTests
 
         var settings = account.GetProperty("account_settings");
         Assert.AreEqual("WithEverybody", settings.GetProperty("phone_number_sharing").GetString());
-        Assert.AreEqual("Paid", settings.GetProperty("backup_level").GetString());
+        Assert.AreEqual((ulong)BackupLevel.Paid, settings.GetProperty("backup_level").GetUInt64());
         Assert.AreEqual("System", settings.GetProperty("app_theme").GetString());
         Assert.AreEqual("Standard", settings.GetProperty("default_sent_media_quality").GetString());
         Assert.AreEqual("MobileDataOnly", settings.GetProperty("calls_use_less_data_setting").GetString());
@@ -184,7 +184,7 @@ public sealed class BackupAccountPermutationTests
         Assert.AreEqual(first.GetRawText(), second.GetRawText());
         var settings = first.GetProperty("account_settings");
         Assert.AreEqual("WithEverybody", settings.GetProperty("phone_number_sharing").GetString());
-        Assert.AreEqual("Paid", settings.GetProperty("backup_level").GetString());
+        Assert.AreEqual((ulong)BackupLevel.Paid, settings.GetProperty("backup_level").GetUInt64());
         Assert.AreEqual(42UL * 60000, settings.GetProperty("screen_lock_timeout").GetUInt64());
         CollectionAssert.AreEqual(new[] { "333", "12345" }, settings.GetProperty("custom_chat_colors").EnumerateObject()
             .Select(property => property.Name).ToArray());

@@ -1590,7 +1590,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `can_serialize` | open | Body comparison pending. |
+| `can_serialize` | ported | `BackupUpdatePayloadTests.OriginalComparableSerialization` renders the original account and empty collections and compares the complete output with the upstream JSON fixture byte for byte after normalizing checkout line endings. It also checks the public completion rules reject a backup with no Self recipient. |
 | `shuffled_chats_and_recipient_ids` | ported | `BackupUtilityTests.ComparableBackupOrder` checks byte-for-byte equality for the original two contacts, group, three chats and three messages after renumbering and reordering the non-message frames. |
 | `shuffled_chat_item_frames_not_equal` | ported | `BackupUtilityTests.ComparableBackupOrder` reverses the two original chat item frames and checks that canonical JSON distinguishes their global order. |
 | `favorite_stickers_are_serialized_in_canonical_order` | ported | `BackupUtilityTests.ComparableFavoriteStickerOrder` checks both orders of the original timestamp, sticker-ID and pack-ID ties and preserves the absent versus populated list distinction. |

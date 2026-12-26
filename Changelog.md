@@ -29,6 +29,8 @@ Change history
 
   Require a Self recipient when completing message backup validation. Verify frame identity, completion and global chat item ordering in both backup processing modes.
 
+  Serialize the validated backup tier as its numeric value in comparable JSON.
+
   Complete forced prekey rotation and persist pending PNI maintenance across partial uploads. Support the separate gRPC key uploads through the existing keys API.
 
   Confirm primary number changes, retry mismatched linked devices, reconcile interrupted attempts, and apply authenticated number updates on linked devices.

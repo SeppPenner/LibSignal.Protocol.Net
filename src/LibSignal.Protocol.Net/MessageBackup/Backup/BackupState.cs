@@ -83,22 +83,21 @@ internal sealed class BackupState
             throw new BackupException(BackupError.BackupCompletion, "no AccountData frames found");
         preferences.Complete();
         recipients.CheckDuplicates();
-        if (!keepComparable)
-            return null;
-
-        return ComparableJson.Serialize(new
-        {
-            meta,
-            account_data = account.Comparable,
-            recipients = recipients.Sorted.Select(item => item.Comparable),
-            chats = chats.ComparableChats,
-            ad_hoc_calls = adHocCalls.OrderBy(call => call.Id).Select(call => call.Comparable),
-            pinned_chats = chats.PinnedChats,
-            sticker_packs = stickers.Installed,
-            hidden_sticker_packs = stickers.Hidden,
-            favorite_stickers = stickers.Favorites,
-            notification_profiles = preferences.Profiles,
-            chat_folders = preferences.Folders,
-        });
+        return keepComparable ? RenderComparable(account) : null;
     }
+
+    internal string RenderComparable(AccountDataRules validatedAccount) => ComparableJson.Serialize(new
+    {
+        meta,
+        account_data = validatedAccount.Comparable,
+        recipients = recipients.Sorted.Select(item => item.Comparable),
+        chats = chats.ComparableChats,
+        ad_hoc_calls = adHocCalls.OrderBy(call => call.Id).Select(call => call.Comparable),
+        pinned_chats = chats.PinnedChats,
+        sticker_packs = stickers.Installed,
+        hidden_sticker_packs = stickers.Hidden,
+        favorite_stickers = stickers.Favorites,
+        notification_profiles = preferences.Profiles,
+        chat_folders = preferences.Folders,
+    });
 }

@@ -32,7 +32,7 @@ interop tests against the official library green, then commit and push to master
 | 5 | Ristretto255, Lizard, Poksho, zkcredential, account keys, zkgroup and usernames | curve25519-dalek, rust/poksho, rust/zkcredential, rust/account-keys, rust/zkgroup, rust/usernames | Rust vectors, libsodium comparisons, bidirectional credential and username interop | done |
 | 6 | Device provisioning, device transfer, attestation, and enclave clients | rust/provisioning, rust/device-transfer, rust/attest, rust/svrb, rust/net (CDSI, SVR2, SVRB) | Rust fixtures, fake transports, and offline Node interop | ported |
 | 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | ported with gaps below |
-| 8 | Message backup | rust/message-backup | Upstream fixtures and official Node interop | ported with gaps below |
+| 8 | Message backup | rust/message-backup | Upstream fixtures, case-by-case reconciliation and official Node interop | done |
 | 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
 | 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | dedicated chat fixtures complete, broader audit open |
 | 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/keytrans, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | case reconciliation in progress |
@@ -546,13 +546,12 @@ connect-state table above tracks individual cases.
 
 ### Coverage still open
 
-- Case-by-case reconciliation is still open for the remaining backup and networking
-  test modules. This includes the route, HTTP and WebSocket matrices, and backup
-  validation and export permutations.
-  [PortingTests.md](PortingTests.md) lists the outstanding functions.
-- The upstream backup validator CLI exercises its own argument grammar. The managed
-  library exposes key parsing, validation, comparison and export. Live Signal routing,
-  deployed CDN fronts and live collateral rotation require the corresponding services.
+- Case-by-case reconciliation is still open for networking. The route, HTTP,
+  WebSocket, gRPC and enclave entries in [PortingTests.md](PortingTests.md) list the
+  outstanding functions. Live Signal routing, deployed CDN fronts and live
+  collateral rotation require the corresponding services.
+- The Stage 9d production body audit and the Android profile-avatar stream cursor
+  case are still open. See the [Android function ledger](PortingTests.md#android-srctest).
 
 ## Stage 8 verification
 
@@ -585,7 +584,10 @@ integration matrix. Stage 7b adds seeded samples for the positive padding, minim
 distribution and spread properties. It adds chat frame, chat item, expiration and contact
 validation permutations. Stage 7c adds the record and payload permutations described above.
 The upstream CLI harness stays upstream. The library tests exercise its comparable,
-scramble and takeout output paths against the upstream artifacts.
+scramble and takeout output paths against the upstream artifacts. The method-level
+ledger reconciles all 239 backup test functions. The standalone comparable serializer
+matches `expected_serialized_backup.json`, including the numeric backup tier. The
+container reader and public comparable API validate the completed recipient set.
 
 ## Stage 9a verification
 
@@ -1459,6 +1461,6 @@ reconciled under their declaring function.
 | `rust/net` | 599 | 211 | 48 | 23 | 317 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
-| `rust/message-backup` | 239 | 153 | 63 | 22 | 1 |
+| `rust/message-backup` | 239 | 154 | 63 | 22 | 0 |
 | `Android src/test` | 727 | 490 | 219 | 17 | 1 |
 <!-- /upstream-test-totals -->
