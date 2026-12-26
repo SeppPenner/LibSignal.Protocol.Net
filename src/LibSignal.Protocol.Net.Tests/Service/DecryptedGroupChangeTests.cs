@@ -25,7 +25,7 @@ namespace LibSignal.Protocol.Net.Tests.Service;
 
 /// <summary>Exercises the decrypted group change and conflict rules field by field.</summary>
 [TestClass]
-public sealed class DecryptedGroupChangeTests
+public sealed partial class DecryptedGroupChangeTests
 {
     private static readonly Aci Alice = new(Guid.Parse("7d8f6fa5-c002-44c9-8edc-7bc780990a0d"));
     private static readonly Aci Bob = new(Guid.Parse("cb3f66d5-c18b-4b9d-9aac-51e5bba3675a"));

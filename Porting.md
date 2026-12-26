@@ -901,7 +901,7 @@ Android UI, database integration, job scheduling and RxJava adapters are app con
 | `api/groupsv2/GroupCandidate.java` | ported | Models candidates and validates direct-add credential ownership. |
 | `api/groupsv2/GroupChangeActionsBuilderChangeSetModifier.kt` | ported | The matching encrypted actions are removed or rewritten in order. |
 | `api/groupsv2/GroupChangeReconstruct.java` | ported | GroupChangeReconstruct takes the new revision, compares attributes and access policies, and derives membership changes by ACI. It distinguishes a direct add from invitation acceptance and request approval, and reconstructs edits to labels, credentials and bans. |
-| `api/groupsv2/GroupChangeUtil.java` | ported | Checks empty changes, removes redundant actions, and rewrites additions of already-invited members. |
+| `api/groupsv2/GroupChangeUtil.java` | ported | Both ResolveConflict overloads compare against decrypted group state, keep encrypted and decrypted actions aligned, convert existing invitations into promotions, and remove redundant member, access, label and termination changes. |
 | `api/groupsv2/GroupHistoryPage.kt` | ported | Decrypted entries and endorsement response with the next revision from the transport range. |
 | `api/groupsv2/GroupLinkNotActiveException.java` | ported | Uses Stage 9b's typed group status and preserves the forbidden reason. |
 | `api/groupsv2/GroupSendEndorsements.kt` | ported | Builds individual and combined group send tokens. |
@@ -983,7 +983,7 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 3,341 unit and 84 interop
+Debug and Release each build with zero warnings and pass 3,346 unit and 84 interop
 cases with zero skips. The production inventory lists 232 ported files, 142 intentional replacements
 and eight inapplicable files. The test inventory lists 52 ported
 files, two intentional replacements and six inapplicable files. Ported rows identify
@@ -1062,7 +1062,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/groupsv2/GroupCandidate.java` | ported | Models candidates and validates direct-add credential ownership. |
 | `api/groupsv2/GroupChangeActionsBuilderChangeSetModifier.kt` | ported | The matching encrypted actions are removed or rewritten in order. |
 | `api/groupsv2/GroupChangeReconstruct.java` | ported | GroupChangeReconstruct takes the new revision, compares attributes and access policies, and derives membership changes by ACI. It distinguishes a direct add from invitation acceptance and request approval, and reconstructs edits to labels, credentials and bans. |
-| `api/groupsv2/GroupChangeUtil.java` | ported | Checks empty changes, removes redundant actions, and rewrites additions of already-invited members. |
+| `api/groupsv2/GroupChangeUtil.java` | ported | Both ResolveConflict overloads compare against decrypted group state, keep encrypted and decrypted actions aligned, convert existing invitations into promotions, and remove redundant member, access, label and termination changes. |
 | `api/groupsv2/GroupHistoryPage.kt` | ported | Decrypted entries and endorsement response with the next revision from the transport range. |
 | `api/groupsv2/GroupLinkNotActiveException.java` | ported | Uses Stage 9b's typed group status and preserves the forbidden reason. |
 | `api/groupsv2/GroupSendEndorsements.kt` | ported | Builds individual and combined group send tokens. |
@@ -1460,5 +1460,5 @@ reconciled under their declaring function.
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 78 | 53 | 21 | 87 |
-| `Android src/test` | 727 | 379 | 203 | 13 | 132 |
+| `Android src/test` | 727 | 461 | 208 | 13 | 45 |
 <!-- /upstream-test-totals -->

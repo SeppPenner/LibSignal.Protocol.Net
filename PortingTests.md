@@ -2090,98 +2090,98 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
-| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroup` | open | Body comparison pending. |
-| `field_3__changes_to_add_existing_members_are_excluded` | open | Body comparison pending. |
-| `field_4__changes_to_remove_missing_members_are_excluded` | open | Body comparison pending. |
-| `field_4__delete_data_for_missing_members_is_excluded` | open | Body comparison pending. |
-| `field_5__role_change_is_preserved` | open | Body comparison pending. |
-| `field_5__unnecessary_role_changes_removed` | open | Body comparison pending. |
-| `field_6__profile_key_changes` | open | Body comparison pending. |
-| `field_7__add_pending_members` | open | Body comparison pending. |
-| `field_8__delete_pending_members` | open | Body comparison pending. |
-| `field_9__promote_pending_members` | open | Body comparison pending. |
-| `field_3_to_9__add_of_pending_member_converted_to_a_promote` | open | Body comparison pending. |
-| `field_10__title_change_is_preserved` | open | Body comparison pending. |
-| `field_10__no_title_change_is_removed` | open | Body comparison pending. |
-| `field_11__avatar_change_is_preserved` | open | Body comparison pending. |
-| `field_11__no_avatar_change_is_removed` | open | Body comparison pending. |
-| `field_12__timer_change_is_preserved` | open | Body comparison pending. |
-| `field_12__no_timer_change_is_removed` | open | Body comparison pending. |
-| `field_13__attribute_access_change_is_preserved` | open | Body comparison pending. |
-| `field_13__no_attribute_access_change_is_removed` | open | Body comparison pending. |
-| `field_14__membership_access_change_is_preserved` | open | Body comparison pending. |
-| `field_14__no_membership_access_change_is_removed` | open | Body comparison pending. |
-| `field_15__no_membership_access_change_is_removed` | open | Body comparison pending. |
-| `field_16__changes_to_add_requesting_members_when_full_members_are_removed` | open | Body comparison pending. |
-| `field_16__changes_to_add_requesting_members_when_pending_are_promoted` | open | Body comparison pending. |
-| `field_17__changes_to_remove_missing_requesting_members_are_excluded` | open | Body comparison pending. |
-| `field_18__promote_requesting_members` | open | Body comparison pending. |
-| `field_19__password_change_is_kept` | open | Body comparison pending. |
-| `field_20__description_change_is_preserved` | open | Body comparison pending. |
-| `field_20__no_description_change_is_removed` | open | Body comparison pending. |
-| `field_21__announcement_change_is_preserved` | open | Body comparison pending. |
-| `field_21__no_announcement_change_is_removed` | open | Body comparison pending. |
-| `field_22__add_banned_members` | open | Body comparison pending. |
-| `field_23__delete_banned_members` | open | Body comparison pending. |
-| `field_24__promote_pending_members` | open | Body comparison pending. |
-| `field_26__member_label_change_removed_when_same_as_group_state` | open | Body comparison pending. |
-| `field_26__member_label_change_removed_when_member_not_in_group` | open | Body comparison pending. |
-| `field_26__member_label_change_preserved_when_label_differs` | open | Body comparison pending. |
-| `field_27__member_label_access_change_preserved_when_differs_from_group_state` | open | Body comparison pending. |
-| `field_27__member_label_access_change_removed_when_same_as_group_state` | open | Body comparison pending. |
-| `field_28__terminate_group_preserved_when_group_not_terminated` | open | Body comparison pending. |
-| `field_28__terminate_group_removed_when_group_already_terminated` | open | Body comparison pending. |
-| `field_28__terminate_group_delete_data_preserved_when_group_not_terminated` | open | Body comparison pending. |
-| `field_28__terminate_group_delete_data_removed_when_group_already_terminated` | open | Body comparison pending. |
+| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroupChange` | covered | `GroupsV2OperationsTests.SchemaInventory` enumerates the corresponding generated descriptor and verifies the exact field numbers. |
+| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroup` | covered | `GroupsV2OperationsTests.SchemaInventory` enumerates the corresponding generated descriptor and verifies the exact field numbers. |
+| `field_3__changes_to_add_existing_members_are_excluded` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` discards additions for members already present and keeps the middle addition. It compares the complete decrypted delta. |
+| `field_4__changes_to_remove_missing_members_are_excluded` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps only the removal of the member present in the group. It compares the complete decrypted delta. |
+| `field_4__delete_data_for_missing_members_is_excluded` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps delete-data for the retained member and removes it for the missing member. It compares the complete decrypted delta. |
+| `field_5__role_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps both a promotion and a demotion. It compares the complete decrypted delta. |
+| `field_5__unnecessary_role_changes_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps the only actual role change and removes identical or missing-member actions. It compares the complete decrypted delta. |
+| `field_6__profile_key_changes` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps only the changed profile key in a four-action batch. It compares the complete decrypted delta. |
+| `field_7__add_pending_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps only the fresh invitation, discarding the full member and existing invite. It compares the complete decrypted delta. |
+| `field_8__delete_pending_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps the deletion for the existing invitation, preserving its ciphertext. It compares the complete decrypted delta. |
+| `field_9__promote_pending_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps the promotion for the existing invitation, preserving its presentation. It compares the complete decrypted delta. |
+| `field_3_to_9__add_of_pending_member_converted_to_a_promote` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` rewrites an existing invitation's addition as a promotion with the original presentation. It compares the complete decrypted delta. |
+| `field_10__title_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed title. It compares the complete decrypted delta. |
+| `field_10__no_title_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged title. It compares the complete decrypted delta. |
+| `field_11__avatar_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed avatar path. It compares the complete decrypted delta. |
+| `field_11__no_avatar_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged avatar path. It compares the complete decrypted delta. |
+| `field_12__timer_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed disappearing-message duration. It compares the complete decrypted delta. |
+| `field_12__no_timer_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged disappearing-message duration. It compares the complete decrypted delta. |
+| `field_13__attribute_access_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed attribute access. It compares the complete decrypted delta. |
+| `field_13__no_attribute_access_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged attribute access. It compares the complete decrypted delta. |
+| `field_14__membership_access_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed membership access. It compares the complete decrypted delta. |
+| `field_14__no_membership_access_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged membership access. It compares the complete decrypted delta. |
+| `field_15__no_membership_access_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged invite-link access. It compares the complete decrypted delta. |
+| `field_16__changes_to_add_requesting_members_when_full_members_are_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` removes requests for existing full members and keeps the new request. It compares the complete decrypted delta. |
+| `field_16__changes_to_add_requesting_members_when_pending_are_promoted` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` promotes both invitees in the original reverse order and keeps the new request. It compares the complete decrypted delta. |
+| `field_17__changes_to_remove_missing_requesting_members_are_excluded` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` keeps deletion of the existing request and removes deletions for missing requests. It compares the complete decrypted delta. |
+| `field_18__promote_requesting_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` keeps approval of the existing request and removes the full and missing member approvals. It compares the complete decrypted delta. |
+| `field_19__password_change_is_kept` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed 16-byte invite-link password. It compares the complete decrypted delta. |
+| `field_20__description_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed description. It compares the complete decrypted delta. |
+| `field_20__no_description_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged description. It compares the complete decrypted delta. |
+| `field_21__announcement_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps an announcement-mode change from disabled to enabled. It compares the complete decrypted delta. |
+| `field_21__no_announcement_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged announcement mode. It compares the complete decrypted delta. |
+| `field_22__add_banned_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` removes the existing ban and keeps both new bans in order. It compares the complete decrypted delta. |
+| `field_23__delete_banned_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` keeps removal of the existing ban and discards missing bans. It compares the complete decrypted delta. |
+| `field_24__promote_pending_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` keeps the PNI-to-ACI promotion for the missing member and discards the promotion for a full member. It compares the complete decrypted delta. |
+| `field_26__member_label_change_removed_when_same_as_group_state` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` removes a label matching existing text and emoji. It compares the complete decrypted delta. |
+| `field_26__member_label_change_removed_when_member_not_in_group` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` removes a label targeting a missing member. It compares the complete decrypted delta. |
+| `field_26__member_label_change_preserved_when_label_differs` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` keeps an actual label change. It compares the complete decrypted delta. |
+| `field_27__member_label_access_change_preserved_when_differs_from_group_state` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps changed member-label access. It compares the complete decrypted delta. |
+| `field_27__member_label_access_change_removed_when_same_as_group_state` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes unchanged member-label access. It compares the complete decrypted delta. |
+| `field_28__terminate_group_preserved_when_group_not_terminated` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` keeps termination on a live group and preserves the revision. It compares the complete decrypted delta. |
+| `field_28__terminate_group_removed_when_group_already_terminated` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` clears redundant termination and preserves the revision. It compares the complete decrypted delta. |
+| `field_28__terminate_group_delete_data_preserved_when_group_not_terminated` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` keeps termination with membership clearing on a live group. It compares the complete decrypted delta. |
+| `field_28__terminate_group_delete_data_removed_when_group_already_terminated` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` clears redundant termination and membership clearing on an already terminated group. It compares the complete decrypted delta. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupChangeUtil_resolveConflict_Test.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
-| `ensure_resolveConflict_knows_about_all_fields_of_GroupChange` | open | Body comparison pending. |
-| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroup` | open | Body comparison pending. |
-| `empty_actions` | open | Body comparison pending. |
-| `field_3__changes_to_add_existing_members_are_excluded` | open | Body comparison pending. |
-| `field_4__changes_to_remove_missing_members_are_excluded` | open | Body comparison pending. |
-| `field_5__role_change_is_preserved` | open | Body comparison pending. |
-| `field_5__unnecessary_role_changes_removed` | open | Body comparison pending. |
-| `field_6__profile_key_changes` | open | Body comparison pending. |
-| `field_7__add_pending_members` | open | Body comparison pending. |
-| `field_8__delete_pending_members` | open | Body comparison pending. |
-| `field_9__promote_pending_members` | open | Body comparison pending. |
-| `field_3_to_9__add_of_pending_member_converted_to_a_promote` | open | Body comparison pending. |
-| `field_10__title_change_is_preserved` | open | Body comparison pending. |
-| `field_10__no_title_change_is_removed` | open | Body comparison pending. |
-| `field_11__avatar_change_is_preserved` | open | Body comparison pending. |
-| `field_11__no_avatar_change_is_removed` | open | Body comparison pending. |
-| `field_12__timer_change_is_preserved` | open | Body comparison pending. |
-| `field_12__no_timer_change_is_removed` | open | Body comparison pending. |
-| `field_13__attribute_access_change_is_preserved` | open | Body comparison pending. |
-| `field_13__no_attribute_access_change_is_removed` | open | Body comparison pending. |
-| `field_14__membership_access_change_is_preserved` | open | Body comparison pending. |
-| `field_14__no_membership_access_change_is_removed` | open | Body comparison pending. |
-| `field_15__no_membership_access_change_is_removed` | open | Body comparison pending. |
-| `field_16__changes_to_add_requesting_members_when_full_members_are_removed` | open | Body comparison pending. |
-| `field_16__changes_to_add_requesting_members_when_pending_are_promoted` | open | Body comparison pending. |
-| `field_17__changes_to_remove_missing_requesting_members_are_excluded` | open | Body comparison pending. |
-| `field_18__promote_requesting_members` | open | Body comparison pending. |
-| `field_19__password_change_is_kept` | open | Body comparison pending. |
-| `field_20__description_change_is_preserved` | open | Body comparison pending. |
-| `field_20__no_description_change_is_removed` | open | Body comparison pending. |
-| `field_21__announcement_change_is_preserved` | open | Body comparison pending. |
-| `field_21__announcement_change_is_removed` | open | Body comparison pending. |
-| `field_22__add_banned_members` | open | Body comparison pending. |
-| `field_23__delete_banned_members` | open | Body comparison pending. |
-| `field_24__promote_pending_members` | open | Body comparison pending. |
-| `field_26__member_label_change_removed_when_same_as_group_state` | open | Body comparison pending. |
-| `field_26__member_label_change_preserved_when_differs_from_group_state` | open | Body comparison pending. |
-| `field_26__member_label_change_removed_when_member_not_in_group` | open | Body comparison pending. |
-| `field_27__member_label_access_change_preserved_when_differs_from_group_state` | open | Body comparison pending. |
-| `field_27__member_label_access_change_removed_when_same_as_group_state` | open | Body comparison pending. |
-| `field_28__terminate_group_preserved_when_group_not_terminated` | open | Body comparison pending. |
-| `field_28__terminate_group_removed_when_group_already_terminated` | open | Body comparison pending. |
+| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroupChange` | covered | `GroupsV2OperationsTests.SchemaInventory` enumerates the corresponding generated descriptor and verifies the exact field numbers. |
+| `ensure_resolveConflict_knows_about_all_fields_of_GroupChange` | covered | `GroupsV2OperationsTests.SchemaInventory` enumerates the corresponding generated descriptor and verifies the exact field numbers. |
+| `ensure_resolveConflict_knows_about_all_fields_of_DecryptedGroup` | covered | `GroupsV2OperationsTests.SchemaInventory` enumerates the corresponding generated descriptor and verifies the exact field numbers. |
+| `empty_actions` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` checks both conflict overloads preserve empty changes. |
+| `field_3__changes_to_add_existing_members_are_excluded` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` discards additions for members already present and keeps the middle addition. It compares the complete wire action set. |
+| `field_4__changes_to_remove_missing_members_are_excluded` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps only the removal of the member present in the group. It compares the complete wire action set. |
+| `field_5__role_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps both a promotion and a demotion. It compares the complete wire action set. |
+| `field_5__unnecessary_role_changes_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps the only actual role change and removes identical or missing-member actions. It compares the complete wire action set. |
+| `field_6__profile_key_changes` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps only the changed profile key in a four-action batch. It compares the complete wire action set. |
+| `field_7__add_pending_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps only the fresh invitation, discarding the full member and existing invite. It compares the complete wire action set. |
+| `field_8__delete_pending_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps the deletion for the existing invitation, preserving its ciphertext. It compares the complete wire action set. |
+| `field_9__promote_pending_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` keeps the promotion for the existing invitation, preserving its presentation. It compares the complete wire action set. |
+| `field_3_to_9__add_of_pending_member_converted_to_a_promote` | ported | `DecryptedGroupChangeTests.ReconcilesExactMemberConflicts` rewrites an existing invitation's addition as a promotion with the original presentation. It compares the complete wire action set. |
+| `field_10__title_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed title. It compares the complete wire action set. |
+| `field_10__no_title_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged title. It compares the complete wire action set. |
+| `field_11__avatar_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed avatar path. It compares the complete wire action set. |
+| `field_11__no_avatar_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged avatar path. It compares the complete wire action set. |
+| `field_12__timer_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed disappearing-message duration. It compares the complete wire action set. |
+| `field_12__no_timer_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged disappearing-message duration. It compares the complete wire action set. |
+| `field_13__attribute_access_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed attribute access. It compares the complete wire action set. |
+| `field_13__no_attribute_access_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged attribute access. It compares the complete wire action set. |
+| `field_14__membership_access_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed membership access. It compares the complete wire action set. |
+| `field_14__no_membership_access_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged membership access. It compares the complete wire action set. |
+| `field_15__no_membership_access_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged invite-link access. It compares the complete wire action set. |
+| `field_16__changes_to_add_requesting_members_when_full_members_are_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` removes requests for existing full members and keeps the new request. It compares the complete wire action set. |
+| `field_16__changes_to_add_requesting_members_when_pending_are_promoted` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` promotes both invitees in the original reverse order and keeps the new request. It compares the complete wire action set. |
+| `field_17__changes_to_remove_missing_requesting_members_are_excluded` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` keeps deletion of the existing request and removes deletions for missing requests. It compares the complete wire action set. |
+| `field_18__promote_requesting_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` keeps approval of the existing request and removes the full and missing member approvals. It compares the complete wire action set. |
+| `field_19__password_change_is_kept` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed 16-byte invite-link password. It compares the complete wire action set. |
+| `field_20__description_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps the changed description. It compares the complete wire action set. |
+| `field_20__no_description_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged description. It compares the complete wire action set. |
+| `field_21__announcement_change_is_preserved` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps an announcement-mode change from disabled to enabled. It compares the complete wire action set. |
+| `field_21__announcement_change_is_removed` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes the unchanged announcement mode. It compares the complete wire action set. |
+| `field_22__add_banned_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` removes the existing ban and keeps both new bans in order. It compares the complete wire action set. |
+| `field_23__delete_banned_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` keeps removal of the existing ban and discards missing bans. It compares the complete wire action set. |
+| `field_24__promote_pending_members` | ported | `DecryptedGroupChangeTests.ReconcilesExactRequestAndBanConflicts` keeps the PNI-to-ACI promotion for the missing member and discards the promotion for a full member. It compares the complete wire action set. |
+| `field_26__member_label_change_removed_when_same_as_group_state` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` removes a label matching existing text and emoji. It compares the complete wire action set. |
+| `field_26__member_label_change_preserved_when_differs_from_group_state` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` keeps an actual label change. It compares the complete wire action set. |
+| `field_26__member_label_change_removed_when_member_not_in_group` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` removes a label targeting a missing member. It compares the complete wire action set. |
+| `field_27__member_label_access_change_preserved_when_differs_from_group_state` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` keeps changed member-label access. It compares the complete wire action set. |
+| `field_27__member_label_access_change_removed_when_same_as_group_state` | ported | `DecryptedGroupChangeTests.ReconcilesExactAttributeConflicts` removes unchanged member-label access. It compares the complete wire action set. |
+| `field_28__terminate_group_preserved_when_group_not_terminated` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` keeps termination on a live group and preserves the revision. It compares the complete wire action set. |
+| `field_28__terminate_group_removed_when_group_already_terminated` | ported | `DecryptedGroupChangeTests.ReconcilesExactLabelAndTerminationConflicts` clears redundant termination and preserves the revision. It compares the complete wire action set. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations_ban_Test.kt`
 
