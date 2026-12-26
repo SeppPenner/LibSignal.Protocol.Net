@@ -29,8 +29,11 @@ internal static class DoubleRatchet
             senderChainKey = ChainKey.FromStorage(senderChain);
         }
 
-        Chain chain = FindReceiverChain(state, remoteRatchetKey) ??
-            CreateReceiverChain(state, sender, senderChainKey, remoteRatchetKey, random);
+        Chain? chain = FindReceiverChain(state, remoteRatchetKey);
+        if (chain is null)
+            chain = CreateReceiverChain(state, sender, senderChainKey, remoteRatchetKey, random);
+        else if (sender is not null && senderChainKey is not null)
+            state.SenderChain = Ratchet.CreateChain(sender.PublicKey, sender.PrivateKey, senderChainKey);
         ChainKey key = ChainKey.FromStorage(chain);
 
         if (key.Index > counter)

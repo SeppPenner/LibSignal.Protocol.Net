@@ -49,7 +49,8 @@ public sealed class PlaintextContent : CiphertextMessage
             throw SignalProtocolException.InvalidProtobuf();
         var content = SignalProtocolException.Parse(ServiceProto.Content.Parser, body[..^1]);
         if (!content.HasDecryptionErrorMessage)
-            throw SignalProtocolException.InvalidProtobuf();
+            throw new SignalProtocolException(SignalProtocolError.InvalidArgument,
+                "Content does not contain DecryptionErrorMessage.");
         return DecryptionErrorMessage.Deserialize(content.DecryptionErrorMessage.Span);
     }
 }

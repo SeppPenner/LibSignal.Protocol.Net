@@ -83,4 +83,11 @@ public sealed class IncrementalMacTests
     [DataRow(64, 512u, 2048)]
     public void ChunkSizeExamples(int digestSize, uint mebibytes, int expectedKibibytes) =>
         Assert.AreEqual(expectedKibibytes * 1024, IncrementalMac.CalculateChunkSize(mebibytes * 1024UL * 1024, digestSize));
+
+    /// <summary>Rounds non-divisible SHA-256 and SHA-512 chunk sizes up to the next byte.</summary>
+    [TestMethod]
+    [DataRow(32, 16_777_217UL)]
+    [DataRow(64, 8_388_609UL)]
+    public void ChunkSizeRoundsUp(int digestSize, ulong size) =>
+        Assert.AreEqual(65_537, IncrementalMac.CalculateChunkSize(size, digestSize));
 }

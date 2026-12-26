@@ -98,7 +98,12 @@ distribution UUIDs, both safety number versions, and all six protocol message en
 
 The MSTest suite uses the original Rust fingerprint and KEM vectors and exercises wire
 validation, store callbacks, identity changes, group key limits, and Tahini placement and replay
-handling. The following upstream coverage remains outside the test port.
+handling. The session and sender-key tests pin acceptance at a 25,000-message jump, rejection at
+25,001 for ordinary sessions, and retention of 2,000 skipped keys. The session storage test
+checks the canonical sender-chain encoding after authentication. Plaintext report tests
+distinguish absent reports from malformed protobufs and padding. Incremental MAC sizing checks
+include non-divisible SHA-256 and SHA-512 inputs. The following upstream coverage remains outside
+the test port.
 
 - Kyber768 KEM tests are feature-gated in upstream libsignal. The protocol port uses the default
   Kyber1024 path and the ML-KEM-1024 encoding.

@@ -95,12 +95,12 @@ public sealed class GroupTests
         SenderKeyStateStructure chain = SenderKeys.Find(record, 10)!;
         Assert.AreEqual(SignalProtocolError.InvalidMessage,
             Assert.ThrowsExactly<SignalProtocolException>(() =>
-                SenderKeys.Consume(chain, chain.SenderChainKey, ProtocolLimits.MaxForwardJumps + 1)).Error);
-        SenderKeys.Consume(chain, chain.SenderChainKey, ProtocolLimits.MaxMessageKeys + 1);
-        Assert.HasCount(ProtocolLimits.MaxMessageKeys, chain.SenderMessageKeys);
+                SenderKeys.Consume(chain, chain.SenderChainKey, 25_001)).Error);
+        Assert.AreEqual(25_000u, SenderKeys.Consume(chain, chain.SenderChainKey, 25_000).Iteration);
+        Assert.HasCount(2_000, chain.SenderMessageKeys);
         Assert.AreEqual(SignalProtocolError.DuplicatedMessage,
-            Assert.ThrowsExactly<SignalProtocolException>(() => SenderKeys.Consume(chain, chain.SenderChainKey, 0)).Error);
-        Assert.AreEqual(1u, SenderKeys.Consume(chain, chain.SenderChainKey, 1).Iteration);
+            Assert.ThrowsExactly<SignalProtocolException>(() => SenderKeys.Consume(chain, chain.SenderChainKey, 22_999)).Error);
+        Assert.AreEqual(23_000u, SenderKeys.Consume(chain, chain.SenderChainKey, 23_000).Iteration);
     }
 
     private static async Task<(InMemorySenderKeyStore Sender, InMemorySenderKeyStore Receiver)> CreateStoresAsync()

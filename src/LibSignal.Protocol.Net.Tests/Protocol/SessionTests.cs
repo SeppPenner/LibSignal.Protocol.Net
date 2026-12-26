@@ -180,20 +180,45 @@ public sealed class SessionTests
         var ratchet = KeyPair.Generate();
         var state = new SessionStructure { RootKey = ByteString.CopyFrom(new byte[32]) };
         state.ReceiverChains.Add(Ratchet.CreateChain(ratchet.PublicKey, null, new ChainKey(new byte[32], 0)));
-        uint counter = ProtocolLimits.MaxForwardJumps + 1;
-        if (selfSession)
-        {
-            Assert.AreEqual(counter, DoubleRatchet.Consume(state, ratchet.PublicKey, counter, true, null).Index);
-            Assert.HasCount(ProtocolLimits.MaxMessageKeys, state.ReceiverChains[0].MessageKeys);
-            Assert.AreEqual(counter - 1, DoubleRatchet.Consume(state, ratchet.PublicKey, counter - 1, true, null).Index);
-            Assert.AreEqual(SignalProtocolError.DuplicatedMessage, Assert.ThrowsExactly<SignalProtocolException>(() =>
-                DoubleRatchet.Consume(state, ratchet.PublicKey, 0, true, null)).Error);
-        }
-        else
+        if (!selfSession)
         {
             Assert.AreEqual(SignalProtocolError.InvalidMessage, Assert.ThrowsExactly<SignalProtocolException>(() =>
-                DoubleRatchet.Consume(state, ratchet.PublicKey, counter, false, null)).Error);
+                DoubleRatchet.Consume(state, ratchet.PublicKey, 25_001, false, null)).Error);
         }
+        uint counter = selfSession ? 25_001u : 25_000u;
+        Assert.AreEqual(counter, DoubleRatchet.Consume(state, ratchet.PublicKey, counter, selfSession, null).Index);
+        Assert.HasCount(2_000, state.ReceiverChains[0].MessageKeys);
+        uint oldestRetained = selfSession ? 23_001u : 23_000u;
+        Assert.AreEqual(oldestRetained,
+            DoubleRatchet.Consume(state, ratchet.PublicKey, oldestRetained, selfSession, null).Index);
+        Assert.AreEqual(SignalProtocolError.DuplicatedMessage, Assert.ThrowsExactly<SignalProtocolException>(() =>
+            DoubleRatchet.Consume(state, ratchet.PublicKey, oldestRetained - 1, selfSession, null)).Error);
+    }
+
+    /// <summary>Reencodes the persisted sender chain after authenticating on an existing receiver chain.</summary>
+    [TestMethod]
+    public async Task ReceiveCanonicalizesSenderChain()
+    {
+        var alice = new ProtocolTestPeer();
+        var bob = new ProtocolTestPeer();
+        await alice.InitiateAsync(bob);
+        Assert.AreEqual("first", await bob.ReceiveAsync(alice, await alice.SendAsync(bob, "first")));
+        var record = await bob.RecordAsync(alice);
+        var chain = record.Active!.SenderChain;
+        ByteString canonicalPublic = chain.SenderRatchetKey;
+        ByteString canonicalPrivate = chain.SenderRatchetKeyPrivate;
+        var canonicalChainKey = chain.ChainKey.Clone();
+        chain.SenderRatchetKey = ByteString.CopyFrom([.. canonicalPublic.Span, 0xab]);
+        chain.MessageKeys.Add(new SessionStructure.Types.Chain.Types.MessageKey { Index = 17 });
+        await bob.Sessions.StoreSessionAsync(alice.Address, record);
+        Assert.AreEqual("second", await bob.ReceiveAsync(alice, await alice.SendAsync(bob, "second")));
+
+        var persisted = (await bob.RecordAsync(alice)).Active!.SenderChain;
+        Assert.AreEqual(33, persisted.SenderRatchetKey.Length);
+        Assert.AreEqual(canonicalPublic, persisted.SenderRatchetKey);
+        Assert.AreEqual(canonicalPrivate, persisted.SenderRatchetKeyPrivate);
+        Assert.AreEqual(canonicalChainKey, persisted.ChainKey);
+        Assert.HasCount(0, persisted.MessageKeys);
     }
 
     /// <summary>Checks that a v3 prekey can be parsed and is rejected with a retryable message error.</summary>

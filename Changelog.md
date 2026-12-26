@@ -37,6 +37,8 @@ Change history
 
   Distinguish malformed profile padding, and identify which encrypted legacy field failed to decode.
 
+  Canonicalize persisted sender-chain keys after authenticated reception. Report a valid plaintext content body without a decryption error report as `InvalidArgument`.
+
   Preserve the legacy profile when its optional credential cannot be deserialized. Report verification failures for parsed credentials. Compare group candidates by service ID, surface banned join results and default omitted group credential and message device lists to empty.
 
   Match the Android default urgency for linked-device syncs, retain the explicit priority override and support the legacy call offer and hangup codes. Return a calling failure on a network timeout while honoring caller cancellation.

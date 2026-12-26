@@ -56,6 +56,15 @@ public sealed class ProtocolMessageTests
         CollectionAssert.AreEqual(report.Serialize(), recovered.Serialize());
     }
 
+    /// <summary>Distinguishes an absent report from malformed content and an absent padding boundary.</summary>
+    [TestMethod]
+    [DataRow("80", SignalProtocolError.InvalidArgument)]
+    [DataRow("ff80", SignalProtocolError.InvalidProtobufEncoding)]
+    [DataRow("0a00", SignalProtocolError.InvalidProtobufEncoding)]
+    public void InvalidDecryptionErrorContent(string body, SignalProtocolError expected) =>
+        Assert.AreEqual(expected, Assert.ThrowsExactly<SignalProtocolException>(() =>
+            PlaintextContent.ExtractDecryptionError(Convert.FromHexString(body))).Error);
+
     /// <summary>Checks identity storage round trips and alternate-identity domain separation.</summary>
     [TestMethod]
     public void AlternateIdentitySigning()
