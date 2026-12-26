@@ -53,9 +53,13 @@ The direct-message scenario checks decrypted identified and sealed messages, a r
 receipt, typing, reaction, edit, remote delete, and disappearing timer update. The
 server also parses multi-recipient sealed sender requests for fan-out.
 
-Open work includes provisioning and device management, linked-device transcripts,
-read and contact sync, Groups v2 credentials and state plus sender-key fan-out
-verification, attachments, versioned profiles, storage, CDSI, SVR, usernames, key
+The linked-device scenario covers the provisioning WebSocket, one-use device
+codes, HTTP/2 device listing and removal, and encrypted sent transcripts, read
+sync and contacts. The attachment scenario checks the CDN ciphertext digest,
+recovers the original plaintext and rejects altered digest and MAC values.
+
+Open work includes Groups v2 credentials and state plus sender-key fan-out
+verification, versioned profiles, storage, CDSI, SVR, usernames, key
 transparency, message backup, safety number changes and retry receipt recovery.
 The console client and its usage guide are also pending.
 

@@ -4,9 +4,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using Google.Protobuf;
 using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Protocol;
@@ -14,11 +18,15 @@ using LibSignal.Service;
 using LibSignal.Service.Account;
 using LibSignal.Service.Crypto;
 using LibSignal.Service.Keys;
+using LibSignal.Service.Link;
 using LibSignal.Service.Message;
 using LibSignal.Service.Messages;
 using LibSignal.Service.MockServer;
 using LibSignal.Service.Proto;
 using LibSignal.Service.Registration;
+using LibSignal.Service.Provisioning;
+using LibSignal.Service.Messages.Multidevice;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ServiceSocket = LibSignal.Service.WebSocket.SignalWebSocket;
 
@@ -102,33 +110,146 @@ public sealed partial class LocalSignalClientTests
         Assert.AreEqual(0, server.PendingDeliveries(bob.Id, bob.Device));
     }
 
+    /// <summary>Provisions a second device and receives encrypted transcripts and read sync messages on it.</summary>
+    [TestMethod]
+    public async Task LinksDeviceAndSyncsMessages()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var server = await LocalSignalServer.StartAsync(token);
+        await using var alice = await Client.RegisterAsync(server, "+12025550101", token);
+        await using var bob = await Client.RegisterAsync(server, "+12025550102", token);
+        await using var linked = await alice.LinkAsync(server, token);
+        Assert.AreEqual(2, server.AccountCount);
+        Assert.AreEqual(alice.Stores.Aci, linked.Stores.Aci);
+        CollectionAssert.AreEqual(alice.LinkAccount.ProfileKey.Serialize(),
+            linked.LinkAccount.ProfileKey.Serialize());
+        var devices = await alice.Links.GetDevicesAsync(token);
+        Assert.HasCount(2, devices);
+        var secondary = devices[1];
+        Assert.AreEqual(linked.Device, secondary.Id);
+        Assert.AreEqual("Desktop", System.Text.Encoding.UTF8.GetString(DeviceNameCipher.Decrypt(
+            secondary.EncryptedName.Span, alice.LinkAccount.AciIdentity.PrivateKey)!));
+
+        ulong timestamp = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var sent = Assert.IsInstanceOfType<SendMessageResult.Success>(await alice.Sender.SendDataAsync(bob.Id,
+            new() { Timestamp = timestamp, Body = "A linked transcript" }, cancellationToken: token));
+        Assert.IsTrue(sent.NeedsSync);
+        Assert.AreEqual(1, server.PendingDeliveries(bob.Id, bob.Device));
+        Assert.AreEqual(1, server.PendingDeliveries(linked.Id, linked.Device));
+        Assert.AreEqual("A linked transcript", (await bob.ReceiveAsync(token)).Content.DataMessage.Body);
+        var transcript = (await linked.ReceiveAsync(token)).Content.SyncMessage.Sent;
+        Assert.AreEqual(bob.Id, ServiceId.ParseBinary(transcript.DestinationServiceIdBinary.Span));
+        Assert.AreEqual("A linked transcript", transcript.Message.Body);
+        Assert.AreEqual(timestamp, transcript.Timestamp);
+
+        Assert.IsInstanceOfType<SendMessageResult.Success>(await alice.Sender.SendSyncAsync(
+            SignalServiceSyncMessage.ForRead([new(bob.Stores.Aci, timestamp)]), timestamp + 1, cancellationToken: token));
+        var read = (await linked.ReceiveAsync(token)).Content.SyncMessage.Read[0];
+        Assert.AreEqual(timestamp, read.Timestamp);
+        Assert.AreEqual(bob.Id, ServiceId.ParseBinary(read.SenderAciBinary.Span));
+        using var contacts = new MemoryStream();
+        using (var writer = new DeviceContactsWriter(contacts, leaveOpen: true))
+            writer.Write(new DeviceContact(bob.Stores.Aci, "+12025550102") { Name = "Bob", ExpireTimer = 120 });
+        contacts.Position = 0;
+        using var attachment = new SignalServiceAttachmentStream(contacts, contacts.Length, "application/octet-stream");
+        Assert.IsInstanceOfType<SendMessageResult.Success>(
+            await alice.Sender.SendContactsAsync(attachment, complete: true, cancellationToken: token));
+        var sync = (await linked.ReceiveAsync(token)).Content.SyncMessage.Contacts;
+        Assert.IsTrue(sync.Complete);
+        var pointer = SignalServiceAttachmentPointer.FromProto(sync.Blob);
+        using var contactsPlaintext = new MemoryStream(await linked.DownloadAsync(pointer,
+            new AttachmentCipherInputStream.IntegrityCheck(pointer.Digest!.Span), token));
+        var contact = new DeviceContactsReader(contactsPlaintext).Contacts().Single();
+        Assert.AreEqual(bob.Stores.Aci, contact.Aci);
+        Assert.AreEqual("Bob", contact.Name);
+        Assert.AreEqual(120u, contact.ExpireTimer);
+        Assert.AreEqual(0, server.PendingDeliveries(linked.Id, linked.Device));
+        await alice.Links.RemoveDeviceAsync(linked.Device, token);
+        Assert.HasCount(1, await alice.Links.GetDevicesAsync(token));
+    }
+
+    /// <summary>Transmits an attachment pointer and verifies both integrity checks during CDN retrieval.</summary>
+    [TestMethod]
+    public async Task ExchangesAttachmentWithDigestAndIncrementalMac()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var server = await LocalSignalServer.StartAsync(token);
+        await using var alice = await Client.RegisterAsync(server, "+12025550101", token);
+        await using var bob = await Client.RegisterAsync(server, "+12025550102", token);
+        var plaintext = new byte[150_000];
+        new Random(172).NextBytes(plaintext);
+        using var attachment = new SignalServiceAttachmentStream(new MemoryStream(plaintext), plaintext.Length,
+            "application/octet-stream") { FileName = "payload.bin" };
+        var uploaded = await alice.Sender.UploadAttachmentAsync(attachment, incremental: true, cancellationToken: token);
+        Assert.IsNotNull(uploaded.IncrementalDigest);
+        Assert.IsTrue(uploaded.IncrementalMacChunkSize > 0);
+        var remoteId = Assert.IsInstanceOfType<SignalServiceAttachmentRemoteId.V4>(uploaded.RemoteId);
+        CollectionAssert.AreEqual(uploaded.Digest!.ToByteArray(), server.GetAttachmentDigest(remoteId.CdnKey));
+
+        ulong timestamp = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Assert.IsInstanceOfType<SendMessageResult.Success>(await alice.Sender.SendDataAsync(bob.Id,
+            new() { Timestamp = timestamp, Attachments = [uploaded] }, cancellationToken: token));
+        var wire = (await bob.ReceiveAsync(token)).Content.DataMessage.Attachments[0];
+        var pointer = SignalServiceAttachmentPointer.FromProto(wire);
+        Assert.AreEqual("payload.bin", pointer.FileName);
+        Assert.AreEqual(uploaded.IncrementalDigest, pointer.IncrementalDigest);
+        var integrity = new AttachmentCipherInputStream.IntegrityCheck(pointer.Digest!.Span, SHA256.HashData(plaintext));
+        CollectionAssert.AreEqual(plaintext, await bob.DownloadAsync(pointer, integrity, token));
+
+        byte[] alteredMac = pointer.IncrementalDigest!.ToByteArray();
+        alteredMac[0] ^= 1;
+        wire.IncrementalMac = ByteString.CopyFrom(alteredMac);
+        var altered = SignalServiceAttachmentPointer.FromProto(wire);
+        await Assert.ThrowsExactlyAsync<CryptographicException>(() => bob.DownloadAsync(altered, integrity, token));
+
+        byte[] alteredDigest = pointer.Digest.ToByteArray();
+        alteredDigest[0] ^= 1;
+        await Assert.ThrowsExactlyAsync<CryptographicException>(() => bob.DownloadAsync(pointer,
+            new AttachmentCipherInputStream.IntegrityCheck(alteredDigest), token));
+    }
+
     private sealed class Client : IAsyncDisposable
     {
         private readonly HttpClient http;
         private readonly ServiceSocket anonymous;
         private readonly ServiceSocket authenticated;
         private readonly SignalServiceMessageReceiver receiver;
+        private readonly SignalNetworkOptions options;
+        private readonly SignalGrpcClient grpc;
         private IAsyncEnumerator<ChatEvent>? deliveries;
 
         private Client(LocalSignalServer server, HttpClient http, InMemorySignalServiceDataStore stores,
-            string password, DeviceId device, SignalNetworkOptions options)
+            string password, DeviceId device, SignalNetworkOptions options, ProvisioningAccount linkAccount)
         {
             this.http = http;
             Stores = stores;
             Device = device;
+            LinkAccount = linkAccount;
+            this.options = options;
             var chat = new UriBuilder(server.Authority) { Scheme = "wss", Path = "/v1/websocket/" }.Uri;
             anonymous = new(token => ChatConnection.ConnectAsync(chat, new(), options, token), identified: false);
             var auth = new ChatConnectionOptions { Credentials = SignalCredentials.ForDevice(stores.Aci, device, password) };
             authenticated = new(token => ChatConnection.ConnectAsync(chat, auth, options, token), identified: true);
+            grpc = new SignalNetwork(SignalEnvironment.Production, options)
+                .CreateGrpcClientForEndpoint(new SignalServiceEndpoint(server.Authority), auth);
+            Links = new LinkDeviceApi(authenticated, grpc);
             Keys = new KeysApi(authenticated, anonymous);
-            Sender = new SignalServiceMessageSender(stores, device, new MessageApi(authenticated, anonymous), Keys);
-            receiver = new SignalServiceMessageReceiver(stores, device, [server.SenderTrustRoot]);
+            Socket = new PushServiceSocket(http, http, new Dictionary<uint, HttpClient> { [0] = http, [3] = http },
+                () => auth.Credentials, "local-test");
+            Sender = new SignalServiceMessageSender(stores, device, new MessageApi(authenticated, anonymous), Keys,
+                new AttachmentUploader(authenticated, new CdnUploads(Socket)));
+            receiver = new SignalServiceMessageReceiver(stores, device, [server.SenderTrustRoot], Socket);
         }
 
         internal DeviceId Device { get; }
         internal InMemorySignalServiceDataStore Stores { get; }
         internal ServiceId Id => Stores.Aci.ToServiceId();
         internal KeysApi Keys { get; }
+        internal PushServiceSocket Socket { get; }
+        internal LinkDeviceApi Links { get; }
+        internal ProvisioningAccount LinkAccount { get; }
         internal SignalServiceMessageSender Sender { get; }
         internal SenderCertificate Certificate { get; private set; } = null!;
 
@@ -150,11 +271,11 @@ public sealed partial class LocalSignalClientTests
                 var registered = await session.RegisterAsync(prepared,
                     new(0, true, true, DiscoverableByPhoneNumber: true), skipDeviceTransfer: true, cancellationToken: token);
                 var metadata = new InMemoryPreKeyRefreshStateStore();
-                client = new Client(server, http, await prepared.CreateStoresAsync(registered, metadata),
-                    prepared.Password, new DeviceId(1), options);
-                await new PreKeyRefreshService(client.Keys, metadata).RefreshAsync(client.Stores, cancellationToken: token);
-                var certificate = await new CertificateApi(client.authenticated).GetSenderCertificateAsync(false, token);
-                client.Certificate = SenderCertificate.Deserialize(certificate);
+                var stores = await prepared.CreateStoresAsync(registered, metadata);
+                client = new Client(server, http, stores, prepared.Password, new DeviceId(1), options,
+                    new(stores.Aci, prepared.Aci.Identity, prepared.ProfileKey, stores.Pni, prepared.Pni.Identity,
+                        E164.Parse(number), Entropy: prepared.Entropy));
+                await client.InitializeAsync(metadata, token);
                 return client;
             }
             catch
@@ -165,6 +286,51 @@ public sealed partial class LocalSignalClientTests
                     await client.DisposeAsync();
                 throw;
             }
+        }
+
+        internal async Task<Client> LinkAsync(LocalSignalServer server, CancellationToken token)
+        {
+            await using var provisioning = await ProvisioningSocket.ConnectAsync(server.Authority, options, token);
+            var qr = await provisioning.GetLinkUriAsync(linkAndSync: false, token);
+            var query = QueryHelpers.ParseQuery(qr.Query);
+            string publicKey = query["pub_key"].ToString();
+            var code = await Links.GetVerificationCodeAsync(token);
+            await Links.ProvisionAsync(query["uuid"].ToString(),
+                Convert.FromBase64String(publicKey.PadRight((publicKey.Length + 3) / 4 * 4, '=')),
+                LinkAccount.ToMessage(code.VerificationCode), token);
+            var prepared = await PreparedDeviceLink.ReceiveAsync(provisioning, token);
+            var network = new SignalNetwork(SignalEnvironment.Production, options);
+            var secondaryHttp = network.CreateHttpClient(new SignalServiceEndpoint(server.Authority));
+            Client? client = null;
+            try
+            {
+                var socket = new PushServiceSocket(secondaryHttp, secondaryHttp, new Dictionary<uint, HttpClient>(),
+                    () => null, "local-test");
+                var id = await prepared.RegisterAsync(new RegistrationApiV2(socket), "Desktop", fetchesMessages: true,
+                    cancellationToken: token);
+                Assert.AreEqual(id.Value, (await Links.WaitForLinkedDeviceAsync(code.TokenIdentifier, cancellationToken: token)).Id);
+                ((InMemorySignalServiceAccountDataStore)Stores.AciStore).IsMultiDevice = true;
+                var metadata = new InMemoryPreKeyRefreshStateStore();
+                client = new Client(server, secondaryHttp, await prepared.CreateStoresAsync(metadata),
+                    prepared.Password, id, options, prepared.Account);
+                await client.InitializeAsync(metadata, token);
+                return client;
+            }
+            catch
+            {
+                if (client is null)
+                    secondaryHttp.Dispose();
+                else
+                    await client.DisposeAsync();
+                throw;
+            }
+        }
+
+        private async Task InitializeAsync(IPreKeyRefreshStateStore metadata, CancellationToken token)
+        {
+            await new PreKeyRefreshService(Keys, metadata).RefreshAsync(Stores, cancellationToken: token);
+            var certificate = await new CertificateApi(authenticated).GetSenderCertificateAsync(false, token);
+            Certificate = SenderCertificate.Deserialize(certificate);
         }
 
         internal async Task<ReceivedServiceMessage.Success> ReceiveAsync(CancellationToken token)
@@ -182,9 +348,29 @@ public sealed partial class LocalSignalClientTests
                 var decrypted = Assert.IsInstanceOfType<ReceivedServiceMessage.Success>(
                     await receiver.ReceiveAsync(envelope, incoming.Timestamp, token));
                 await incoming.AcknowledgeAsync(200, token);
+                // A reply on this socket confirms the server has processed the preceding acknowledgement.
+                await authenticated.RequestAsync(HttpMethod.Get, "/v1/keepalive", cancellationToken: token);
                 return decrypted;
             }
             throw new AssertFailedException("The WebSocket closed before the expected message arrived.");
+        }
+
+        internal async Task<byte[]> DownloadAsync(SignalServiceAttachmentPointer pointer,
+            AttachmentCipherInputStream.IntegrityCheck integrity, CancellationToken token)
+        {
+            string path = Path.GetTempFileName();
+            try
+            {
+                using var plaintext = await receiver.RetrieveAttachmentAsync(pointer, path, 1_000_000, integrity,
+                    cancellationToken: token);
+                using var output = new MemoryStream();
+                await plaintext.CopyToAsync(output, token);
+                return output.ToArray();
+            }
+            finally
+            {
+                File.Delete(path);
+            }
         }
 
         public async ValueTask DisposeAsync()
@@ -193,6 +379,7 @@ public sealed partial class LocalSignalClientTests
                 await deliveries.DisposeAsync();
             await authenticated.DisposeAsync();
             await anonymous.DisposeAsync();
+            grpc.Dispose();
             http.Dispose();
         }
     }

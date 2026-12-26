@@ -52,9 +52,13 @@ public sealed class SignalNetwork
     public void SetIpv6Enabled(bool enabled) => options.Resolver.SetIpv6Enabled(enabled);
 
     /// <summary>Creates a pinned HTTP/2 client for gRPC methods on the chat service.</summary>
-    public SignalGrpcClient CreateGrpcClient(ChatConnectionOptions? chat = null)
+    public SignalGrpcClient CreateGrpcClient(ChatConnectionOptions? chat = null) =>
+        CreateGrpcClientForEndpoint(environment.Chat, chat);
+
+    /// <summary>Creates a pinned HTTP/2 gRPC client for an explicitly selected HTTPS service authority.</summary>
+    public SignalGrpcClient CreateGrpcClientForEndpoint(SignalServiceEndpoint service, ChatConnectionOptions? chat = null)
     {
-        SignalServiceEndpoint service = environment.Chat;
+        ArgumentNullException.ThrowIfNull(service);
         var headers = (chat ?? new()).Headers();
         return new SignalGrpcClient(service.Address,
             new HttpMessageInvoker(new SignalSockets(options, service.StaticAddresses, service.Address.IdnHost)

@@ -83,6 +83,13 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         var mock = new LocalSignalServer(app, certificate);
         app.UseWebSockets();
         app.MapWhen(context => context.Request.Path == "/v1/websocket/", branch => branch.Run(mock.ChatAsync));
+        app.MapWhen(context => context.Request.Path == "/v1/websocket/provisioning/",
+            branch => branch.Run(mock.ProvisioningAsync));
+        app.MapWhen(context => context.Request.Path.StartsWithSegments("/org.signal.chat.device.Devices"),
+            branch => branch.Run(mock.DevicesGrpcAsync));
+        app.MapWhen(context => context.Request.Path == "/" || context.Request.Path.StartsWithSegments("/upload") ||
+            context.Request.Path.StartsWithSegments("/attachments") || context.Request.Path.StartsWithSegments("/avatars"),
+            branch => branch.Run(mock.CdnAsync));
         app.Run(mock.HttpAsync);
         try
         {
@@ -136,7 +143,7 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         context.Response.StatusCode = reply.Status;
         if (reply.Body is not null)
         {
-            context.Response.ContentType = "application/json";
+            context.Response.ContentType = reply.ContentType;
             await context.Response.Body.WriteAsync(reply.Body.Memory, context.RequestAborted);
         }
     }
@@ -182,7 +189,10 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
                         var reply = Dispatch(req.Verb, req.Path, req.Body, authorization, device, req.Headers);
                         var response = new WebSocketResponseMessage { Id = req.Id, Status = (uint)reply.Status };
                         if (reply.Body is not null)
+                        {
                             response.Body = reply.Body;
+                            response.Headers.Add("content-type:" + reply.ContentType);
+                        }
                         outgoing.Writer.TryWrite(new() { Type = WebSocketMessage.Types.Type.Response, Response = response });
                     }
                 }
@@ -243,7 +253,14 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
             {
                 ["v1", "verification", "session", .. var rest] => Verify(method, rest, body),
                 ["v1", "registration"] when method == "POST" => Register(body, authorization),
+                ["v1", "devices", "link"] when method == "PUT" => Link(body, authorization),
+                ["v1", "devices", "provisioning", "code"] when method == "GET" => CreateLinkCode(device),
+                ["v1", "provisioning", string address] when method == "PUT" => Provision(address, body, device),
+                ["v1", "devices", "wait_for_linked_device", string token] when method == "GET" =>
+                    WaitForLinkedDevice(token, device),
                 ["v1", "keepalive"] => new(200),
+                ["v4", "attachments", "form", "upload"] when method == "GET" && device is not null =>
+                    CreateAttachmentForm(query),
                 ["v1", "certificate", "delivery"] when device is not null => IssueCertificate(device, query),
                 ["v2", "keys", .. var rest] => Keys(method, rest, query, body, device, headers),
                 ["v1", "messages", "multi_recipient"] when device is null && method == "PUT" =>
@@ -301,7 +318,7 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         return new() { Type = WebSocketMessage.Types.Type.Request, Request = request };
     }
 
-    private sealed record Reply(int Status, ByteString? Body = null);
+    private sealed record Reply(int Status, ByteString? Body = null, string ContentType = "application/json");
 
     private sealed class VerificationSession(string number)
     {
@@ -327,6 +344,7 @@ public sealed partial class LocalSignalServer : IAsyncDisposable
         internal string Password { get; } = password;
         internal DeviceKeys Aci { get; } = aci;
         internal DeviceKeys Pni { get; } = pni;
+        internal ByteString EncryptedName { get; set; } = ByteString.Empty;
         internal Dictionary<ulong, WebSocketMessage> Pending { get; } = [];
         internal ChannelWriter<WebSocketMessage>? Connection { get; set; }
     }

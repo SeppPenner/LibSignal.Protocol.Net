@@ -137,7 +137,9 @@ public sealed class SignalServiceMessageReceiver(ISignalServiceDataStore stores,
         var key = pointer.Key ?? throw new InvalidDataException("Missing attachment key.");
         await DownloadAttachmentAsync(pointer.CdnNumber, pointer.RemoteId, destination, maximumSize, null, progress, cancellationToken)
             .ConfigureAwait(false);
-        return AttachmentCipherInputStream.CreateForAttachment(destination, pointer.Size ?? 0, key.Span, integrity);
+        return AttachmentCipherInputStream.CreateForAttachment(destination, pointer.Size ?? 0, key.Span, integrity,
+            pointer.IncrementalDigest is { } incremental ? incremental.Span : default,
+            checked((int)(pointer.IncrementalMacChunkSize ?? 0)));
     }
 
     /// <summary>Downloads or resumes archived media and authenticates both encryption layers.</summary>
