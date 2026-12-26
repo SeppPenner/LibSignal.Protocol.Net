@@ -75,17 +75,24 @@ public sealed partial class SignalGrpcServiceTests
 
     /// <summary>Checks every username hash service identifier and transport error reply.</summary>
     [TestMethod]
-    [DataRow("aci")]
-    [DataRow("pni")]
-    [DataRow("type 50")]
-    [DataRow("short UUID")]
-    [DataRow("missing")]
-    [DataRow("not found")]
-    [DataRow("internal")]
-    public async Task OriginalUsernameHashReplies(string scenario)
+    [DataRow("aci", false)]
+    [DataRow("pni", false)]
+    [DataRow("type 50", false)]
+    [DataRow("short UUID", false)]
+    [DataRow("missing", false)]
+    [DataRow("not found", false)]
+    [DataRow("internal", false)]
+    [DataRow("aci", true)]
+    [DataRow("pni", true)]
+    [DataRow("type 50", true)]
+    [DataRow("short UUID", true)]
+    [DataRow("missing", true)]
+    [DataRow("not found", true)]
+    [DataRow("internal", true)]
+    public async Task OriginalUsernameHashReplies(string scenario, bool throughChat)
     {
         Guid aci = Guid.Parse("9d0652a3-dcc3-4d11-975f-74d61598733f");
-        byte[] key = [0, 0xff, 0xff, 0xff, .. new byte[28]];
+        byte[] key = throughChat ? [0, 0xff, 0xff, 0xff, .. new byte[28]] : [0, 0xff, 0xff, 0xff];
         var response = new LookupUsernameHashResponse();
         if (scenario is "aci" or "pni" or "type 50" or "short UUID")
             response.ServiceIdentifier = new ServiceIdentifier
@@ -99,18 +106,34 @@ public sealed partial class SignalGrpcServiceTests
             new LookupUsernameHashRequest { UsernameHash = ByteString.CopyFrom(key) }, response,
             expectAuthorization: false, grpcStatus: scenario == "internal" ? 13 : 0);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await using var server = await LoopbackGrpcService.StartAsync(HoldChatAsync, reply);
-        await using var chat = await server.ConnectChatAsync(new ChatConnectionOptions(), stop.Token);
-        Task<Aci?> Lookup() => chat.LookupUsernameHashAsync(key, stop.Token);
-        if (scenario is "aci" or "not found")
-            Assert.AreEqual(scenario == "aci" ? new Aci(aci) : null, await Lookup());
-        else if (scenario == "internal")
-            Assert.AreEqual(13, (await Assert.ThrowsExactlyAsync<SignalGrpcException>(Lookup)).StatusCode);
+        if (throughChat)
+        {
+            await using var server = await LoopbackGrpcService.StartAsync(HoldChatAsync, reply);
+            await using var chat = await server.ConnectChatAsync(new ChatConnectionOptions(), stop.Token);
+            await CheckLookupAsync(() => chat.LookupUsernameHashAsync(key, stop.Token));
+            Assert.AreEqual(1, reply.Calls);
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => chat.LookupUsernameHashAsync(key.AsMemory(0, 4), stop.Token));
+        }
         else
-            await Assert.ThrowsExactlyAsync<InvalidDataException>(Lookup);
+        {
+            using var grpc = reply.CreateClient(authenticated: true);
+            await CheckLookupAsync(() => ChatConnection.LookupUsernameHashGrpcAsync(grpc, key, stop.Token));
+        }
         Assert.AreEqual(1, reply.Calls);
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => chat.LookupUsernameHashAsync(key.AsMemory(0, 4), stop.Token));
-        Assert.AreEqual(1, reply.Calls);
+
+        async Task CheckLookupAsync(Func<Task<Aci?>> lookup)
+        {
+            if (scenario is "aci" or "not found")
+                Assert.AreEqual(scenario == "aci" ? new Aci(aci) : null, await lookup());
+            else if (scenario == "internal")
+            {
+                var error = await Assert.ThrowsExactlyAsync<SignalGrpcException>(lookup);
+                Assert.AreEqual(13, error.StatusCode);
+                Assert.AreEqual(ChatFailureKind.Transport, error.Kind);
+            }
+            else
+                await Assert.ThrowsExactlyAsync<InvalidDataException>(lookup);
+        }
     }
 
     /// <summary>Replays the original username-link encrypted reply and its three other response cases.</summary>

@@ -59,12 +59,7 @@ public sealed partial class ChatConnection
             throw new ArgumentException("Expected a 32-byte username hash.", nameof(hash));
 
         if (GrpcFor("grpc.AccountsAnonymousLookupUsernameHash") is { } grpc)
-        {
-            var result = await grpc.LookupUsernameHashAsync(
-                new Acct.LookupUsernameHashRequest { UsernameHash = ByteString.CopyFrom(hash.Span) }, cancellationToken).ConfigureAwait(false);
-            return result.NotFound is not null ? null : ParseGrpcServiceId(result.ServiceIdentifier).AsAci()
-                ?? throw new InvalidDataException("A username must resolve to an ACI.");
-        }
+            return await LookupUsernameHashGrpcAsync(grpc, hash, cancellationToken).ConfigureAwait(false);
 
         var response = await SendAsync(HttpMethod.Get, "/v1/accounts/username_hash/" + ChatKeyTransparency.Base64Url(hash.Span),
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -72,6 +67,15 @@ public sealed partial class ChatConnection
             return null;
         using var json = ParseJson(response);
         return Aci.Parse(json.RootElement.GetProperty("uuid").GetString() ?? "")
+            ?? throw new InvalidDataException("A username must resolve to an ACI.");
+    }
+
+    internal static async Task<Aci?> LookupUsernameHashGrpcAsync(SignalGrpcClient client, ReadOnlyMemory<byte> hash,
+        CancellationToken cancellationToken)
+    {
+        var result = await client.LookupUsernameHashAsync(
+            new Acct.LookupUsernameHashRequest { UsernameHash = ByteString.CopyFrom(hash.Span) }, cancellationToken).ConfigureAwait(false);
+        return result.NotFound is not null ? null : ParseGrpcServiceId(result.ServiceIdentifier).AsAci()
             ?? throw new InvalidDataException("A username must resolve to an ACI.");
     }
 

@@ -354,7 +354,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_hash_lookup` | open | `SignalGrpcServiceTests.OriginalUsernameHashReplies` checks all seven responses over the selected gRPC route. The native fixture sends a four-byte hash. The managed chat API rejects it before dispatch and the response matrix uses its required 32-byte input. |
+| `test_hash_lookup` | ported | `SignalGrpcServiceTests.OriginalUsernameHashReplies` sends the original four-byte hash through the protobuf transport and applies the same response parser as chat. A second matrix exercises chat with a full hash and checks its short-input error. |
 | `test_link_lookup` | ported | `SignalGrpcServiceTests.OriginalUsernameLinkReplies` uses the exact handle, entropy and recorded ciphertext and distinguishes successful decode, absent username, truncated data and missing response. |
 | `test_reserve_username_hash` | ported | `SignalGrpcServiceTests.ReserveUsernameVariants` checks both original 32-byte candidates in order, the first candidate as the winner, and the unavailable response. |
 | `expected_test_proof_matches_fixed_seed_rng` | ported | `SignalGrpcServiceTests.OriginalSeededUsernameProof` replays the recorded ChaCha20 random bytes for seed 0 and checks the exact upstream proof for moxie.01. |
