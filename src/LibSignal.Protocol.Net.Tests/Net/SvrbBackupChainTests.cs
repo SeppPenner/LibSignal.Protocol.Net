@@ -7,7 +7,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -18,6 +17,7 @@ using LibSignal.AccountKeys;
 using LibSignal.Attest;
 using LibSignal.Net;
 using LibSignal.Protocol.Net.Tests.Svrb;
+using LibSignal.Service.MockServer;
 using LibSignal.Svrb;
 using LibSignal.Svrb.Proto;
 using Microsoft.Extensions.Time.Testing;
@@ -196,7 +196,7 @@ public sealed partial class SvrbBackupChainTests
         Assert.IsTrue(servers.All(s => s is null));
     }
 
-    /// <summary>Replicates an official one-participant plan to both production backends and restores from each.</summary>
+    /// <summary>Replicates an official one-participant plan to both loopback backends and restores from each.</summary>
     [TestMethod]
     public async Task StandardEnvironmentBackends()
     {
@@ -204,22 +204,69 @@ public sealed partial class SvrbBackupChainTests
         var network = new SignalNetwork(SignalEnvironment.Production);
         Assert.HasCount(2, network.CreateSvrbClient(credentials));
         Assert.HasCount(1, new SignalNetwork(SignalEnvironment.Staging).CreateSvrbClient(credentials));
-        var servers = new ConcurrentDictionary<ulong, SvrbTests.FakeServer>();
-        var backends = network.CreateSvrbBackends((_, config, _) =>
-            Connect(() => servers[config.GroupId], state => servers[config.GroupId] = state!));
-
         // Output of the v0.110.0 native createNewBackupChain with a backup key of 32 bytes of 0x2a.
         byte[] official = Convert.FromBase64String(
             "Ct0BCiDLzRRkSYOO4mBgqbampohFnhX0u13WKyLC/ZwiDrYNNxK4AQqTAQqQAQj/ARIg+7vb9KOzMXRCJDfH/Dq/FrLp/GXRlhey6v/fcZYc0QUaIDhkLWUXhzKvTXkKluzwgwnfqU029LmTesdIs9jdvg0pIiBUQ5sJcoq1sdRDow0EhH/6mW0RL6q3GbKeRGL8OTwjhSogAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1cCERyBIg8f/bU1L+tMxB4cqWb+pUCCKkQhtL6UqkWnx/WHxbk9Y=");
         NextBackupPb plan = NextBackupPb.Parser.ParseFrom(official);
         var key = new BackupKey(Enumerable.Repeat((byte)42, 32).ToArray());
+        using var q3 = new LocalSignalWebSocket();
+        using var q2 = new LocalSignalWebSocket();
+        var q3Responder = new LocalEnclaveResponder();
+        var q2Responder = new LocalEnclaveResponder();
+        Task q3Server = Serve(q3, q3Responder, "/v1/fdbbacdc0c043d0d53fe1440f62728de0386f45ab0a275bd8f99e03a02af355e");
+        Task q2Server = Serve(q2, q2Responder, "/v1/2048e20fcd07d0992c4907e8e04c5a85f1f993d195004c7342675343ca2e524b");
+        var backends = network.CreateSvrbBackends((measurement, config, token) =>
+        {
+            var (remote, responder) = config.GroupId switch
+            {
+                14899358270260239030 => (q3, q3Responder),
+                15457520608692442134 => (q2, q2Responder),
+                _ => throw new AssertFailedException("Unexpected SVRB Raft group."),
+            };
+            return SignalNetwork.ConnectEnclaveAsync(new Uri(remote.Uri, EnclaveEndpoint.SgxPath(measurement)), [],
+                credentials, new SignalNetworkOptions { Tls = remote.Trust },
+                evidence => EnclaveHandshake.StartWithPinnedKey(evidence.Span, responder.PublicKey), token);
+        });
+
         var stored = await SvrbBackupChain.StoreAsync(backends, [], key, official);
         Assert.AreEqual(1, NextBackupPb.Parser.ParseFrom(stored.NextBackupData.Span).Backup.Backup4.Requests.Count);
-        CollectionAssert.AreEquivalent(new ulong[] { 14899358270260239030, 15457520608692442134 }, servers.Keys.ToArray());
+        byte[] password = key.DeriveForwardSecrecyPassword(plan.Backup.PwSalt.Span);
         foreach (var backend in backends)
-        {
-            byte[] password = key.DeriveForwardSecrecyPassword(plan.Backup.PwSalt.Span);
             CollectionAssert.AreEqual(plan.Backup.Backup4.Output.ToByteArray(), await backend.RestoreAsync(password));
+        await Task.WhenAll(q3Server, q2Server);
+
+        async Task Serve(LocalSignalWebSocket remote, LocalEnclaveResponder responder, string path)
+        {
+            SvrbTests.FakeServer? state = null;
+            await Exchange(async (receive, send, _) =>
+            {
+                byte[] packet = await receive();
+                CollectionAssert.AreEqual(plan.Backup.Backup4.Requests[0].ToByteArray(), packet);
+                state = new SvrbTests.FakeServer(Request4.Parser.ParseFrom(packet).Create);
+                await send(new Response4 { Create = new Response4.Types.Create { Status = Status.Ok } }.ToByteArray());
+            });
+            await Exchange(async (receive, send, connection) =>
+            {
+                await send(state!.Start(await receive()));
+                await send(state.Complete(await receive(), connection.GetHandshakeHash()));
+            });
+
+            Task Exchange(Func<Func<Task<byte[]>>, Func<ReadOnlyMemory<byte>, Task>, ClientConnection, Task> handle) =>
+                remote.RunAsync(async (ssl, request, token) =>
+                {
+                    StringAssert.StartsWith(request, $"GET {path} HTTP/1.1");
+                    StringAssert.Contains(request, "Basic YmFja3VwOnRva2Vu");
+                    using var socket = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
+                    await socket.SendAsync(responder.PublicKey.AsMemory(), WebSocketMessageType.Binary, true, token);
+                    var (connection, reply) = responder.Accept(await LocalSignalWebSocket.ReceiveAsync(socket, token));
+                    using (connection)
+                    {
+                        await socket.SendAsync(reply.AsMemory(), WebSocketMessageType.Binary, true, token);
+                        await handle(async () => connection.Receive(await LocalSignalWebSocket.ReceiveAsync(socket, token)),
+                            bytes => socket.SendAsync(connection.Send(bytes.Span).AsMemory(),
+                                WebSocketMessageType.Binary, true, token).AsTask(), connection);
+                    }
+                });
         }
     }
 

@@ -46,13 +46,25 @@ public sealed class Svr2RotationTests
     {
         using var remote = new LocalSignalWebSocket();
         await using var chat = ServiceTransportTests.OpenChat(remote, true);
+        using var unavailable = currentOutcome == 404 ? new LocalSignalWebSocket() : null;
+        Task? rejectedUpgrade = unavailable?.RunAsync(async (ssl, request, token) =>
+        {
+            StringAssert.StartsWith(request, "GET /v1/fdbbacdc0c043d0d53fe1440f62728de0386f45ab0a275bd8f99e03a02af355e HTTP/1.1");
+            await ssl.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), token);
+        });
         var calls = new List<bool>();
-        var service = new SecureValueRecoveryV2(chat, SignalEnvironment.Production, (_, previous, _) =>
+        var service = new SecureValueRecoveryV2(chat, SignalEnvironment.Production, async (auth, previous, token) =>
         {
             calls.Add(previous);
-            if (!previous && currentOutcome == 404)
-                throw NotFound();
-            return Task.FromResult<ISvr2Protocol>(new Protocol(request =>
+            if (!previous && unavailable is not null)
+            {
+                var endpoint = new Uri(unavailable.Uri, EnclaveEndpoint.SgxPath(
+                    Convert.FromHexString(SignalEnvironment.Production.Svr2Measurement)));
+                return new Svr2Client(await SignalNetwork.ConnectEnclaveAsync(endpoint, [], auth,
+                    new SignalNetworkOptions { Tls = unavailable.Trust },
+                    _ => throw new AssertFailedException("An HTTP 404 must precede attestation."), token));
+            }
+            return new Protocol(request =>
             {
                 Assert.AreEqual(Kind.Restore, request.InnerCase);
                 Assert.AreEqual(previous ? PreviousPin : CurrentPin, request.Restore.Pin);
@@ -67,7 +79,7 @@ public sealed class Svr2RotationTests
                             RestoreResponse.Types.Status.PinMismatch, Tries = 3,
                     },
                 };
-            }));
+            });
         });
 
         if (currentOutcome == 1)
@@ -84,6 +96,8 @@ public sealed class Svr2RotationTests
             Assert.AreEqual(7u, result.TriesRemaining);
             CollectionAssert.AreEqual(new[] { false, true }, calls);
         }
+        if (rejectedUpgrade is not null)
+            await rejectedUpgrade;
     }
 
     /// <summary>Commits the previous write before current upload and skips only a decommissioned previous endpoint.</summary>
