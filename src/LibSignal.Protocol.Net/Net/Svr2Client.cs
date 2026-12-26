@@ -5,6 +5,7 @@
 
 using System;
 using System.IO;
+using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Threading;
@@ -85,6 +86,10 @@ public sealed record Svr2RestoreResult(ReadOnlyMemory<byte> Data, uint TriesRema
 /// <summary>Builds and validates protocol messages for SVR2 operations.</summary>
 public static class Svr2Operations
 {
+    /// <summary>Recognizes an upgrade rejection for an absent or decommissioned SVR2 enclave.</summary>
+    public static bool IsEnclaveNotFound(Exception error) =>
+        error is SignalUpgradeException { StatusCode: HttpStatusCode.NotFound, IsServerRejection: true };
+
     /// <summary>Uploads the SVR2 data. After success, retry exposure independently of backup.</summary>
     public static async Task BackupAsync(ISvr2Protocol connection, ReadOnlyMemory<byte> pin, ReadOnlyMemory<byte> data,
         uint maxTries, CancellationToken cancellationToken = default)
@@ -208,6 +213,8 @@ public sealed class Svr2BackupSession
         }
         if (state.IsCompleted)
             return Completed();
+        if (state.Pin.Length != 32)
+            throw Svr2Operations.Protocol(FormattableString.Invariant($"Invalid saved SVR2 PIN length ({state.Pin.Length} bytes)."));
         Svr2Operations.ValidateBackup(state.Pin.Memory, state.Data.Memory, state.MaxTries);
         return new Svr2BackupSession(state);
     }

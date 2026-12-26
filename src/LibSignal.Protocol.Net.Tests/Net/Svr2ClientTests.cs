@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
@@ -24,6 +25,9 @@ public sealed class Svr2ClientTests
 {
     private static readonly byte[] Pin = Enumerable.Repeat((byte)7, 32).ToArray();
     private static readonly byte[] Data = Enumerable.Repeat((byte)42, 32).ToArray();
+    private static readonly byte[] CurrentMeasurement = Enumerable.Repeat((byte)0xc0, 32).ToArray();
+    private static readonly byte[] OtherMeasurement = Enumerable.Repeat((byte)0x0e, 32).ToArray();
+    private static readonly SvrKey MigrationMasterKey = new(Enumerable.Repeat((byte)9, 32).ToArray());
 
     /// <summary>Exercises backup, exposure, restore and delete over the attested transport.</summary>
     [TestMethod]
@@ -40,6 +44,7 @@ public sealed class Svr2ClientTests
         Assert.AreEqual(5u, result.TriesRemaining);
         await Svr2Operations.DeleteAsync(client);
         CollectionAssert.AreEqual(new[] { Kind.Backup, Kind.Expose, Kind.Restore, Kind.Delete }, fake.Requests);
+        await state.FinishAsync(_ => throw new AssertFailedException("Completed backup contacted the enclave."));
     }
 
     /// <summary>Retries only the expose phase after restoring a pending session from bytes.</summary>
@@ -86,9 +91,13 @@ public sealed class Svr2ClientTests
     [DataRow(Kind.Delete, true)]
     public async Task UnexpectedResponse(Kind operation, bool wrongType)
     {
-        ISvr2Protocol fake = new DelegateProtocol(_ => !wrongType ? new Response() :
-            operation == Kind.Delete ? new Response { Expose = new ExposeResponse() } :
-            new Response { Delete = new DeleteResponse() });
+        ISvr2Protocol fake = new DelegateProtocol(request =>
+        {
+            Assert.AreEqual(operation, request.InnerCase);
+            return !wrongType ? new Response() : operation == Kind.Delete
+                ? new Response { Backup = new BackupResponse { Status = BackupResponse.Types.Status.Ok } }
+                : new Response { Delete = new DeleteResponse() };
+        });
         Svr2Exception error = await Assert.ThrowsExactlyAsync<Svr2Exception>(() => operation switch
         {
             Kind.Backup => Svr2Operations.BackupAsync(fake, Pin, Data, 5),
@@ -101,16 +110,263 @@ public sealed class Svr2ClientTests
 
     /// <summary>Maps the restore status and retains the remaining-tries count for a rejected PIN.</summary>
     [TestMethod]
-    [DataRow(RestoreResponse.Types.Status.Missing, Svr2Error.DataMissing)]
-    [DataRow(RestoreResponse.Types.Status.PinMismatch, Svr2Error.PinMismatch)]
-    [DataRow(RestoreResponse.Types.Status.Unset, Svr2Error.Protocol)]
-    [DataRow(RestoreResponse.Types.Status.Error, Svr2Error.Protocol)]
-    public async Task InvalidRestoreStatus(RestoreResponse.Types.Status status, Svr2Error code)
+    [DataRow(RestoreResponse.Types.Status.Missing, 0u, Svr2Error.DataMissing)]
+    [DataRow(RestoreResponse.Types.Status.PinMismatch, 2u, Svr2Error.PinMismatch)]
+    [DataRow(RestoreResponse.Types.Status.Unset, 0u, Svr2Error.Protocol)]
+    [DataRow(RestoreResponse.Types.Status.Error, 3u, Svr2Error.Protocol)]
+    public async Task InvalidRestoreStatus(RestoreResponse.Types.Status status, uint tries, Svr2Error code)
     {
-        ISvr2Protocol fake = new DelegateProtocol(_ => new Response { Restore = new RestoreResponse { Status = status, Tries = 3 } });
+        ISvr2Protocol fake = new DelegateProtocol(_ => new Response { Restore = new RestoreResponse { Status = status, Tries = tries } });
         Svr2Exception error = await Assert.ThrowsExactlyAsync<Svr2Exception>(() => Svr2Operations.RestoreAsync(fake, Pin));
         Assert.AreEqual(code, error.Error);
-        Assert.AreEqual(code == Svr2Error.PinMismatch ? 3u : null, error.TriesRemaining);
+        Assert.AreEqual(code == Svr2Error.PinMismatch ? tries : null, error.TriesRemaining);
+    }
+
+    /// <summary>Distinguishes a missing enclave at upgrade from an absent backup or protocol failure.</summary>
+    [TestMethod]
+    [DataRow(404, true)]
+    [DataRow(500, false)]
+    [DataRow(0, false)]
+    [DataRow(1, false)]
+    public void OriginalEnclaveNotFound(int status, bool expected)
+    {
+        Exception error = status switch
+        {
+            0 => new Svr2Exception(Svr2Error.DataMissing, ""),
+            1 => Svr2Operations.Protocol(""),
+            _ => new SignalUpgradeException((HttpStatusCode)status, null, new IOException(), requireConfirmation: false),
+        };
+        Assert.AreEqual(expected, Svr2Operations.IsEnclaveNotFound(error));
+    }
+
+    /// <summary>Compares a finished backup and its exact protobuf after serialization and restoration.</summary>
+    [TestMethod]
+    public async Task OriginalBackupRoundTrip()
+    {
+        var fake = new Svr2Fake();
+        var state = await Svr2BackupSession.StartAsync(fake, Pin, Data, 5);
+        var expected = new BackupSession { IsCompleted = true };
+        Assert.AreEqual(expected, BackupSession.Parser.ParseFrom(state.Serialize()));
+        var restored = Svr2BackupSession.Deserialize(state.Serialize());
+        Assert.IsTrue(restored.IsComplete);
+        CollectionAssert.AreEqual(state.Serialize(), restored.Serialize());
+    }
+
+    /// <summary>Checks the original malformed PIN and protobuf cases in both persisted phases.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void OriginalSavedBackupValidation(bool complete)
+    {
+        var wire = new BackupSession { Pin = ByteString.CopyFrom(new byte[16]),
+            Data = ByteString.CopyFrom(Data), MaxTries = 5, IsCompleted = complete };
+        if (complete)
+            Assert.IsTrue(Svr2BackupSession.Deserialize(wire.ToByteArray()).IsComplete);
+        else
+        {
+            var error = Assert.ThrowsExactly<Svr2Exception>(() => Svr2BackupSession.Deserialize(wire.ToByteArray()));
+            Assert.AreEqual(Svr2Error.Protocol, error.Error);
+            Assert.AreEqual("Invalid saved SVR2 PIN length (16 bytes).", error.Message);
+        }
+        var decode = Assert.ThrowsExactly<Svr2Exception>(() => Svr2BackupSession.Deserialize(new byte[42]));
+        Assert.AreEqual(Svr2Error.Protocol, decode.Error);
+        Assert.IsInstanceOfType<InvalidProtocolBufferException>(decode.InnerException);
+    }
+
+    /// <summary>Keeps a staged backup pending after two rejected exposes and finishes with an expose-only request.</summary>
+    [TestMethod]
+    public async Task OriginalRejectedExposeThenResume()
+    {
+        ISvr2Protocol failed = new DelegateProtocol(request => request.InnerCase switch
+        {
+            Kind.Backup => new Response { Backup = new BackupResponse { Status = BackupResponse.Types.Status.Ok } },
+            Kind.Expose => new Response { Expose = new ExposeResponse { Status = ExposeResponse.Types.Status.Error } },
+            _ => throw new AssertFailedException("Unexpected backup request."),
+        });
+        var state = await Svr2BackupSession.StartAsync(failed, Pin, Data, 5);
+        Assert.IsFalse(state.IsComplete);
+        Assert.AreEqual(Svr2Error.Protocol, (await Assert.ThrowsExactlyAsync<Svr2Exception>(() =>
+            state.FinishAsync(_ => Task.FromResult(failed)))).Error);
+        Assert.IsFalse(state.IsComplete);
+        var expected = new BackupSession { Pin = ByteString.CopyFrom(Pin), Data = ByteString.CopyFrom(Data), MaxTries = 5 };
+        Assert.AreEqual(expected, BackupSession.Parser.ParseFrom(state.Serialize()));
+        var retry = new DelegateProtocol(request =>
+        {
+            Assert.AreEqual(Kind.Expose, request.InnerCase);
+            Assert.AreEqual(ByteString.CopyFrom(Data), request.Expose.Data);
+            return new Response { Expose = new ExposeResponse { Status = ExposeResponse.Types.Status.Ok } };
+        });
+        await state.FinishAsync(_ => Task.FromResult<ISvr2Protocol>(retry));
+        Assert.IsTrue(state.IsComplete);
+    }
+
+    /// <summary>Rejects the unset backup status and both unset and error expose statuses.</summary>
+    [TestMethod]
+    [DataRow(true, 0)]
+    [DataRow(false, (int)ExposeResponse.Types.Status.Unset)]
+    [DataRow(false, (int)ExposeResponse.Types.Status.Error)]
+    public async Task OriginalNonOkBackupAndExpose(bool backup, int status)
+    {
+        var fake = new DelegateProtocol(request =>
+        {
+            Assert.AreEqual(backup ? Kind.Backup : Kind.Expose, request.InnerCase);
+            return backup ? new Response { Backup = new BackupResponse { Status = BackupResponse.Types.Status.Unset } }
+                : new Response { Expose = new ExposeResponse { Status = (ExposeResponse.Types.Status)status } };
+        });
+        var error = await Assert.ThrowsExactlyAsync<Svr2Exception>(() => backup
+            ? Svr2Operations.BackupAsync(fake, Pin, Data, 5) : Svr2Operations.ExposeAsync(fake, Data));
+        Assert.AreEqual(Svr2Error.Protocol, error.Error);
+    }
+
+    /// <summary>Checks the inclusive SVR2 storage bounds at the managed wire boundary.</summary>
+    [TestMethod]
+    [DataRow(0, false)]
+    [DataRow(15, false)]
+    [DataRow(16, true)]
+    [DataRow(17, true)]
+    [DataRow(48, true)]
+    [DataRow(49, false)]
+    public async Task OriginalSvr2DataBounds(int size, bool accepted)
+    {
+        byte[] data = Enumerable.Repeat((byte)42, size).ToArray();
+        int requests = 0;
+        var fake = new DelegateProtocol(request =>
+        {
+            requests++;
+            Assert.AreEqual(ByteString.CopyFrom(data), request.Backup.Data);
+            return new Response { Backup = new BackupResponse { Status = BackupResponse.Types.Status.Ok } };
+        });
+        Task Backup() => Svr2Operations.BackupAsync(fake, Pin, data, 5);
+        if (accepted)
+            await Backup();
+        else
+            Assert.AreEqual(Svr2Error.Protocol, (await Assert.ThrowsExactlyAsync<Svr2Exception>(Backup)).Error);
+        Assert.AreEqual(accepted ? 1 : 0, requests);
+    }
+
+    /// <summary>Round-trips both original persisted migration phases, including PIN, data and measurement.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void OriginalMigrationRoundTrip(bool complete)
+    {
+        var backup = complete ? new BackupSession { IsCompleted = true }
+            : new BackupSession { Pin = ByteString.CopyFrom(Pin), Data = ByteString.CopyFrom(Data), MaxTries = 5 };
+        var expected = new MigrationSession
+        {
+            Backup = ByteString.CopyFrom(backup.ToByteArray()),
+            CurrentMrenclave = ByteString.CopyFrom(CurrentMeasurement),
+        };
+        var session = Svr2MigrationSession.Deserialize(expected.ToByteArray());
+        Assert.AreEqual(complete, session.IsComplete);
+        Assert.AreEqual(expected, MigrationSession.Parser.ParseFrom(session.Serialize()));
+        CollectionAssert.AreEqual(expected.ToByteArray(), session.Serialize());
+    }
+
+    /// <summary>Checks the current enclave write, exact match, mismatch, saved-phase resume and measurement changes.</summary>
+    [TestMethod]
+    [DataRow("write")]
+    [DataRow("existing")]
+    [DataRow("mismatch")]
+    [DataRow("resume")]
+    [DataRow("already complete")]
+    [DataRow("measurement changed")]
+    public async Task OriginalMigrationActions(string scenario)
+    {
+        var pinHash = new PinHash(Enumerable.Repeat((byte)2, 32).ToArray(), Enumerable.Repeat((byte)0xfd, 32).ToArray());
+        ByteString expectedPin = ByteString.CopyFrom(pinHash.GetAccessKey());
+        ByteString expectedData = ByteString.CopyFrom(pinHash.EncodeMasterKey(MigrationMasterKey));
+        var requests = new List<Kind>();
+        var fake = new DelegateProtocol(request =>
+        {
+            requests.Add(request.InnerCase);
+            switch (request.InnerCase)
+            {
+                case Kind.Restore:
+                    Assert.AreEqual(expectedPin, request.Restore.Pin);
+                    return new Response
+                    {
+                        Restore = scenario switch
+                        {
+                            "write" or "resume" => new RestoreResponse { Status = RestoreResponse.Types.Status.Missing },
+                            "mismatch" => new RestoreResponse { Status = RestoreResponse.Types.Status.Ok, Tries = 5,
+                                Data = ByteString.CopyFrom(new byte[48]) },
+                            _ => new RestoreResponse { Status = RestoreResponse.Types.Status.Ok, Tries = 5, Data = expectedData },
+                        },
+                    };
+                case Kind.Backup:
+                    Assert.AreEqual(expectedPin, request.Backup.Pin);
+                    Assert.AreEqual(expectedData, request.Backup.Data);
+                    Assert.AreEqual(5u, request.Backup.MaxTries);
+                    return new Response { Backup = new BackupResponse { Status = BackupResponse.Types.Status.Ok } };
+                case Kind.Expose:
+                    Assert.AreEqual(expectedData, request.Expose.Data);
+                    return new Response { Expose = new ExposeResponse
+                    {
+                        Status = scenario == "resume" ? ExposeResponse.Types.Status.Error : ExposeResponse.Types.Status.Ok,
+                    } };
+                default:
+                    throw new AssertFailedException("Unexpected migration request.");
+            }
+        });
+        Svr2MigrationSession? previous = scenario switch
+        {
+            "already complete" => LoadCompleted(CurrentMeasurement),
+            "measurement changed" => LoadCompleted(OtherMeasurement),
+            _ => null,
+        };
+        int connections = 0;
+        Task<ISvr2Protocol> Connect(CancellationToken _)
+        {
+            connections++;
+            Assert.AreNotEqual("already complete", scenario);
+            return Task.FromResult<ISvr2Protocol>(fake);
+        }
+
+        Task<Svr2MigrationSession> Migrate() => Svr2MigrationSession.MigrateAsync(previous, Connect,
+            scenario == "already complete" ? NeverDerive : () => pinHash, CurrentMeasurement, MigrationMasterKey, 5);
+        if (scenario == "mismatch")
+        {
+            Assert.AreEqual(Svr2Error.DataMismatch, (await Assert.ThrowsExactlyAsync<Svr2Exception>(Migrate)).Error);
+            CollectionAssert.AreEqual(new[] { Kind.Restore }, requests);
+            Assert.AreEqual(1, connections);
+            return;
+        }
+        Svr2MigrationSession session = await Migrate();
+        Kind[] expected = scenario switch
+        {
+            "write" or "resume" => [Kind.Restore, Kind.Backup, Kind.Expose],
+            "already complete" => [],
+            _ => [Kind.Restore],
+        };
+        CollectionAssert.AreEqual(expected, requests);
+        Assert.AreEqual(scenario == "already complete" ? 0 : 1, connections);
+        Assert.AreEqual(scenario != "resume", session.IsComplete);
+        if (scenario == "already complete")
+            CollectionAssert.AreEqual(previous!.Serialize(), session.Serialize());
+        if (scenario == "resume")
+        {
+            var exposeOnly = new DelegateProtocol(request =>
+            {
+                requests.Add(request.InnerCase);
+                Assert.AreEqual(Kind.Expose, request.InnerCase);
+                Assert.AreEqual(expectedData, request.Expose.Data);
+                return new Response { Expose = new ExposeResponse { Status = ExposeResponse.Types.Status.Ok } };
+            });
+            session = await Svr2MigrationSession.MigrateAsync(session, _ => Task.FromResult<ISvr2Protocol>(exposeOnly),
+                NeverDerive, CurrentMeasurement, MigrationMasterKey, 5);
+            CollectionAssert.AreEqual(new[] { Kind.Restore, Kind.Backup, Kind.Expose, Kind.Expose }, requests);
+            Assert.IsTrue(session.IsComplete);
+        }
+        CollectionAssert.AreEqual(CurrentMeasurement, MigrationSession.Parser.ParseFrom(session.Serialize()).CurrentMrenclave.ToByteArray());
+
+        static Svr2MigrationSession LoadCompleted(byte[] measurement) => Svr2MigrationSession.Deserialize(new MigrationSession
+        {
+            Backup = ByteString.CopyFrom(new BackupSession { IsCompleted = true }.ToByteArray()),
+            CurrentMrenclave = ByteString.CopyFrom(measurement),
+        }.ToByteArray());
+
+        static PinHash NeverDerive() => throw new AssertFailedException("A saved migration must use its existing PIN data.");
     }
 
     /// <summary>Resumes a pending migration and avoids requests to an already migrated enclave.</summary>

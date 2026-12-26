@@ -923,39 +923,39 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `storable_data_valid_size` | open | Body comparison pending. |
-| `storable_data_invalid_size` | open | Body comparison pending. |
+| `storable_data_valid_size` | covered | `Svr2ClientTests.OriginalSvr2DataBounds` checks both inclusive ends and an interior size through the production SVR2 request. The Rust fixture instantiates its const-generic wrapper over 2 through 4 bytes, while the managed validator uses the protocol's 16 through 48 bytes. |
+| `storable_data_invalid_size` | covered | `Svr2ClientTests.OriginalSvr2DataBounds` checks empty, one below and one above the managed SVR2 wire bounds, with zero requests on rejection. The Rust const-generic test uses the same boundary relationships over 2 through 4 bytes. |
 
 ### `rust/net/src/svr2.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `is_enclave_not_found` | open | Body comparison pending. |
-| `serialize_deserialize_round_trip_preserves_fields` | open | Body comparison pending. |
-| `deserialize_bad_pin_length` | open | Body comparison pending. |
-| `deserialize_rejects_bad_input` | open | Body comparison pending. |
-| `backup_one_shot` | open | Body comparison pending. |
-| `backup_expose_fail` | open | Body comparison pending. |
-| `do_backup_non_ok_status_is_protocol_error` | open | Body comparison pending. |
-| `do_backup_wrong_response_kind_is_protocol_error` | open | Body comparison pending. |
-| `do_expose_non_ok_status_is_protocol_error` | open | Body comparison pending. |
-| `do_expose_wrong_response_kind_is_protocol_error` | open | Body comparison pending. |
-| `do_restore_pin_mismatch` | open | Body comparison pending. |
-| `do_restore_missing` | open | Body comparison pending. |
-| `do_restore_unset_status_is_protocol_error` | open | Body comparison pending. |
-| `do_restore_wrong_response_kind_is_protocol_error` | open | Body comparison pending. |
-| `do_remove_wrong_response_kind_is_protocol_error` | open | Body comparison pending. |
-| `do_backup_empty_inner_is_protocol_error` | open | Body comparison pending. |
-| `do_expose_empty_inner_is_protocol_error` | open | Body comparison pending. |
-| `do_restore_empty_inner_is_protocol_error` | open | Body comparison pending. |
-| `do_remove_empty_inner_is_protocol_error` | open | Body comparison pending. |
-| `migration_serialize_round_trip` | open | Body comparison pending. |
-| `migration_writes_current` | open | Body comparison pending. |
-| `migration_skips_write_when_current_already_has_data` | open | Body comparison pending. |
-| `migration_reports_data_mismatch_when_current_holds_different_data` | open | Body comparison pending. |
-| `migration_resumes_expose_without_rebackup` | open | Body comparison pending. |
-| `migration_is_noop_when_already_migrated` | open | Body comparison pending. |
-| `migration_runs_when_current_enclave_changed` | open | Body comparison pending. |
+| `is_enclave_not_found` | ported | `Svr2ClientTests.OriginalEnclaveNotFound` checks upgrade statuses 404 and 500, missing backup data and protocol errors. |
+| `serialize_deserialize_round_trip_preserves_fields` | ported | `Svr2ClientTests.OriginalBackupRoundTrip` starts a successful backup and checks the exact completed protobuf on round trip. |
+| `deserialize_bad_pin_length` | ported | `Svr2ClientTests.OriginalSavedBackupValidation` checks the same 16-byte PIN in complete and pending states, including the diagnostic length. |
+| `deserialize_rejects_bad_input` | ported | `Svr2ClientTests.OriginalSavedBackupValidation` rejects the original 42 zero bytes and retains the protobuf decoding error. |
+| `backup_one_shot` | ported | `Svr2ClientTests.BackupRestoreAndDelete` checks backup and expose in one session and verifies a subsequent finish opens no connection. |
+| `backup_expose_fail` | ported | `Svr2ClientTests.OriginalRejectedExposeThenResume` checks two `Error` statuses, preserved pending data and an expose-only successful retry. |
+| `do_backup_non_ok_status_is_protocol_error` | ported | `Svr2ClientTests.OriginalNonOkBackupAndExpose` checks a backup reply with `Unset` status. |
+| `do_backup_wrong_response_kind_is_protocol_error` | ported | `Svr2ClientTests.UnexpectedResponse` checks a deletion reply to a backup request. |
+| `do_expose_non_ok_status_is_protocol_error` | ported | `Svr2ClientTests.OriginalNonOkBackupAndExpose` checks both `Unset` and `Error` expose replies. |
+| `do_expose_wrong_response_kind_is_protocol_error` | ported | `Svr2ClientTests.UnexpectedResponse` checks a deletion reply to an expose request. |
+| `do_restore_pin_mismatch` | ported | `Svr2ClientTests.InvalidRestoreStatus` checks `PinMismatch` with exactly two attempts remaining. |
+| `do_restore_missing` | ported | `Svr2ClientTests.InvalidRestoreStatus` checks `Missing` with zero remaining attempts and no data. |
+| `do_restore_unset_status_is_protocol_error` | ported | `Svr2ClientTests.InvalidRestoreStatus` checks `Unset` with zero remaining attempts and no data. |
+| `do_restore_wrong_response_kind_is_protocol_error` | ported | `Svr2ClientTests.UnexpectedResponse` checks a deletion reply to a restore request. |
+| `do_remove_wrong_response_kind_is_protocol_error` | ported | `Svr2ClientTests.UnexpectedResponse` checks a successful backup reply to a delete request. |
+| `do_backup_empty_inner_is_protocol_error` | ported | `Svr2ClientTests.UnexpectedResponse` checks a backup reply with the inner oneof absent. |
+| `do_expose_empty_inner_is_protocol_error` | ported | `Svr2ClientTests.UnexpectedResponse` checks an expose reply with the inner oneof absent. |
+| `do_restore_empty_inner_is_protocol_error` | ported | `Svr2ClientTests.UnexpectedResponse` checks a restore reply with the inner oneof absent. |
+| `do_remove_empty_inner_is_protocol_error` | ported | `Svr2ClientTests.UnexpectedResponse` checks a delete reply with the inner oneof absent. |
+| `migration_serialize_round_trip` | ported | `Svr2ClientTests.OriginalMigrationRoundTrip` matches the exact complete and partial migration protobufs and original measurements. |
+| `migration_writes_current` | ported | `Svr2ClientTests.OriginalMigrationActions` checks the original PIN, encoded key and attempts on the restore, backup and expose sequence. |
+| `migration_skips_write_when_current_already_has_data` | ported | `Svr2ClientTests.OriginalMigrationActions` checks that an exact existing key causes only a restore probe. |
+| `migration_reports_data_mismatch_when_current_holds_different_data` | ported | `Svr2ClientTests.OriginalMigrationActions` checks the original 48 zero bytes, the mismatch error and no write. |
+| `migration_resumes_expose_without_rebackup` | ported | `Svr2ClientTests.OriginalMigrationActions` checks a failed expose and a second run that neither derives the PIN nor repeats backup. |
+| `migration_is_noop_when_already_migrated` | ported | `Svr2ClientTests.OriginalMigrationActions` compares the original completed state and checks no connection or PIN derivation. |
+| `migration_runs_when_current_enclave_changed` | ported | `Svr2ClientTests.OriginalMigrationActions` checks the original old and new measurements, a fresh restore probe, and the updated persisted measurement. |
 
 ### `rust/net/src/svrb/ppss_ops.rs`
 
