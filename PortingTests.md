@@ -2569,19 +2569,19 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `testV3Padding` | open | Body comparison pending. |
+| `testV3Padding` | covered | `ServicePaddingTests.MessagePadding` checks every length 0 through 238 against the original three size buckets, then verifies unpadding. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/push/ServiceIdTests.kt`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ServiceId parseOrNull String` | open | Body comparison pending. |
-| `ServiceId parseOrNull ByteArray` | open | Body comparison pending. |
-| `ACI parseOrNull String` | open | Body comparison pending. |
-| `ACI parseOrNull ByteArray` | open | Body comparison pending. |
-| `PNI parseOrNull String` | open | Body comparison pending. |
-| `PNI parseOrNull ByteArray` | open | Body comparison pending. |
-| `PNI parsePrefixedOrNull` | open | Body comparison pending. |
+| `ServiceId parseOrNull String` | covered | `ServiceIdentifierTests.GeneralText` checks null, empty, asdf, bare ACI and prefixed PNI. |
+| `ServiceId parseOrNull ByteArray` | covered | `ServiceIdentifierTests.GeneralBytes` checks null, empty, three-byte invalid input and both ACI and PNI in standard and fixed-width encodings. |
+| `ACI parseOrNull String` | covered | `ServiceIdentifierTests.AciText` rejects null, empty, invalid and PNI strings, and parses the bare ACI. |
+| `ACI parseOrNull ByteArray` | covered | `ServiceIdentifierTests.AciBytes` rejects null, empty, three-byte and PNI inputs, and checks raw UUID, standard and fixed-width ACI encodings. |
+| `PNI parseOrNull String` | covered | `ServiceIdentifierTests.PniText` rejects null, empty and invalid input, and checks both bare and prefixed forms. |
+| `PNI parseOrNull ByteArray` | covered | `ServiceIdentifierTests.PniBytes` rejects the four original invalid cases, including tagged ACI, and accepts raw UUID and PNI encodings. |
+| `PNI parsePrefixedOrNull` | covered | `ServiceIdentifierTests.PrefixedPni` rejects null, empty, asdf and a bare UUID, and parses its prefixed form. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/services/DonationsServiceTest.kt`
 
@@ -2659,17 +2659,17 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `stressTest` | open | Body comparison pending. |
-| `getPaddedSize does not truncate sizes above Int MAX_VALUE` | open | Body comparison pending. |
-| `getMaxUnpaddedSize does not truncate sizes above Int MAX_VALUE` | open | Body comparison pending. |
+| `stressTest` | covered | `ServicePaddingTests.NumerousAttachmentSizes` reads all lengths 0 through 2048, checking the original 42-byte pattern, exact output length and all-zero suffix. |
+| `getPaddedSize does not truncate sizes above Int MAX_VALUE` | covered | `ServicePaddingTests.LargeAttachments` checks the same five inputs around Int32.MaxValue and up to 100 GiB, requiring output at least as large as input. |
+| `getMaxUnpaddedSize does not truncate sizes above Int MAX_VALUE` | covered | `ServicePaddingTests.LargeBudget` checks that the plaintext exceeds Int32.MaxValue and fits the original 100 GiB padded budget. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/crypto/SecondaryProvisioningCipherTest.kt`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `decrypt` | open | Body comparison pending. |
-| `decryptRegistrationProvisionEnvelope` | open | Body comparison pending. |
-| `encryptToInvalidPublicKeyFails` | open | Body comparison pending. |
+| `decrypt` | covered | `ServiceProvisioningTests.Link` checks the complete decrypted linking protobuf, including raw key bytes, binary and text ACI, number, read receipts, user agent presence, code and version. |
+| `decryptRegistrationProvisionEnvelope` | covered | `ServiceProvisioningTests.Registration` compares the full original registration protobuf with the 64-character entropy pool, ACI, E164 and restore token. |
+| `encryptToInvalidPublicKeyFails` | covered | `ServiceProvisioningTests.InvalidPublicKey` rejects both original all-zero encodings for their wrong length or type byte, with ProvisioningException. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/push/ContentRange_parse_Test.kt`
 
@@ -2689,7 +2689,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `givenTestJson_whenIFromJson_thenIExpectProperlyParsedError` | open | Body comparison pending. |
+| `givenTestJson_whenIFromJson_thenIExpectProperlyParsedError` | covered | `DonationsServiceTests.ReadsProcessorFailure` uses the exact Stripe 440 JSON and checks processor, failure code, network status and outcome type. It also checks the message. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/internal/push/GroupMismatchedDevicesTest.kt`
 
