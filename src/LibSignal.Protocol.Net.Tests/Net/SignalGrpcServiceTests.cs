@@ -971,7 +971,7 @@ public sealed partial class SignalGrpcServiceTests
 
     private sealed class Reply(string path, IMessage expectedRequest, IMessage response, Action<IMessage>? validateRequest = null,
         bool? expectAuthorization = null, IReadOnlyList<IMessage>? streamReplies = null, string? streamClosure = null,
-        int grpcStatus = 0, Func<IMessage, IReadOnlyList<IMessage>>? createReplies = null)
+        int grpcStatus = 0, Func<IMessage, IReadOnlyList<IMessage>>? createReplies = null, int? closureAtCall = null)
         : HttpMessageHandler
     {
         internal int Calls { get; private set; }
@@ -1019,10 +1019,11 @@ public sealed partial class SignalGrpcServiceTests
             }
             var httpResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(output.ToArray()) };
             httpResponse.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
-            httpResponse.TrailingHeaders.Add("grpc-status", (streamClosure is null ? grpcStatus : 10).ToString(
+            string? closure = closureAtCall is null || closureAtCall == Calls ? streamClosure : null;
+            httpResponse.TrailingHeaders.Add("grpc-status", (closure is null ? grpcStatus : 10).ToString(
                 System.Globalization.CultureInfo.InvariantCulture));
-            if (streamClosure is not null)
-                httpResponse.TrailingHeaders.Add("grpc-status-details-bin", streamClosure);
+            if (closure is not null)
+                httpResponse.TrailingHeaders.Add("grpc-status-details-bin", closure);
             return httpResponse;
         }
     }

@@ -229,7 +229,7 @@ public sealed partial class SignalGrpcServiceTests
         Assert.IsTrue(BackupAuthCredentialPresentation.Deserialize(presentation.Presentation.Span).Verify(server, BackupRedemptionTime));
     }
 
-    private static string EncodeBackupStreamClosure(bool missingReason)
+    private static string EncodeBackupStreamClosure(bool missingReason, bool omitDetail = false)
     {
         var reason = new Any
         {
@@ -242,13 +242,19 @@ public sealed partial class SignalGrpcServiceTests
                 write.WriteString("grpc.chat.signal.org");
             }),
         };
-        var closure = Any.Pack(new Backup.BackupStreamClosed { FailedAuthentication = missingReason ? null : new() });
+        var closure = Any.Pack(new Backup.BackupStreamClosed
+        {
+            FailedAuthentication = missingReason ? null : new() { Description = "bad!" },
+        });
         return Encode(write =>
         {
             write.WriteTag(3, WireFormat.WireType.LengthDelimited);
             write.WriteMessage(reason);
-            write.WriteTag(3, WireFormat.WireType.LengthDelimited);
-            write.WriteMessage(closure);
+            if (!omitDetail)
+            {
+                write.WriteTag(3, WireFormat.WireType.LengthDelimited);
+                write.WriteMessage(closure);
+            }
         }).ToBase64();
 
         static ByteString Encode(Action<CodedOutputStream> write)

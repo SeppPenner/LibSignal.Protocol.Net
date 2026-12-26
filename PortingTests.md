@@ -143,23 +143,23 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_upload_form` | open | Body comparison pending. |
-| `test_get_media_upload_form` | open | Body comparison pending. |
-| `test_set_public_key` | open | Body comparison pending. |
-| `test_get_cdn_credentials` | open | Body comparison pending. |
-| `test_get_svrb_credentials` | open | Body comparison pending. |
-| `test_refresh` | open | Body comparison pending. |
-| `test_delete_all` | open | Body comparison pending. |
-| `test_get_message_backup_info` | open | Body comparison pending. |
-| `test_get_media_backup_info` | open | Body comparison pending. |
-| `test_copy_media` | open | Body comparison pending. |
-| `test_copy_media_in_several_chunks` | open | Body comparison pending. |
-| `test_copy_media_in_several_chunks_but_second_chunk_fails` | open | Body comparison pending. |
-| `test_delete_media` | open | Body comparison pending. |
-| `test_delete_media_in_several_chunks` | open | Body comparison pending. |
-| `test_delete_media_in_several_chunks_but_second_chunk_fails` | open | Body comparison pending. |
-| `test_list_media` | open | Body comparison pending. |
-| `test_redeem_receipt` | open | Body comparison pending. |
+| `test_get_upload_form` | ported | `SignalGrpcServiceTests.OriginalBackupUploadForms` checks the message upload selector, length 12345, exact upstream signed presentation, all five replies and the exact HTTP upload location. |
+| `test_get_media_upload_form` | ported | `SignalGrpcServiceTests.OriginalBackupUploadForms` checks the media upload selector, length 12345, exact upstream signed presentation and all five replies. |
+| `test_set_public_key` | ported | `SignalGrpcServiceTests.OriginalBackupUnaryReplies` checks the exact public key and signed presentation, success, rejected credential and absent reply. |
+| `test_get_cdn_credentials` | ported | `SignalGrpcServiceTests.OriginalBackupUnaryReplies` requests CDN 15 and checks both original header values, rejected credential and absent reply. |
+| `test_get_svrb_credentials` | ported | `SignalGrpcServiceTests.OriginalBackupUnaryReplies` checks the original user and pass values, rejected credential and absent reply. |
+| `test_refresh` | ported | `SignalGrpcServiceTests.OriginalBackupUnaryReplies` checks the signed refresh request, success, rejected credential and absent reply. |
+| `test_delete_all` | ported | `SignalGrpcServiceTests.OriginalBackupUnaryReplies` checks the signed delete-all request, success, rejected credential and absent reply. |
+| `test_get_message_backup_info` | ported | `SignalGrpcServiceTests.OriginalBackupUnaryReplies` checks the exact backup directory, name and CDN, rejected credential and absent reply. |
+| `test_get_media_backup_info` | ported | `SignalGrpcServiceTests.OriginalBackupUnaryReplies` checks both original directories and 123456789 bytes of space, rejected credential and absent reply. |
+| `test_copy_media` | ported | `SignalGrpcServiceTests.OriginalCopyBackupMedia` checks both exact request objects, split keys, empty stream, four item outcomes, malformed ID after the valid prefix and both authentication closure cases. |
+| `test_copy_media_in_several_chunks` | ported | `SignalGrpcServiceTests.OriginalBackupMediaChunks` copies 2,020 items in 1000, 1000 and 20 item batches and checks each original ordered ID and CDN. |
+| `test_copy_media_in_several_chunks_but_second_chunk_fails` | ported | `SignalGrpcServiceTests.OriginalBackupMediaChunks` copies the first 1000 items, surfaces authentication rejection on the second batch and checks that no third request was sent. |
+| `test_delete_media` | ported | `SignalGrpcServiceTests.OriginalDeleteBackupMedia` checks both original CDN and media IDs, empty and complete streams, the malformed ID after the valid prefix and both authentication closure cases. |
+| `test_delete_media_in_several_chunks` | ported | `SignalGrpcServiceTests.OriginalBackupMediaChunks` deletes the original 2,020 items in 1000, 1000 and 20 item batches and checks each ordered ID and CDN. |
+| `test_delete_media_in_several_chunks_but_second_chunk_fails` | ported | `SignalGrpcServiceTests.OriginalBackupMediaChunks` deletes the first 1000 items and checks the second batch's authentication rejection and that no third request was sent. |
+| `test_list_media` | ported | `SignalGrpcServiceTests.OriginalBackupMediaPages` checks all six original requests, page entries, directory names, cursor presence and failures, including the 14-byte invalid ID. |
+| `test_redeem_receipt` | ported | `SignalGrpcServiceTests.OriginalBackupReceiptRedemption` recreates the original receipt and checks authenticated success, invalid receipt, missing commitment and missing response. |
 
 ### `rust/net/chat/src/grpc/call_quality.rs`
 

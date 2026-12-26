@@ -27,24 +27,35 @@ public sealed class BackupAuthentication
     private readonly BackupAuthCredential credential;
     private readonly GenericServerPublicParams server;
     private readonly PrivateKey signingKey;
+    private readonly RandomNumberGenerator? random;
 
     /// <summary>Uses the supplied issued credential, server parameters and backup signing key.</summary>
     public BackupAuthentication(BackupAuthCredential credential, GenericServerPublicParams server, PrivateKey signingKey)
+        : this(credential, server, signingKey, null) { }
+
+    internal BackupAuthentication(BackupAuthCredential credential, GenericServerPublicParams server, PrivateKey signingKey,
+        RandomNumberGenerator? random)
     {
         this.credential = credential ?? throw new ArgumentNullException(nameof(credential));
         this.server = server ?? throw new ArgumentNullException(nameof(server));
         this.signingKey = signingKey ?? throw new ArgumentNullException(nameof(signingKey));
+        this.random = random;
     }
 
     internal PublicKey SigningPublicKey => signingKey.GetPublicKey();
 
     internal Backup.SignedPresentation Present()
     {
-        byte[] presentation = credential.Present(server, RandomNumberGenerator.GetBytes(32)).Serialize();
+        Span<byte> randomness = stackalloc byte[32];
+        if (random is null)
+            RandomNumberGenerator.Fill(randomness);
+        else
+            random.GetBytes(randomness);
+        byte[] presentation = credential.Present(server, randomness).Serialize();
         return new Backup.SignedPresentation
         {
             Presentation = ByteString.CopyFrom(presentation),
-            PresentationSignature = ByteString.CopyFrom(signingKey.CalculateSignature(presentation)),
+            PresentationSignature = ByteString.CopyFrom(signingKey.CalculateSignature(presentation, random)),
         };
     }
 }
@@ -314,7 +325,7 @@ public sealed partial class SignalGrpcClient
         (rejection is not null ? throw new BackupAuthenticationException() : throw new InvalidDataException("Missing backup response."));
 
     private static ByteString ParseBackupMediaId(ByteString id) => id.Length == BackupKey.MediaIdLength
-        ? id : throw new InvalidDataException("Invalid backup media ID length.");
+        ? id : throw new InvalidDataException(FormattableString.Invariant($"Invalid backup media ID length ({id.Length} bytes)."));
 
     private static void ValidateBackupMediaId(ByteString id)
     {
@@ -338,8 +349,10 @@ public sealed partial class SignalGrpcClient
             {
                 var details = error.Details.Where(detail => SignalGrpcStatus.IsType(detail,
                     Backup.BackupStreamClosed.Descriptor.FullName)).ToArray();
-                if (details.Length != 1)
-                    throw new InvalidDataException("Missing or ambiguous backup stream closure detail.", error);
+                if (details.Length == 0)
+                    throw new InvalidDataException("Missing backup stream closure reason.", error);
+                if (details.Length > 1)
+                    throw new InvalidDataException("Ambiguous backup stream closure detail.", error);
                 Backup.BackupStreamClosed closure;
                 try
                 {
