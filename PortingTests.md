@@ -1923,53 +1923,53 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_DecryptedGroupUtil_knows_about_all_fields_of_DecryptedGroupChange` | open | Body comparison pending. |
-| `apply_revision` | open | Body comparison pending. |
-| `apply_new_member` | open | Body comparison pending. |
-| `apply_new_member_already_in_the_group` | open | Body comparison pending. |
-| `apply_new_member_already_in_the_group_by_uuid` | open | Body comparison pending. |
-| `apply_remove_member` | open | Body comparison pending. |
-| `apply_remove_members` | open | Body comparison pending. |
-| `apply_remove_members_not_found` | open | Body comparison pending. |
-| `apply_modify_member_role` | open | Body comparison pending. |
-| `not_able_to_apply_modify_member_role_for_non_member` | open | Body comparison pending. |
-| `not_able_to_apply_modify_member_role_for_no_role` | open | Body comparison pending. |
-| `apply_modify_member_profile_keys` | open | Body comparison pending. |
-| `cant_apply_modify_member_profile_keys_if_member_not_in_group` | open | Body comparison pending. |
-| `apply_modify_admin_profile_keys` | open | Body comparison pending. |
-| `apply_new_pending_member` | open | Body comparison pending. |
-| `apply_new_pending_member_already_pending` | open | Body comparison pending. |
-| `apply_new_pending_member_already_in_group` | open | Body comparison pending. |
-| `remove_pending_member` | open | Body comparison pending. |
-| `cannot_remove_pending_member_if_not_in_group` | open | Body comparison pending. |
-| `promote_pending_member` | open | Body comparison pending. |
-| `cannot_promote_pending_member_if_not_in_group` | open | Body comparison pending. |
-| `skip_promote_pending_member_by_direct_add` | open | Body comparison pending. |
-| `skip_promote_requesting_member_by_direct_add` | open | Body comparison pending. |
-| `title` | open | Body comparison pending. |
-| `description` | open | Body comparison pending. |
-| `isAnnouncementGroup` | open | Body comparison pending. |
-| `avatar` | open | Body comparison pending. |
-| `timer` | open | Body comparison pending. |
-| `attribute_access` | open | Body comparison pending. |
-| `membership_access` | open | Body comparison pending. |
-| `change_both_access_levels` | open | Body comparison pending. |
-| `invite_link_access` | open | Body comparison pending. |
-| `apply_new_requesting_member` | open | Body comparison pending. |
-| `apply_remove_requesting_member` | open | Body comparison pending. |
-| `promote_requesting_member` | open | Body comparison pending. |
-| `cannot_apply_promote_requesting_member_without_a_role` | open | Body comparison pending. |
-| `invite_link_password` | open | Body comparison pending. |
-| `invite_link_password_not_changed` | open | Body comparison pending. |
-| `apply_new_banned_member` | open | Body comparison pending. |
-| `apply_new_banned_member_already_banned` | open | Body comparison pending. |
-| `remove_banned_member` | open | Body comparison pending. |
-| `promote_pending_member_pni_aci` | open | Body comparison pending. |
-| `apply_modify_member_label` | open | Body comparison pending. |
-| `apply_modify_member_label_clear` | open | Body comparison pending. |
-| `apply_modify_member_label_for_non_member` | open | Body comparison pending. |
-| `apply_sets_member_label_access` | open | Body comparison pending. |
-| `apply_terminate_group` | open | Body comparison pending. |
+| `ensure_DecryptedGroupUtil_knows_about_all_fields_of_DecryptedGroupChange` | covered | `GroupsV2OperationsTests.SchemaInventory` checks the complete decrypted change field inventory through field 28 and separately lists storage-only fields. |
+| `apply_revision` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` checks the original revision-only transition from nine to ten. |
+| `apply_new_member` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` adds the second member after the first and compares the entire snapshot. |
+| `apply_new_member_already_in_the_group` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` repeats the second member in a two-member group and verifies a single retained member entry. |
+| `apply_new_member_already_in_the_group_by_uuid` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` replaces the profile key of an equal ACI while preserving both member positions. |
+| `apply_remove_member` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` removes the first of two members and retains the other at revision 14. |
+| `apply_remove_members` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` removes both original members and verifies the revision-14 empty group. |
+| `apply_remove_members_not_found` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` keeps the existing member when the only requested removal is absent. |
+| `apply_modify_member_role` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` promotes one member to administrator and demotes the other in the same revision. |
+| `not_able_to_apply_modify_member_role_for_non_member` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` rejects an administrator role change for an absent member while another member is present. |
+| `not_able_to_apply_modify_member_role_for_no_role` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` rejects a role action whose target exists and whose role was omitted. |
+| `apply_modify_member_profile_keys` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` replaces the second member's profile key and retains the first member and member order. |
+| `cant_apply_modify_member_profile_keys_if_member_not_in_group` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` rejects an update for a third ACI when two other members are present. |
+| `apply_modify_admin_profile_keys` | ported | `DecryptedGroupChangeTests.AppliesExactMemberDeltas` sets only the profile key on the action and verifies the target retains its administrator role. |
+| `apply_new_pending_member` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` adds an invitation and preserves the existing member. |
+| `apply_new_pending_member_already_pending` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` replays the invitation and retains one pending record and the unchanged member. |
+| `apply_new_pending_member_already_in_group` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` rejects an invitation to one of the two current members. |
+| `remove_pending_member` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` removes an invitation using only its encrypted ID and leaves the existing member. |
+| `cannot_remove_pending_member_if_not_in_group` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` ignores a removal with no matching ciphertext and leaves the existing member. |
+| `promote_pending_member` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` promotes the invited member with its profile key and preserves the first member. |
+| `cannot_promote_pending_member_if_not_in_group` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` rejects promotion of an absent administrator invitation. |
+| `skip_promote_pending_member_by_direct_add` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` adds two previously invited members directly, removes their invitations and retains the third invitation. |
+| `skip_promote_requesting_member_by_direct_add` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` adds two previously requesting members directly, removes their requests and retains the third request. |
+| `title` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` replaces Old title with New title and checks the full revision-11 snapshot. |
+| `description` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` replaces Old description with New Description and checks the whole snapshot. |
+| `isAnnouncementGroup` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` changes Disabled to Enabled and preserves the rest of the snapshot. |
+| `avatar` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` uses both original avatar strings and checks the replacement. |
+| `timer` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` changes the duration from 100 to 2000 and checks the whole snapshot. |
+| `attribute_access` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` changes only attribute access and preserves the member policy. |
+| `membership_access` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` changes only membership access and preserves the attribute policy. |
+| `change_both_access_levels` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` updates both original access policies within one revision. |
+| `invite_link_access` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` updates unsatisfiable invite access to administrator and retains both other policies. |
+| `apply_new_requesting_member` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` appends the second requesting member and checks the original order. |
+| `apply_remove_requesting_member` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` removes the first of two requesting members and keeps the second. |
+| `promote_requesting_member` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` promotes the original default and administrator roles with their profile keys and retains the third request. |
+| `cannot_apply_promote_requesting_member_without_a_role` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` rejects an approval for an actual request with the role omitted. |
+| `invite_link_password` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` checks replacement of all 16 password bytes. |
+| `invite_link_password_not_changed` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` changes only the revision and keeps all 16 password bytes. |
+| `apply_new_banned_member` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` adds the ban alongside the original member and checks the full snapshot. |
+| `apply_new_banned_member_already_banned` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` repeats a ban without duplicating it or changing the existing member. |
+| `remove_banned_member` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` removes the original ban and preserves the current member. |
+| `promote_pending_member_pni_aci` | ported | `DecryptedGroupChangeTests.AppliesExactInvitationDeltas` uses the original matching stored PNI bytes and replaces the invitation with the complete promoted member. |
+| `apply_modify_member_label` | ported | `DecryptedGroupChangeTests.AppliesExactMemberLabels` checks the original member, party emoji and Test Label in the entire revision-11 result. |
+| `apply_modify_member_label_clear` | ported | `DecryptedGroupChangeTests.AppliesExactMemberLabels` clears both original label fields and leaves the rest of the member unchanged. |
+| `apply_modify_member_label_for_non_member` | ported | `DecryptedGroupChangeTests.AppliesExactMemberLabels` rejects the exact separate non-member identifier with the original label text and emoji. |
+| `apply_sets_member_label_access` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` applies member label access while retaining the two separate administrator policies. |
+| `apply_terminate_group` | ported | `DecryptedGroupChangeTests.AppliesExactAttributeDeltas` sets termination on the original otherwise-empty revision-10 group. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/DecryptedGroupUtil_empty_Test.java`
 
@@ -2009,50 +2009,50 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `can_extract_editor_uuid_from_decrypted_group_change` | open | Body comparison pending. |
-| `can_extract_uuid_from_decrypted_pending_member` | open | Body comparison pending. |
-| `can_extract_uuid_from_bad_decrypted_pending_member` | open | Body comparison pending. |
-| `can_extract_uuids_for_all_pending_including_bad_entries` | open | Body comparison pending. |
-| `can_extract_uuids_for_all_deleted_pending_excluding_bad_entries` | open | Body comparison pending. |
-| `can_extract_uuids_for_all_deleted_members_excluding_bad_entries` | open | Body comparison pending. |
+| `can_extract_editor_uuid_from_decrypted_group_change` | ported | `DecryptedGroupChangeTests.ExtractsPendingAndRemovedAcis` extracts the exact ACI from the change editor field. |
+| `can_extract_uuid_from_decrypted_pending_member` | ported | `DecryptedGroupChangeTests.ExtractsPendingAndRemovedAcis` parses the pending member's exact ACI bytes. |
+| `can_extract_uuid_from_bad_decrypted_pending_member` | ported | `DecryptedGroupChangeTests.ExtractsPendingAndRemovedAcis` returns null for the original malformed 18-byte representation. |
+| `can_extract_uuids_for_all_pending_including_bad_entries` | ported | `DecryptedGroupChangeTests.ExtractsPendingAndRemovedAcis` preserves both ordered ACIs and substitutes the unknown ACI for the malformed one. |
+| `can_extract_uuids_for_all_deleted_pending_excluding_bad_entries` | ported | `DecryptedGroupChangeTests.ExtractsPendingAndRemovedAcis` preserves both ordered removed invitation IDs and drops the malformed entry. |
+| `can_extract_uuids_for_all_deleted_members_excluding_bad_entries` | ported | `DecryptedGroupChangeTests.ExtractsPendingAndRemovedAcis` preserves both ordered removed member IDs and drops the malformed entry. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupChangeReconstructTest.java`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `ensure_GroupChangeReconstruct_knows_about_all_fields_of_DecryptedGroup` | open | Body comparison pending. |
-| `empty_to_empty` | open | Body comparison pending. |
-| `revision_set_to_the_target` | open | Body comparison pending. |
-| `title_change` | open | Body comparison pending. |
-| `description_change` | open | Body comparison pending. |
-| `announcement_group_change` | open | Body comparison pending. |
-| `avatar_change` | open | Body comparison pending. |
-| `timer_change` | open | Body comparison pending. |
-| `access_control_change_attributes` | open | Body comparison pending. |
-| `access_control_change_membership` | open | Body comparison pending. |
-| `access_control_change_membership_and_attributes` | open | Body comparison pending. |
-| `new_member` | open | Body comparison pending. |
-| `removed_member` | open | Body comparison pending. |
-| `new_member_and_existing_member` | open | Body comparison pending. |
-| `removed_member_and_remaining_member` | open | Body comparison pending. |
-| `new_member_by_invite` | open | Body comparison pending. |
-| `uninvited_member_by_invite` | open | Body comparison pending. |
-| `new_invite` | open | Body comparison pending. |
-| `to_admin` | open | Body comparison pending. |
-| `to_member` | open | Body comparison pending. |
-| `profile_key_change_member` | open | Body comparison pending. |
-| `new_invite_access` | open | Body comparison pending. |
-| `new_requesting_members` | open | Body comparison pending. |
-| `new_requesting_members_ignores_existing_by_uuid` | open | Body comparison pending. |
-| `removed_requesting_members` | open | Body comparison pending. |
-| `promote_requesting_members` | open | Body comparison pending. |
-| `new_invite_link_password` | open | Body comparison pending. |
-| `new_banned_member` | open | Body comparison pending. |
-| `removed_banned_member` | open | Body comparison pending. |
-| `member_label_change` | open | Body comparison pending. |
-| `member_label_clear` | open | Body comparison pending. |
-| `new_member_label_access` | open | Body comparison pending. |
-| `terminate_group` | open | Body comparison pending. |
+| `ensure_GroupChangeReconstruct_knows_about_all_fields_of_DecryptedGroup` | covered | `GroupsV2OperationsTests.SchemaInventory` checks all decrypted snapshot field numbers through 14 and identifies the additional storage fields. |
+| `empty_to_empty` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` compares two empty snapshots and requires a wholly empty change. |
+| `revision_set_to_the_target` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks the change from revision 10 to revision 20. |
+| `title_change` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` reconstructs the exact single A-to-B title change. |
+| `description_change` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` reconstructs the exact single A-to-B description change. |
+| `announcement_group_change` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks the disabled-to-enabled delta. |
+| `avatar_change` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` reconstructs the exact single A-to-B avatar change. |
+| `timer_change` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks the timer replacement from 100 to 200. |
+| `access_control_change_attributes` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks only the new administrator attribute policy. |
+| `access_control_change_membership` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks only the new member membership policy. |
+| `access_control_change_membership_and_attributes` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks both simultaneous policy changes. |
+| `new_member` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` checks the complete addition of one member to an empty group. |
+| `removed_member` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` checks the full change with the sole removed member. |
+| `new_member_and_existing_member` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` adds the second member without duplicating the first in the delta. |
+| `removed_member_and_remaining_member` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` returns only the removed ACI and preserves the remaining member. |
+| `new_member_by_invite` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` checks the full promotion record after a pending invitation becomes a member. |
+| `uninvited_member_by_invite` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` checks removal with the matching plain identifier and ciphertext. |
+| `new_invite` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` checks the full added pending invitation. |
+| `to_admin` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` changes only the role to administrator and checks the entire change. |
+| `to_member` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` changes only the role to default and checks the entire change. |
+| `profile_key_change_member` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` updates a profile key without changing the existing administrator role. |
+| `new_invite_access` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks the administrator-to-unsatisfiable invite-link delta. |
+| `new_requesting_members` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` returns the complete new request with its profile key. |
+| `new_requesting_members_ignores_existing_by_uuid` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` ignores the altered profile key on the original request and emits only the second ACI. |
+| `removed_requesting_members` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` reports the exact deleted requesting ACI. |
+| `promote_requesting_members` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` checks the administrator approval retained by the upstream fixture's repeated builder assignments. The earlier request and approval assignments are overwritten in that fixture. |
+| `new_invite_link_password` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks the complete replacement 16-byte invite-link password. |
+| `new_banned_member` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` checks the complete new ban record. |
+| `removed_banned_member` | ported | `DecryptedGroupChangeTests.ReconstructsExactMembershipDeltas` checks the complete removed ban record. |
+| `member_label_change` | ported | `DecryptedGroupChangeTests.ReconstructsExactLabelDeltas` checks the exact ACI, party emoji and New Label text. |
+| `member_label_clear` | ported | `DecryptedGroupChangeTests.ReconstructsExactLabelDeltas` clears the original label and party emoji on the same ACI. |
+| `new_member_label_access` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks administrator-to-member label access in isolation. |
+| `terminate_group` | ported | `DecryptedGroupChangeTests.ReconstructsExactAttributeDeltas` checks a single transition to a terminated group. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/groupsv2/GroupChangeUtil_changeIsEmpty_Test.java`
 

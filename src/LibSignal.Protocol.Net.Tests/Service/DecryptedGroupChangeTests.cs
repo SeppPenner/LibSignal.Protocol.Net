@@ -12,6 +12,7 @@ using System.Linq;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using LibSignal.Core;
+using LibSignal.Service;
 using LibSignal.Service.GroupsV2;
 using LibSignal.Service.Proto.Groups;
 using LibSignal.Service.Proto.Groups.Local;
@@ -362,6 +363,268 @@ public sealed class DecryptedGroupChangeTests
             DecryptedGroupUtil.GetPendingIds([Pending(A), Pending(pniBytes), Pending(bad)]).ToArray());
     }
 
+    /// <summary>Extracts the original two pending and removed ACIs and handles an 18-byte malformed identifier.</summary>
+    [TestMethod]
+    public void ExtractsPendingAndRemovedAcis()
+    {
+        var malformed = ByteString.CopyFrom(Enumerable.Range(1, 18).Select(value => (byte)value).ToArray());
+        var change = new DecryptedGroupChange { EditorServiceIdBytes = A };
+        change.NewPendingMembers.Add([new() { ServiceIdBytes = A }, new() { ServiceIdBytes = B }, new() { ServiceIdBytes = malformed }]);
+        change.DeletePendingMembers.Add([new() { ServiceIdBytes = A }, new() { ServiceIdBytes = B }, new() { ServiceIdBytes = malformed }]);
+        change.DeleteMembers.Add([A, B, malformed]);
+
+        Assert.AreEqual(Alice.ToServiceId(), DecryptedGroupUtil.GetEditor(change));
+        Assert.AreEqual(Alice.ToServiceId(), ServiceIdentifiers.Parse(null, change.NewPendingMembers[0].ServiceIdBytes.Span));
+        Assert.IsNull(ServiceIdentifiers.Parse(null, change.NewPendingMembers[2].ServiceIdBytes.Span));
+        ServiceId[] expected = [Alice.ToServiceId(), Bob.ToServiceId()];
+        CollectionAssert.AreEqual(new[] { expected[0], expected[1], new Aci(Guid.Empty).ToServiceId() },
+            DecryptedGroupUtil.GetPendingIds(change.NewPendingMembers).ToArray());
+        CollectionAssert.AreEqual(expected, DecryptedGroupUtil.GetRemovedPendingIds(change).ToArray());
+        CollectionAssert.AreEqual(expected, DecryptedGroupUtil.GetRemovedMemberIds(change).ToArray());
+    }
+
+    /// <summary>Reconstructs each original group attribute change as a complete decrypted delta.</summary>
+    [TestMethod]
+    public void ReconstructsExactAttributeDeltas()
+    {
+        var oldPassword = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray());
+        var newPassword = ByteString.CopyFrom(Enumerable.Repeat((byte)2, 16).ToArray());
+        (DecryptedGroup Before, DecryptedGroup After, DecryptedGroupChange Expected)[] cases =
+        [
+            (new(), new(), new()),
+            (new() { Revision = 10 }, new() { Revision = 20 }, new() { Revision = 20 }),
+            (new() { Title = "A" }, new() { Title = "B" }, new() { NewTitle = new() { Value = "B" } }),
+            (new() { Description = "A" }, new() { Description = "B" }, new() { NewDescription = new() { Value = "B" } }),
+            (new() { IsAnnouncementGroup = EnabledState.Disabled }, new() { IsAnnouncementGroup = EnabledState.Enabled },
+                new() { NewIsAnnouncementGroup = EnabledState.Enabled }),
+            (new() { Avatar = "A" }, new() { Avatar = "B" }, new() { NewAvatar = new() { Value = "B" } }),
+            (new() { DisappearingMessagesTimer = new() { Duration = 100 } }, new() { DisappearingMessagesTimer = new() { Duration = 200 } },
+                new() { NewTimer = new() { Duration = 200 } }),
+            (new() { AccessControl = new() { Attributes = Access.Member } }, new() { AccessControl = new() { Attributes = Access.Administrator } },
+                new() { NewAttributeAccess = Access.Administrator }),
+            (new() { AccessControl = new() { Members = Access.Administrator } }, new() { AccessControl = new() { Members = Access.Member } },
+                new() { NewMemberAccess = Access.Member }),
+            (new() { AccessControl = new() { Members = Access.Member, Attributes = Access.Administrator } },
+                new() { AccessControl = new() { Members = Access.Administrator, Attributes = Access.Member } },
+                new() { NewMemberAccess = Access.Administrator, NewAttributeAccess = Access.Member }),
+            (new() { AccessControl = new() { AddFromInviteLink = Access.Administrator } },
+                new() { AccessControl = new() { AddFromInviteLink = Access.Unsatisfiable } },
+                new() { NewInviteLinkAccess = Access.Unsatisfiable }),
+            (new() { InviteLinkPassword = oldPassword }, new() { InviteLinkPassword = newPassword }, new() { NewInviteLinkPassword = newPassword }),
+            (new() { AccessControl = new() { MemberLabel = Access.Administrator } }, new() { AccessControl = new() { MemberLabel = Access.Member } },
+                new() { NewMemberLabelAccess = Access.Member }),
+            (new(), new() { Terminated = true }, new() { TerminateGroup = true }),
+        ];
+        foreach (var (before, after, expected) in cases)
+            Assert.AreEqual(expected, GroupChangeReconstruct.Reconstruct(before, after));
+    }
+
+    /// <summary>Reconstructs membership, invitations, approvals, roles, profile keys and bans as complete deltas.</summary>
+    [TestMethod]
+    public void ReconstructsExactMembershipDeltas()
+    {
+        var a = new DecryptedMember { AciBytes = A, Role = Role.Default };
+        var b = new DecryptedMember { AciBytes = B, Role = Role.Default };
+        var invited = new DecryptedPendingMember { ServiceIdBytes = A, ServiceIdCipherText = PendingCiphertext, Role = Role.Default };
+        var removedInvite = new DecryptedPendingMemberRemoval { ServiceIdBytes = A, ServiceIdCipherText = PendingCiphertext };
+        var aWithKey = Member(A);
+        var adminA = aWithKey.Clone();
+        adminA.Role = Role.Administrator;
+        var adminWithNewKey = adminA.Clone();
+        adminWithNewKey.ProfileKey = ByteString.CopyFrom(Enumerable.Repeat((byte)121, 32).ToArray());
+        var requestA = Request(A);
+        var updatedRequest = new DecryptedRequestingMember { AciBytes = A, ProfileKey = adminWithNewKey.ProfileKey };
+        var requestB = new DecryptedRequestingMember { AciBytes = B, ProfileKey = adminWithNewKey.ProfileKey };
+        var banned = new DecryptedBannedMember { ServiceIdBytes = A };
+        (DecryptedGroup Before, DecryptedGroup After, DecryptedGroupChange Expected)[] cases =
+        [
+            (new(), new() { Members = { a } }, new() { NewMembers = { a } }),
+            (new() { Members = { a } }, new(), new() { DeleteMembers = { A } }),
+            (new() { Members = { a } }, new() { Members = { a, b } }, new() { NewMembers = { b } }),
+            (new() { Members = { a, b } }, new() { Members = { b } }, new() { DeleteMembers = { A } }),
+            (new() { PendingMembers = { invited } }, new() { Members = { a } }, new() { PromotePendingMembers = { a } }),
+            (new() { PendingMembers = { invited } }, new(), new() { DeletePendingMembers = { removedInvite } }),
+            (new(), new() { PendingMembers = { invited } }, new() { NewPendingMembers = { invited } }),
+            (new() { Members = { aWithKey } }, new() { Members = { adminA } }, new() { ModifyMemberRoles =
+                { new DecryptedModifyMemberRole { AciBytes = A, Role = Role.Administrator } } }),
+            (new() { Members = { adminA } }, new() { Members = { aWithKey } }, new() { ModifyMemberRoles =
+                { new DecryptedModifyMemberRole { AciBytes = A, Role = Role.Default } } }),
+            (new() { Members = { adminA } }, new() { Members = { adminWithNewKey } }, new() { ModifiedProfileKeys = { adminWithNewKey } }),
+            (new(), new() { RequestingMembers = { requestA } }, new() { NewRequestingMembers = { requestA } }),
+            (new() { RequestingMembers = { requestA } }, new() { RequestingMembers = { updatedRequest, requestB } }, new() { NewRequestingMembers = { requestB } }),
+            (new() { RequestingMembers = { requestA } }, new(), new() { DeleteRequestingMembers = { A } }),
+            (new() { RequestingMembers = { requestB } }, new() { Members =
+                { new DecryptedMember { AciBytes = B, Role = Role.Administrator, ProfileKey = requestB.ProfileKey } } },
+                new() { PromoteRequestingMembers = { new DecryptedApproveMember { AciBytes = B, Role = Role.Administrator } } }),
+            (new(), new() { BannedMembers = { banned } }, new() { NewBannedMembers = { banned } }),
+            (new() { BannedMembers = { banned } }, new(), new() { DeleteBannedMembers = { banned } }),
+        ];
+        foreach (var (before, after, expected) in cases)
+            Assert.AreEqual(expected, GroupChangeReconstruct.Reconstruct(before, after));
+    }
+
+    /// <summary>Reconstructs the original member label replacement and removal with the exact editor identifier.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ReconstructsExactLabelDeltas(bool removing)
+    {
+        var id = ByteString.CopyFrom(new Aci(Guid.Parse("d1d1d1d1-0000-4000-8000-000000000001")).ToBinary());
+        var before = new DecryptedMember { AciBytes = id, Role = Role.Default };
+        var after = before.Clone();
+        if (removing)
+        {
+            before.LabelEmoji = "🎉";
+            before.LabelString = "existing label";
+        }
+        else
+        {
+            after.LabelEmoji = "🎉";
+            after.LabelString = "New Label";
+        }
+        var change = GroupChangeReconstruct.Reconstruct(new DecryptedGroup { Members = { before } }, new DecryptedGroup { Members = { after } });
+        Assert.AreEqual(new DecryptedModifyMemberLabel { AciBytes = id, LabelEmoji = after.LabelEmoji, LabelString = after.LabelString },
+            change.ModifyMemberLabels.Single());
+    }
+
+    /// <summary>Applies the original revision, attribute, access policy and password changes to complete snapshots.</summary>
+    [TestMethod]
+    public void AppliesExactAttributeDeltas()
+    {
+        var oldPassword = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray());
+        var newPassword = ByteString.CopyFrom(Enumerable.Repeat((byte)2, 16).ToArray());
+        var access = new AccessControl { Attributes = Access.Administrator, Members = Access.Member };
+        var originalLink = new AccessControl { Attributes = Access.Member, Members = Access.Member, AddFromInviteLink = Access.Unsatisfiable };
+        var labelAccess = new AccessControl { Attributes = Access.Administrator, Members = Access.Administrator, MemberLabel = Access.Administrator };
+        Apply(new(), new(), new(), revision: 9);
+        Apply(new() { Title = "Old title" }, new() { NewTitle = new() { Value = "New title" } }, new() { Title = "New title" });
+        Apply(new() { Description = "Old description" }, new() { NewDescription = new() { Value = "New Description" } },
+            new() { Description = "New Description" });
+        Apply(new() { IsAnnouncementGroup = EnabledState.Disabled }, new() { NewIsAnnouncementGroup = EnabledState.Enabled },
+            new() { IsAnnouncementGroup = EnabledState.Enabled });
+        Apply(new() { Avatar = "https://cnd/oldavatar" }, new() { NewAvatar = new() { Value = "https://cnd/newavatar" } },
+            new() { Avatar = "https://cnd/newavatar" });
+        Apply(new() { DisappearingMessagesTimer = new() { Duration = 100 } }, new() { NewTimer = new() { Duration = 2000 } },
+            new() { DisappearingMessagesTimer = new() { Duration = 2000 } });
+        Apply(new() { AccessControl = access }, new() { NewAttributeAccess = Access.Member },
+            new() { AccessControl = new() { Attributes = Access.Member, Members = Access.Member } });
+        Apply(new() { AccessControl = access }, new() { NewMemberAccess = Access.Administrator },
+            new() { AccessControl = new() { Attributes = Access.Administrator, Members = Access.Administrator } });
+        Apply(new() { AccessControl = access }, new() { NewAttributeAccess = Access.Member, NewMemberAccess = Access.Administrator },
+            new() { AccessControl = new() { Attributes = Access.Member, Members = Access.Administrator } });
+        Apply(new() { AccessControl = originalLink }, new() { NewInviteLinkAccess = Access.Administrator },
+            new() { AccessControl = new() { Attributes = Access.Member, Members = Access.Member, AddFromInviteLink = Access.Administrator } });
+        Apply(new() { AccessControl = labelAccess }, new() { NewMemberLabelAccess = Access.Member },
+            new() { AccessControl = new() { Attributes = Access.Administrator, Members = Access.Administrator, MemberLabel = Access.Member } });
+        Apply(new() { InviteLinkPassword = oldPassword }, new() { NewInviteLinkPassword = newPassword }, new() { InviteLinkPassword = newPassword });
+        Apply(new() { InviteLinkPassword = oldPassword }, new(), new() { InviteLinkPassword = oldPassword });
+        Apply(new(), new() { TerminateGroup = true }, new() { Terminated = true });
+    }
+
+    /// <summary>Applies additions, replacements, role changes and removals to the original ordered member fixtures.</summary>
+    [TestMethod]
+    public void AppliesExactMemberDeltas()
+    {
+        var alice = new DecryptedMember { AciBytes = A, Role = Role.Default };
+        var bob = new DecryptedMember { AciBytes = B, Role = Role.Default };
+        var keyedBob = bob.Clone();
+        keyedBob.ProfileKey = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 32).ToArray());
+        var bobWithNewKey = keyedBob.Clone();
+        bobWithNewKey.ProfileKey = ByteString.CopyFrom(Enumerable.Repeat((byte)2, 32).ToArray());
+        var adminAlice = new DecryptedMember { AciBytes = A, Role = Role.Administrator };
+        var adminBob = new DecryptedMember { AciBytes = B, Role = Role.Administrator };
+        Apply(new() { Members = { alice } }, new() { NewMembers = { bob } }, new() { Members = { alice, bob } });
+        Apply(new() { Members = { alice, bob } }, new() { NewMembers = { bob } }, new() { Members = { alice, bob } });
+        Apply(new() { Members = { alice, keyedBob } }, new() { NewMembers = { bobWithNewKey } }, new() { Members = { alice, bobWithNewKey } });
+        Apply(new() { Members = { alice, bob } }, new() { DeleteMembers = { A } }, new() { Members = { bob } }, revision: 13);
+        Apply(new() { Members = { alice, bob } }, new() { DeleteMembers = { A, B } }, new(), revision: 13);
+        Apply(new() { Members = { alice } }, new() { DeleteMembers = { B } }, new() { Members = { alice } }, revision: 13);
+        Apply(new() { Members = { alice, adminBob } }, new() { ModifyMemberRoles =
+        {
+            new DecryptedModifyMemberRole { AciBytes = A, Role = Role.Administrator },
+            new DecryptedModifyMemberRole { AciBytes = B, Role = Role.Default },
+        } }, new() { Members = { adminAlice, bob } }, revision: 13);
+        Apply(new() { Members = { alice, keyedBob } }, new() { ModifiedProfileKeys = { bobWithNewKey } },
+            new() { Members = { alice, bobWithNewKey } }, revision: 13);
+        adminBob.ProfileKey = keyedBob.ProfileKey;
+        var updatedAdmin = adminBob.Clone();
+        updatedAdmin.ProfileKey = bobWithNewKey.ProfileKey;
+        Apply(new() { Members = { alice, adminBob } }, new() { ModifiedProfileKeys =
+            { new DecryptedMember { AciBytes = B, ProfileKey = updatedAdmin.ProfileKey } } },
+            new() { Members = { alice, updatedAdmin } }, revision: 13);
+        Reject(new() { Members = { alice } }, new() { ModifyMemberRoles =
+            { new DecryptedModifyMemberRole { AciBytes = B, Role = Role.Administrator } } }, revision: 13);
+        Reject(new() { Members = { alice } }, new() { ModifyMemberRoles =
+            { new DecryptedModifyMemberRole { AciBytes = A } } }, revision: 13);
+        Reject(new() { Members = { alice, keyedBob } }, new() { ModifiedProfileKeys =
+            { new DecryptedMember { AciBytes = C, ProfileKey = bobWithNewKey.ProfileKey } } }, revision: 13);
+    }
+
+    /// <summary>Applies complete invitation, request and ban deltas with existing members and sibling records.</summary>
+    [TestMethod]
+    public void AppliesExactInvitationDeltas()
+    {
+        var alice = new DecryptedMember { AciBytes = A, Role = Role.Default };
+        var bob = Member(B);
+        var carol = Member(C);
+        var fourth = ByteString.CopyFrom(new Aci(Guid.Parse("fdf52f6a-ec91-4c3b-9bd1-be34b69b8aeb")).ToBinary());
+        var invite = new DecryptedPendingMember { ServiceIdBytes = B, ServiceIdCipherText = B, Role = Role.Default };
+        var inviteC = new DecryptedPendingMember { ServiceIdBytes = C, ServiceIdCipherText = C, Role = Role.Default };
+        var lastInvite = new DecryptedPendingMember { ServiceIdBytes = fourth, ServiceIdCipherText = fourth, Role = Role.Default };
+        var ban = new DecryptedBannedMember { ServiceIdBytes = B };
+        var removal = new DecryptedPendingMemberRemoval { ServiceIdCipherText = B };
+        var requestB = Request(B);
+        var requestC = Request(C);
+        var requestFourth = Request(fourth);
+        Apply(new() { Members = { alice } }, new() { NewPendingMembers = { invite } }, new() { Members = { alice }, PendingMembers = { invite } });
+        Apply(new() { Members = { alice }, PendingMembers = { invite } }, new() { NewPendingMembers = { invite } },
+            new() { Members = { alice }, PendingMembers = { invite } });
+        Reject(new() { Members = { alice, bob } }, new() { NewPendingMembers = { invite } });
+        Apply(new() { Members = { alice }, PendingMembers = { invite } }, new() { DeletePendingMembers = { removal } }, new() { Members = { alice } });
+        Apply(new() { Members = { alice } }, new() { DeletePendingMembers = { removal } }, new() { Members = { alice } });
+        Apply(new() { Members = { alice }, PendingMembers = { invite } }, new() { PromotePendingMembers = { bob } }, new() { Members = { alice, bob } });
+        Reject(new() { Members = { alice } }, new() { PromotePendingMembers = { new DecryptedMember { AciBytes = B, Role = Role.Administrator, ProfileKey = Key } } });
+        Apply(new() { Members = { alice }, PendingMembers = { invite, inviteC, lastInvite } }, new() { NewMembers = { bob, carol } },
+            new() { Members = { alice, bob, carol }, PendingMembers = { lastInvite } });
+        Apply(new() { Members = { alice }, RequestingMembers = { requestB, requestC, requestFourth } }, new() { NewMembers = { bob, carol } },
+            new() { Members = { alice, bob, carol }, RequestingMembers = { requestFourth } });
+        Apply(new() { RequestingMembers = { requestB } }, new() { NewRequestingMembers = { requestC } }, new() { RequestingMembers = { requestB, requestC } });
+        Apply(new() { RequestingMembers = { requestB, requestC } }, new() { DeleteRequestingMembers = { B } },
+            new() { RequestingMembers = { requestC } }, revision: 13);
+        var adminCarol = carol.Clone();
+        adminCarol.Role = Role.Administrator;
+        Apply(new() { RequestingMembers = { requestB, requestC, requestFourth } }, new() { PromoteRequestingMembers =
+        {
+            new DecryptedApproveMember { AciBytes = B, Role = Role.Default },
+            new DecryptedApproveMember { AciBytes = C, Role = Role.Administrator },
+        } }, new() { Members = { bob, adminCarol }, RequestingMembers = { requestFourth } }, revision: 13);
+        Reject(new() { RequestingMembers = { requestB } }, new() { PromoteRequestingMembers = { new DecryptedApproveMember { AciBytes = B } } }, revision: 13);
+        Apply(new() { Members = { alice } }, new() { NewBannedMembers = { ban } }, new() { Members = { alice }, BannedMembers = { ban } });
+        Apply(new() { Members = { alice }, BannedMembers = { ban } }, new() { NewBannedMembers = { ban } },
+            new() { Members = { alice }, BannedMembers = { ban } });
+        Apply(new() { Members = { alice }, BannedMembers = { ban } }, new() { DeleteBannedMembers = { ban } }, new() { Members = { alice } });
+        var pendingPni = new DecryptedPendingMember { ServiceIdBytes = C, ServiceIdCipherText = C, Role = Role.Default };
+        var promoted = new DecryptedMember { AciBytes = B, PniBytes = C, ProfileKey = Key };
+        Apply(new() { Members = { alice }, PendingMembers = { pendingPni } }, new() { PromotePendingPniAciMembers = { promoted } },
+            new() { Members = { alice, promoted } });
+    }
+
+    /// <summary>Applies the exact member label setting and clearing cases and rejects an unknown target.</summary>
+    [TestMethod]
+    public void AppliesExactMemberLabels()
+    {
+        var id = ByteString.CopyFrom(new Aci(Guid.Parse("d1d1d1d1-0000-4000-8000-000000000001")).ToBinary());
+        var absentId = ByteString.CopyFrom(new Aci(Guid.Parse("d2d2d2d2-0000-4000-8000-000000000002")).ToBinary());
+        var member = new DecryptedMember { AciBytes = id, Role = Role.Default };
+        var labeled = new DecryptedMember { AciBytes = id, Role = Role.Default, LabelEmoji = "🎉", LabelString = "Test Label" };
+        Apply(new() { Members = { member } }, new() { ModifyMemberLabels =
+            { new DecryptedModifyMemberLabel { AciBytes = id, LabelEmoji = "🎉", LabelString = "Test Label" } } }, new() { Members = { labeled } });
+        Apply(new() { Members = { labeled } }, new() { ModifyMemberLabels =
+            { new DecryptedModifyMemberLabel { AciBytes = id, LabelEmoji = "", LabelString = "" } } }, new() { Members = { member } });
+        Reject(new() { Members = { member } }, new() { ModifyMemberLabels =
+            { new DecryptedModifyMemberLabel { AciBytes = absentId, LabelEmoji = "🎉", LabelString = "Test Label" } } });
+    }
+
     /// <summary>Marks identity-key updates, labels and added bans as silent and rechecks on adding a visible change.</summary>
     [TestMethod]
     public void SilentFields()
@@ -545,6 +808,20 @@ public sealed class DecryptedGroupChangeTests
             ((IList)descriptor.Accessor.GetValue(wire)).Add(action);
         else
             descriptor.Accessor.SetValue(wire, action);
+    }
+
+    private static void Apply(DecryptedGroup before, DecryptedGroupChange delta, DecryptedGroup expected, uint revision = 10)
+    {
+        before.Revision = revision;
+        expected.Revision = delta.Revision = revision + 1;
+        Assert.AreEqual(expected, DecryptedGroupUtil.Apply(before, delta));
+    }
+
+    private static void Reject(DecryptedGroup before, DecryptedGroupChange delta, uint revision = 10)
+    {
+        before.Revision = revision;
+        delta.Revision = revision + 1;
+        Assert.ThrowsExactly<GroupChangeApplicationException>(() => DecryptedGroupUtil.Apply(before, delta));
     }
 
     private static DecryptedMember Member(ByteString aci) => new() { AciBytes = aci, ProfileKey = Key, Role = Role.Default };
