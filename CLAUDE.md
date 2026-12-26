@@ -82,6 +82,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - Preserve the independent TLS SNI and HTTP authority on fronted routes, and apply the applicable trust anchors and ALPN to each TLS layer. Keep the plaintext Signal proxy URL behind the development testing option.
 - Keep the Android service, storage and CDN front catalogs aligned with the pinned app's country profiles, path prefixes, TLS profiles and trust stores.
 - Apply the selected HTTPS route's path prefix to the escaped path and query. Reuse an HTTP connection only for its selected authority, path prefix and protocol.
+- Include the initial HTTP/2 preface write in the route attempt. Hand the resulting connection to the HTTP handler at the first SETTINGS frame so an unsuccessful preface cannot pin the route.
 - Match preconnected TLS sockets by resolved route and ALPN. Consume them only for authenticated chat, and retain service cooldowns across local network changes.
 - Allow TCP route candidates to race. Serialize their service TLS handshakes and WebSocket upgrades, and treat an upgrade disconnect as a failed route attempt. Preserve the upgrade response receipt time and repeated chat response headers.
 - Keep independent WebSocket idle deadlines on the configured clock. Only inbound traffic extends the remote disconnect deadline. Serialize explicit Ping frames with WebSocket writes across HTTP/1.1 and HTTP/2.

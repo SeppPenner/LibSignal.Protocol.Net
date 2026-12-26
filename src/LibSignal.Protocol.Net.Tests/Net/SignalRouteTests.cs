@@ -638,6 +638,57 @@ public sealed class SignalRouteTests
         await Task.WhenAll(failure, success);
     }
 
+    /// <summary>Continues on the next front after an HTTP/2 preface fails on an established TLS connection.</summary>
+    [TestMethod]
+    public async Task Http2HandshakeFallsBack()
+    {
+        using var rejected = new LocalSignalWebSocket();
+        using var accepted = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider();
+        var options = new SignalNetworkOptions { TimeProvider = clock, UseIpv6 = false, UseDnsOverHttps = false };
+        var first = new SignalCensorshipRoutes.Front("localhost", "first.example", "/first", rejected.Trust,
+            rejected.Uri.Port, Http2: true);
+        var second = new SignalCensorshipRoutes.Front("localhost", "second.example", "/second", accepted.Trust,
+            accepted.Uri.Port, Http2: true, Name: "proxyf");
+        Task failure = rejected.RunTlsAsync(async (ssl, token) =>
+        {
+            Assert.AreEqual(SslApplicationProtocol.Http2, ssl.NegotiatedApplicationProtocol);
+            try
+            {
+                Assert.AreEqual(0, await ssl.ReadAsync(new byte[1], token));
+            }
+            catch (IOException error) when (error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+            {
+                // Disposing the rejected TLS transport can reset the socket without sending application data.
+            }
+        }, alpn: SslApplicationProtocol.Http2);
+        Task success = accepted.RunTlsAsync(async (ssl, token) =>
+        {
+            byte[] greeting = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"u8.ToArray();
+            byte[] received = new byte[greeting.Length];
+            await ssl.ReadExactlyAsync(received, token);
+            CollectionAssert.AreEqual(greeting, received);
+        }, alpn: SslApplicationProtocol.Http2);
+        var preface = new Http2ClientPreface();
+        var sockets = new SignalSockets(options, []);
+        var attempts = new List<string>();
+        await using var winner = await sockets.ConnectHttpRoutesAsync(new Uri("https://service.invalid/"),
+            null, [new(first), new(second)], true, accepted.Token, (tls, token) =>
+            {
+                string thumbprint = tls.RemoteCertificate!.GetCertHashString();
+                attempts.Add(thumbprint);
+                return thumbprint == rejected.Certificate.Thumbprint
+                    ? ValueTask.FromException(new IOException("The HTTP/2 preface could not be sent."))
+                    : preface.WriteAsync(tls, token);
+            });
+        Assert.AreEqual(second, winner.Route.DomainFront);
+        var peer = new SignalSockets.Peer(IPAddress.Loopback);
+        Assert.AreEqual("proxyf", sockets.Describe(winner.Route, peer).Route);
+        CollectionAssert.AreEqual(new[] { rejected.Certificate.Thumbprint, accepted.Certificate.Thumbprint }, attempts);
+        Assert.AreEqual(TimeSpan.Zero, options.Routes.Now);
+        await Task.WhenAll(failure, success);
+    }
+
     /// <summary>Times out a WebSocket upgrade at the configured virtual deadline.</summary>
     [TestMethod]
     public async Task WebSocketUpgradeDeadline()

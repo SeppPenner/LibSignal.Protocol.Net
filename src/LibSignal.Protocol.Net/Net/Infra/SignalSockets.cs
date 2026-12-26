@@ -121,6 +121,8 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             SignalCensorshipRoutes.ForService(service, options, () => RandomNumberGenerator.GetInt32(int.MaxValue));
 
         SocketsHttpHandler handler = CreateHandler();
+        var preface = new Http2ClientPreface();
+        preface.AttachTo(handler);
         var direct = handler.ConnectCallback!;
         handler.ConnectCallback = async (context, token) =>
         {
@@ -129,7 +131,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
                 return await direct(context, token).ConfigureAwait(false);
 
             HttpRoute connected = await ConnectHttpRoutesAsync(service, userAgent, Routes().Where(route => route.DomainFront is null),
-                context.InitialRequestMessage.Version.Major >= 2, token).ConfigureAwait(false);
+                context.InitialRequestMessage.Version.Major >= 2, token, preface.WriteAsync).ConfigureAwait(false);
             return connected.Stream;
         };
         bool[] frontProtocols = Routes().Where(route => route.DomainFront is not null)
@@ -140,7 +142,8 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     }
 
     internal async Task<HttpRoute> ConnectHttpRoutesAsync(Uri service, string? userAgent,
-        IEnumerable<SignalCensorshipRoutes.Route> routes, bool http2, CancellationToken cancellationToken)
+        IEnumerable<SignalCensorshipRoutes.Route> routes, bool http2, CancellationToken cancellationToken,
+        Func<SslStream, CancellationToken, ValueTask>? writeHttp2Preface = null)
     {
         var tlsHandshake = new SemaphoreSlim(1);
         var interfaceMonitor = new RouteInterfaceMonitor(options.TimeProvider, options.Routes);
@@ -160,6 +163,19 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             {
                 TlsConnection connection = await ForPeer(peer).ConnectServiceTlsAsync(route, service, userAgent,
                     http2, false, attempt, tlsHandshake).ConfigureAwait(false);
+                if (writeHttp2Preface is not null && connection.Stream is SslStream tls &&
+                    tls.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2)
+                {
+                    try
+                    {
+                        await writeHttp2Preface(tls, attempt).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        await connection.DisposeAsync().ConfigureAwait(false);
+                        throw;
+                    }
+                }
                 return new HttpRoute(route, connection.Stream);
             }
         }

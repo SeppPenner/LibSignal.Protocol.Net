@@ -31,11 +31,11 @@ interop tests against the official library green, then commit and push to master
 | 4 | Sealed sender v1 and v2, certificates, and multi-recipient SentMessage parsing | rust/protocol/src/sealed_sender.rs, rust/protocol/src/crypto.rs, rust/bridge/shared/src/crypto.rs | Rust fixtures and tests, bidirectional certificates and envelopes, native multi-device fan-out | done |
 | 5 | Ristretto255, Lizard, Poksho, zkcredential, account keys, zkgroup and usernames | curve25519-dalek, rust/poksho, rust/zkcredential, rust/account-keys, rust/zkgroup, rust/usernames | Rust vectors, libsodium comparisons, bidirectional credential and username interop | done |
 | 6 | Device provisioning, device transfer, attestation, and enclave clients | rust/provisioning, rust/device-transfer, rust/attest, rust/svrb, rust/net (CDSI, SVR2, SVRB) | Rust fixtures, fake transports, and offline Node interop | ported |
-| 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | ported with gaps below |
+| 7 | Service networking, chat, registration, and key transparency | rust/net/infra, rust/net/chat, rust/net, rust/keytrans | Loopback TLS, fake proxies, recorded key transparency proofs, and offline Node interop | done |
 | 8 | Message backup | rust/message-backup | Upstream fixtures, case-by-case reconciliation and official Node interop | done |
-| 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | ported with remaining gaps below |
-| 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | dedicated chat fixtures complete, broader audit open |
-| 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/keytrans, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | case reconciliation in progress |
+| 7b | Close the stage 6 to 8 gaps: censorship circumvention routes, SOCKS4, route scheduling, DNS caching, bidirectional gRPC, error parity, TLS strictness, remaining Rust test permutations | rust/net, rust/attest, rust/keytrans, rust/message-backup | virtual-clock tests, loopback TLS and HTTP/2, seeded property tests | done |
+| 7c | Complete locally verifiable networking and backup coverage | rust/net, rust/attest, rust/message-backup | virtual-clock tests, loopback TLS, fake services and upstream backup cases | done |
+| 7d | Finish the Stage 7b and 7c follow-up | rust/net, rust/attest, rust/keytrans, rust/message-backup | loopback HTTPS, virtual-clock tests, fake services and upstream unit cases | done |
 | 9a | Service protobufs, cryptography, message models, and attachment sanitization | Signal-Android lib/libsignal-service, rust/media, mp4san 0.5.4 and webpsan 0.5.4 | Managed ports of Android and Rust test scenarios | done |
 | 9b | Service APIs on `LibSignal.Net` for account, prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration, linking, CDSI, SVR and archives | Signal-Android lib/libsignal-service and lib/network | Endpoint fixtures generated from public API methods, local TLS and gRPC services, and ported lifecycle and chunking scenarios | done |
 | 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | 2,649 unit cases and 84 interop cases per configuration against local fakes and the native oracle | done |
@@ -235,15 +235,14 @@ the local Node oracle.
   .NET path can differ from the raw peer chain that BoringSSL sees. Signal-pinned TLS verifies
   the final DER trust root explicitly. SGX and Nitro still use platform X.509 validation with
   offline evidence and pinned roots. BoringSSL error queue assertions stay upstream.
-- WebSocket ping and pong timing and HTTP/2 connection reuse follow the .NET stack.
-  `SocketsHttpHandler` handles HTTP/2 shutdown internally. Chat has no separate GOAWAY
-  notification for a WebSocket sharing that HTTP/2 connection.
+- The default WebSocket keepalive uses the .NET stack. `SignalNetworkOptions.WebSocketIdle` adds
+  independent client and peer inactivity deadlines. Chat can observe a GOAWAY frame on the
+  shared HTTP/2 connection and close the chat session while the generic HTTP/2 streams drain.
 
 ### Stage 7b follow-up
 
 - Stage 7d completes domain-fronted generic HTTPS routing. See Stage 7c for the connect-state
-  port and remaining coverage.
-- See Stage 7c for the typed gRPC surface and the remaining service and attestation coverage.
+  port and typed gRPC surface, and the function ledger for the final service and attestation dispositions.
 - The existing provisioning v1 sender rejects non-contributory public keys. Stage 7b retains
   that validation. Live-service and fixture collection runs are outside the local test suite.
 
@@ -310,7 +309,7 @@ cases and 84 interop cases with zero skips.
 | `self_signed_cert_is_reported_as_dedicated_error` | `SignalRouteTests.UntrustedCertificateAsFallback` |
 | `cooldowns_reset_on_network_change_even_during_connect` | `SignalRouteTests.NetworkChangeReschedulesQueuedRoutes` |
 | `service_level_cooldowns_are_applied_too`, `service_level_cooldowns_do_not_stack_with_route_cooldowns` | `SignalRouteTests.ServiceAndRouteCooldowns` |
-| `connect_h2_successful` | `SignalGrpcTests.BidirectionalStreaming` (HTTP/2 fronting case with failed ALPN on the first route) |
+| `connect_h2_successful` | `SignalRouteTests.Http2HandshakeFallsBack` and `SignalGrpcTests.BidirectionalStreaming` |
 | `outcome_processing::outcome_processing_long_term_vs_short_term` | `SignalRouteTests.ClassifiesDirectAndProxiedOutcomes` (six permutations) |
 | `preconnect_records_outcomes` | `SignalRouteTests.PreconnectionRecordsOutcomes` and `TlsPreconnectTests.AuthenticatedChatConsumesSavedTlsSocket` |
 
@@ -546,11 +545,14 @@ connect-state table above tracks individual cases.
 
 ### Coverage still open
 
-- The Rust `connect_h2_successful` test remains open for fallback after an
-  HTTP/2 handshake fails on an established TLS transport. See the
-  [function ledger](PortingTests.md).
-- The [function ledger](PortingTests.md) names the tests that require live Signal
-  services, public DNS or a deployed proxy and records the dependency for each case.
+- Live staging key transparency requires `search_permutations_integration_test`,
+  `search_with_version_integration_test`, `distinguished_integration_test`,
+  `monitor_permutations_integration_test`, `search_with_wrong_identity_key_integration`
+  and `search_for_account_that_isnt`.
+- Live enclave tests are `can_connect_to_cdsi_staging` and
+  `connecting_to_missing_enclave_is_enclave_not_found`.
+- Public DNS tests are `live_resolve_eq_static_resolution` and `dns_over_https_lookup`.
+  The [function ledger](PortingTests.md) records the current service dependency for each case.
 - The Stage 9d production body audit is still open. The
   [Android function ledger](PortingTests.md#android-srctest) records the disposition of every test function.
 
@@ -986,14 +988,14 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 4,368 unit and 84 interop
+Debug and Release each build with zero warnings and pass 4,369 unit and 84 interop
 cases with zero skips. The production inventory lists 231 ported files, 143 intentional replacements
 and eight inapplicable files. The test inventory lists 52 ported
 files, two intentional replacements and six inapplicable files. Ported rows identify
 the current managed counterpart, including the mappings carried forward from Stages
 9a through 9c. The notes describe known differences. The Android test audit checks
-the inputs and assertions of all 727 upstream functions. The production body audit
-and the HTTP/2 handshake fallback test remain open.
+the inputs and assertions of all 727 upstream functions. The Android production
+body audit remains open.
 
 File paths are relative to the indicated upstream tree. The common prefix
 `java/org/whispersystems/signalservice/` is omitted.
@@ -1459,7 +1461,7 @@ reconciled under their declaring function.
 <!-- upstream-test-totals -->
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
-| `rust/net` | 599 | 499 | 71 | 28 | 1 |
+| `rust/net` | 599 | 500 | 71 | 28 | 0 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 154 | 63 | 22 | 0 |

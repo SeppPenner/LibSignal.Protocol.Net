@@ -77,12 +77,13 @@ internal sealed class SignalHttpServiceHandler(SignalSockets sockets, SignalNetw
 
             using var timeout = new CancellationTokenSource(options.ConnectTimeout, options.TimeProvider);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+            var preface = new Http2ClientPreface();
             SignalSockets.HttpRoute winner;
             try
             {
                 winner = await sockets.ConnectHttpRoutesAsync(service, userAgent, routes().Where(route =>
                     route.DomainFront is not { } front || front.Http2 == protocols.Http2 || protocols.AllowHttp11),
-                    protocols.Http2, stop.Token).ConfigureAwait(false);
+                    protocols.Http2, stop.Token, preface.WriteAsync).ConfigureAwait(false);
             }
             catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
             {
@@ -93,7 +94,7 @@ internal sealed class SignalHttpServiceHandler(SignalSockets sockets, SignalNetw
                 throw new HttpRequestException("The HTTPS connection failed.", error);
             }
 
-            var replacement = new RoutePool(sockets, service, userAgent, routes, protocols.Http2, winner);
+            var replacement = new RoutePool(sockets, service, userAgent, routes, protocols.Http2, winner, preface);
             lock (pools)
             {
                 if (disposed)
@@ -136,11 +137,13 @@ internal sealed class SignalHttpServiceHandler(SignalSockets sockets, SignalNetw
         private volatile bool failed;
 
         internal RoutePool(SignalSockets sockets, Uri service, string? userAgent,
-            Func<IReadOnlyList<SignalCensorshipRoutes.Route>> routes, bool http2, SignalSockets.HttpRoute winner)
+            Func<IReadOnlyList<SignalCensorshipRoutes.Route>> routes, bool http2, SignalSockets.HttpRoute winner,
+            Http2ClientPreface preface)
         {
             Front = winner.Route.DomainFront;
             initial = winner.Stream;
             SocketsHttpHandler handler = sockets.CreateHandler();
+            preface.AttachTo(handler);
             handler.ConnectCallback = async (_, token) =>
             {
                 if (Interlocked.Exchange(ref initial, null) is { } connected)
@@ -149,7 +152,7 @@ internal sealed class SignalHttpServiceHandler(SignalSockets sockets, SignalNetw
                 {
                     // A pooled request already has its HTTP authority and path. New sockets must use the same HTTP route.
                     var replacement = await sockets.ConnectHttpRoutesAsync(service, userAgent, routes().Where(Matches),
-                        http2, token).ConfigureAwait(false);
+                        http2, token, preface.WriteAsync).ConfigureAwait(false);
                     return replacement.Stream;
                 }
                 catch (Exception) when (!token.IsCancellationRequested)
