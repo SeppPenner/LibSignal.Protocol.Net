@@ -95,6 +95,8 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
     {
         ArgumentNullException.ThrowIfNull(chat);
         ArgumentNullException.ThrowIfNull(verifier);
+        if (chat.IsAuthenticated)
+            throw new ArgumentException("Key transparency requires an unauthenticated chat connection.", nameof(chat));
         this.chat = chat;
         this.verifier = verifier;
         this.clock = clock ?? TimeProvider.System;
@@ -176,9 +178,9 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
             var grpcResponse = await grpc.CallCoreAsync(GrpcPath + "SearchV2", request,
                 KtGrpc.SearchResponseV2.Parser, acceptGzip, cancellationToken, anonymous: true).ConfigureAwait(false);
             if (grpcResponse.PermissionDenied is not null)
-                throw new KeyTransparencyException("The key transparency service denied the search.");
+                throw GrpcResponseError(403, "The key transparency service denied the search.");
             response = SearchResponse.Parser.ParseFrom((grpcResponse.SearchResponse ??
-                throw new InvalidDataException("Missing key transparency search response.")).ToByteArray());
+                throw GrpcResponseError(200, "Missing key transparency search response.")).ToByteArray());
         }
         else
         {
@@ -282,9 +284,9 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
         ArgumentNullException.ThrowIfNull(distinguished);
         if ((phone is not null) != (account.Phone is not null) || usernameHash.HasValue != (account.UsernameHash is not null))
             throw new ArgumentException("The supplied identifiers must match the stored account state.", nameof(account));
-        if (!AciKey(aci).Equals(account.Aci.SearchKey) ||
-            phone is { } number && !PhoneKey(number).Equals(account.Phone!.SearchKey) ||
-            usernameHash is { } hash && !UsernameKey(hash.Span).Equals(account.UsernameHash!.SearchKey))
+        if (!MatchesStoredKey(account.Aci, AciKey(aci)) ||
+            phone is { } number && !MatchesStoredKey(account.Phone!, PhoneKey(number)) ||
+            usernameHash is { } hash && !MatchesStoredKey(account.UsernameHash!, UsernameKey(hash.Span)))
             throw new ArgumentException("The identifier differs from the stored search key.", nameof(account));
 
         ChatMonitorResponse response;
@@ -314,9 +316,9 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
             var grpcResponse = await grpc.CallCoreAsync(GrpcPath + "MonitorV2", grpcRequest,
                 KtGrpc.MonitorResponseV2.Parser, acceptGzip, cancellationToken, anonymous: true).ConfigureAwait(false);
             if (grpcResponse.PermissionDenied is not null)
-                throw new KeyTransparencyException("The key transparency service denied the monitor request.");
+                throw GrpcResponseError(403, "The key transparency service denied the monitor request.");
             response = ChatMonitorResponse.Parser.ParseFrom((grpcResponse.MonitorResponse ??
-                throw new InvalidDataException("Missing key transparency monitor response.")).ToByteArray());
+                throw GrpcResponseError(200, "Missing key transparency monitor response.")).ToByteArray());
         }
         else
         {
@@ -336,6 +338,12 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
 
         return response;
     }
+
+    private static bool MatchesStoredKey(KeyMonitoringState state, ByteString key) =>
+        state.SearchKey.IsEmpty || state.SearchKey.Equals(key);
+
+    private static ChatResponseException GrpcResponseError(int equivalentStatus, string message) =>
+        new(new ChatResponse(equivalentStatus, null, [], null), ChatFailureKind.Unexpected, message);
 
     /// <summary>Refreshes the distinguished head as needed, monitors familiar mappings, and searches for new or changed ones.</summary>
     public Task<(KeyTransparencySearchResult Result, StoredTreeHead Distinguished)> CheckAsync(Aci aci, PublicKey identityKey,
@@ -450,11 +458,17 @@ public sealed class ChatKeyTransparency : IKeyTransparencyQueries
     {
         var response = await chat.SendAsync(method, path, body, Headers, cancellationToken).ConfigureAwait(false);
         using JsonDocument document = ChatConnection.ParseJson(response);
-        if (!document.RootElement.TryGetProperty("serializedResponse", out var encoded) || encoded.GetString() is not { } value)
-            throw new InvalidDataException("Missing serialized key transparency response.");
+        if (document.RootElement.ValueKind != JsonValueKind.Object ||
+            !document.RootElement.TryGetProperty("serializedResponse", out var encoded) ||
+            encoded.ValueKind != JsonValueKind.String)
+            throw new InvalidDataException("Missing or invalid serialized key transparency response.");
+        string value = encoded.GetString()!;
         try
         {
-            return parser.ParseFrom(Convert.FromBase64String(value.PadRight((value.Length + 3) / 4 * 4, '=')));
+            byte[] decoded = Convert.FromBase64String(value.PadRight((value.Length + 3) / 4 * 4, '='));
+            if (!Convert.ToBase64String(decoded).AsSpan().TrimEnd('=').SequenceEqual(value))
+                throw new FormatException("Expected unpadded standard Base64.");
+            return parser.ParseFrom(decoded);
         }
         catch (Exception error) when (error is FormatException or InvalidProtocolBufferException)
         {

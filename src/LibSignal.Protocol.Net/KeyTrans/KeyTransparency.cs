@@ -164,13 +164,13 @@ public sealed class KeyTransparency
                     throw new KeyTransparencyException("A valid consistency size is required for the distinguished key.");
                 size = consistency.Last;
             }
-            updated.Add(key, UpdateMonitoring(item.State, size, item.Counters));
+            updated.Add(key, UpdateMonitoring(item.State, size, item.Counters, key));
         }
         return new KeyMonitorResult(verified, new ReadOnlyDictionary<ByteString, KeyMonitoringState>(updated));
     }
 
     internal static KeyMonitoringState UpdateMonitoring(KeyMonitoringState data, ulong size,
-        Dictionary<ulong, uint> counters)
+        Dictionary<ulong, uint> counters, ByteString? searchKey = null)
     {
         var range = new ImplicitTree(data.Position, size);
         var pointers = new Dictionary<ulong, uint>();
@@ -191,7 +191,7 @@ public sealed class KeyTransparency
                 throw new KeyTransparencyException("Monitoring proofs disagree on a key version.");
             pointers[updatedPosition] = updatedCounter;
         }
-        return new KeyMonitoringState(data.Index, data.Position, pointers, data.Owned, data.SearchKey,
+        return new KeyMonitoringState(data.Index, data.Position, pointers, data.Owned, searchKey ?? data.SearchKey,
             Math.Max(data.MaxObservedVersion, counters.Values.DefaultIfEmpty().Max()));
     }
 

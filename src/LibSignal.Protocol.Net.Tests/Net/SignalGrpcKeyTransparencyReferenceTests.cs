@@ -110,31 +110,84 @@ public sealed partial class SignalGrpcServiceTests
         Assert.AreEqual(mismatch ? 0 : 1, remote.Calls);
     }
 
+    /// <summary>Restores legacy monitoring records and binds all caller identifiers after authenticating the response.</summary>
+    [TestMethod]
+    public async Task MonitorRepairsAbsentStoredSearchKeys()
+    {
+        var (_, stored, _) = KeyTransparencyTests.Fixture();
+        var now = DateTimeOffset.FromUnixTimeSeconds(1775843959);
+        MonitorResponse signed = VerificationTests.SignedResponse(681, now, now);
+        var baseline = new VerifiedTreeHead(signed.TreeHead.TreeHead, signed.Inclusion[0]);
+        var expectedKeys = new[] { stored.Aci.SearchKey, stored.E164.SearchKey, stored.UsernameHash.SearchKey };
+        foreach (var mapping in new[] { stored.Aci, stored.E164, stored.UsernameHash })
+        {
+            mapping.SearchKey = ByteString.Empty;
+            // At the last leaf all monitor paths are empty. This fixture isolates storage metadata.
+            mapping.Ptrs.Clear();
+            mapping.Ptrs.Add(680, 1);
+        }
+        stored.LastTreeHead = baseline.ToStored(now);
+        var account = KeyTransparencyAccount.FromStored(StoredAccountData.Parser.ParseFrom(stored.ToByteArray()));
+        var monitor = new ChatMonitorResponse
+        {
+            TreeHead = signed.TreeHead, Aci = new MonitorProof(), E164 = new MonitorProof(), UsernameHash = new MonitorProof(),
+            Inclusion = { signed.Inclusion },
+        };
+        var expected = new Wire.MonitorRequest
+        {
+            Aci = new Wire.AciMonitorRequest { Aci = ByteString.CopyFrom(Convert.FromHexString("90c979fdeab44a08b6da69dedeab9b29")),
+                EntryPosition = 680, CommitmentIndex = stored.Aci.Index },
+            E164 = new Wire.E164MonitorRequest { E164 = "+18005550100", EntryPosition = 680, CommitmentIndex = stored.E164.Index },
+            UsernameHash = new Wire.UsernameHashMonitorRequest { UsernameHash = ByteString.CopyFrom(TransparencyHash),
+                EntryPosition = 680, CommitmentIndex = stored.UsernameHash.Index },
+            Consistency = new Wire.ConsistencyParameters { Last = 681, Distinguished = 681 },
+        };
+        using var remote = new Reply(KeyTransparencyPath + "MonitorV2", expected,
+            new Wire.MonitorResponseV2 { MonitorResponse = Wire.MonitorResponse.Parser.ParseFrom(monitor.ToByteArray()) },
+            expectAuthorization: false);
+        using var grpc = remote.CreateClient();
+        await using var chat = OpenTransparencyConnection(grpc);
+        var client = new ChatKeyTransparency(chat, VerificationTests.FixtureVerifier(),
+            new Microsoft.Extensions.Time.Testing.FakeTimeProvider(now));
+        var updated = await client.MonitorAsync(TransparencyAci, account, baseline,
+            TransparencyPhone.Number, RequestedTransparencyHash(true));
+        var saved = StoredAccountData.Parser.ParseFrom(updated.ToStored(now).ToByteArray());
+        CollectionAssert.AreEqual(expectedKeys, new[] { saved.Aci.SearchKey, saved.E164.SearchKey, saved.UsernameHash.SearchKey });
+        Assert.IsTrue(account.Aci.SearchKey.IsEmpty);
+        Assert.AreEqual(1, remote.Calls);
+    }
+
     /// <summary>Checks the original permission, missing-oneof and deadline errors.</summary>
     [TestMethod]
     [DataRow("permission")]
     [DataRow("missing")]
     [DataRow("deadline")]
+    [DataRow("proof")]
     public async Task OriginalGrpcTransparencySearchErrors(string outcome)
     {
         var (_, distinguished) = TransparencyFixture();
+        var response = outcome switch
+        {
+            "permission" => new Wire.SearchResponseV2 { PermissionDenied = new() },
+            "proof" => new Wire.SearchResponseV2 { SearchResponse = new() },
+            _ => new Wire.SearchResponseV2(),
+        };
         using var remote = new Reply(KeyTransparencyPath + "SearchV2", ExpectedTransparencySearch(false, false, false),
-            outcome == "permission" ? new Wire.SearchResponseV2 { PermissionDenied = new() } : new Wire.SearchResponseV2(),
-            expectAuthorization: false, grpcStatus: outcome == "deadline" ? 4 : 0);
+            response, expectAuthorization: false, grpcStatus: outcome == "deadline" ? 4 : 0);
         using var grpc = remote.CreateClient(authenticated: true);
         await using var chat = OpenTransparencyConnection(grpc);
         var client = new ChatKeyTransparency(chat, SignalEnvironment.Staging.KeyTransparency);
-        var pending = client.FetchSearchAsync(TransparencyAci, PublicKey.Deserialize(TransparencyKey), distinguished, null, null, null,
-            CancellationToken.None);
+        var pending = client.SearchAsync(TransparencyAci, PublicKey.Deserialize(TransparencyKey), distinguished);
         switch (outcome)
         {
             case "permission":
-                Assert.AreEqual("The key transparency service denied the search.",
-                    (await Assert.ThrowsExactlyAsync<KeyTransparencyException>(() => pending)).Message);
+                await AssertTransparencyFailure(pending, 403, "The key transparency service denied the search.");
                 break;
             case "missing":
-                Assert.AreEqual("Missing key transparency search response.",
-                    (await Assert.ThrowsExactlyAsync<InvalidDataException>(() => pending)).Message);
+                await AssertTransparencyFailure(pending, 200, "Missing key transparency search response.");
+                break;
+            case "proof":
+                await Assert.ThrowsExactlyAsync<KeyTransparencyException>(() => pending);
                 break;
             default:
                 var timeout = await Assert.ThrowsExactlyAsync<SignalGrpcException>(() => pending);
@@ -143,6 +196,44 @@ public sealed partial class SignalGrpcServiceTests
                 break;
         }
         Assert.AreEqual(1, remote.Calls);
+    }
+
+    /// <summary>Separates gRPC monitor denials, absent response fields and invalid proofs.</summary>
+    [TestMethod]
+    [DataRow("permission")]
+    [DataRow("missing")]
+    [DataRow("proof")]
+    public async Task GrpcTransparencyMonitorErrors(string outcome)
+    {
+        var (account, distinguished) = TransparencyFixture();
+        account = account with { Phone = null, UsernameHash = null };
+        var response = outcome switch
+        {
+            "permission" => new Wire.MonitorResponseV2 { PermissionDenied = new() },
+            "proof" => new Wire.MonitorResponseV2 { MonitorResponse = new() },
+            _ => new Wire.MonitorResponseV2(),
+        };
+        using var remote = new Reply(KeyTransparencyPath + "MonitorV2", ExpectedTransparencyMonitor(account), response,
+            expectAuthorization: false);
+        using var grpc = remote.CreateClient(authenticated: true);
+        await using var chat = OpenTransparencyConnection(grpc);
+        var client = new ChatKeyTransparency(chat, SignalEnvironment.Staging.KeyTransparency);
+        var pending = client.MonitorAsync(TransparencyAci, account, distinguished);
+        if (outcome == "permission")
+            await AssertTransparencyFailure(pending, 403, "The key transparency service denied the monitor request.");
+        else if (outcome == "missing")
+            await AssertTransparencyFailure(pending, 200, "Missing key transparency monitor response.");
+        else
+            await Assert.ThrowsExactlyAsync<KeyTransparencyException>(() => pending);
+        Assert.AreEqual(1, remote.Calls);
+    }
+
+    private static async Task AssertTransparencyFailure(Task pending, int status, string message)
+    {
+        var failure = await Assert.ThrowsExactlyAsync<ChatResponseException>(() => pending);
+        Assert.AreEqual(ChatFailureKind.Unexpected, failure.Kind);
+        Assert.AreEqual(status, failure.Response.StatusCode);
+        Assert.AreEqual(message, failure.Message);
     }
 
     /// <summary>Decodes the original search result into the verifier's protobuf without retaining wrapper or unknown fields.</summary>

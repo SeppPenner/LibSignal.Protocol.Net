@@ -121,10 +121,10 @@ public sealed record ChatResponse(int StatusCode, string? Message, IReadOnlyList
 /// <summary>A service error returned by a chat API request.</summary>
 public sealed class ChatResponseException : IOException
 {
-    internal ChatResponseException(ChatResponse response, ChatFailureKind? kind = null)
-        : base(response.StatusCode == 422
+    internal ChatResponseException(ChatResponse response, ChatFailureKind? kind = null, string? message = null)
+        : base(message ?? (response.StatusCode == 422
             ? "The chat request did not pass server validation (HTTP 422)."
-            : $"The chat request returned HTTP {response.StatusCode}.")
+            : $"The chat request returned HTTP {response.StatusCode}."))
     {
         Response = response;
         Kind = kind ?? Classify(response);
@@ -202,13 +202,15 @@ public sealed partial class ChatConnection : IAsyncDisposable
     private int stopped;
 
     internal ChatConnection(IChatTransport socket, Func<CancellationToken, Task<ChatConnection>> connect,
-        SignalNetworkOptions network, SignalGrpcClient? grpc, IReadOnlyDictionary<string, string> remoteConfiguration)
+        SignalNetworkOptions network, SignalGrpcClient? grpc, IReadOnlyDictionary<string, string> remoteConfiguration,
+        bool authenticated = false)
     {
         this.socket = socket;
         this.connect = connect;
         this.network = network;
         requestTimeout = network.RequestTimeout;
         this.grpc = grpc;
+        IsAuthenticated = authenticated;
         this.remoteConfiguration = new Dictionary<string, string>(remoteConfiguration, StringComparer.Ordinal);
         stoppedToken = stop.Token;
         const uint maximumDelay = uint.MaxValue - 1;
@@ -259,8 +261,10 @@ public sealed partial class ChatConnection : IAsyncDisposable
             : null;
         return new ChatConnection(socket,
             cancellation => ConnectCoreAsync(uri, chat, network, fallback, useHttp2, cancellation, requireConfirmation),
-            network, grpc, chat.RemoteConfiguration);
+            network, grpc, chat.RemoteConfiguration, authenticated: chat.Credentials is not null);
     }
+
+    internal bool IsAuthenticated { get; }
 
     internal SignalGrpcClient? GrpcFor(string key) => UseWebSocket(remoteConfiguration, key) ? null : grpc;
 

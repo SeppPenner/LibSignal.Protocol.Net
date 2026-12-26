@@ -75,9 +75,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `search_returns_data_not_requested` | ported | `ChatKeyTransparencyTests.RecordedChatSearch` replays the upstream signed response while omitting the phone request, username request and both. It checks the unrequested mapping error for all three variants. |
-| `search_does_not_return_requested_data` | ported | `ChatKeyTransparencyTests.RecordedChatSearch` omits the phone proof, username proof and both from the signed response. It checks both missing flags and the retained account fields. |
-| `reset_account_data_field` | ported | `ChatKeyTransparencyTests.ResetsOnlySelectedIdentifier` clears each optional record field independently and checks the other stored position, original fields and retained ACI and tree head. |
+| `search_returns_data_not_requested` | ported | `ChatKeyTransparencyTests.RecordedChatSearch` replays the upstream signed response while omitting the phone request, username request and both. It checks the exact identity key and the supplied optional identifiers and access key on the wire, then checks the unrequested mapping error. |
+| `search_does_not_return_requested_data` | ported | `ChatKeyTransparencyTests.RecordedChatSearch` checks the exact request fields, then omits the phone proof, username proof and both from the signed response and verifies the missing flags and retained state. |
+| `reset_account_data_field` | ported | `ChatKeyTransparencyTests.ResetsOnlySelectedIdentifier` clears each optional mapping in turn and compares the parsed storage protobuf with the expected record, including the ACI, tree head and remaining optional mapping. |
 
 ### `rust/net/chat/src/api/messages.rs`
 
@@ -223,8 +223,8 @@ The script retains the existing review entries by source path and function.
 | `search_dispatches_to_grpc` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearch` checks the shared remote configuration key selects the anonymous SearchV2 request with no WebSocket reply. |
 | `distinguished_dispatches_to_grpc` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyDistinguished` checks the same remote configuration key selects DistinguishedV2 and sends previous tree size 677. |
 | `monitor_dispatches_to_grpc` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyMonitor` checks the same key selects MonitorV2 with both optional identifiers. |
-| `search_permission_denied` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchErrors` receives the original permission-denied oneof and distinguishes its failure. |
-| `search_missing_response_field` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchErrors` checks the empty oneof fails specifically for the missing response. |
+| `search_permission_denied` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchErrors` and `ChatKeyTransparencyTests.WebSocketPermissionDenied` check that the denial oneof and HTTP 403 both surface as unexpected request failures. |
+| `search_missing_response_field` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchErrors` distinguishes the missing oneof diagnostic from a permission denial and from a failed proof. |
 | `search_maps_transport_error` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchErrors` checks received gRPC status 4 maps to a timeout. |
 | `search_response_is_wire_compatible_with_keytrans` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencySearchWire` checks the tree, auditor and all three tag placements and exact verifier protobuf re-encoding with unknown fields discarded. |
 | `distinguished_response_is_wire_compatible_with_keytrans` | ported | `SignalGrpcServiceTests.OriginalGrpcTransparencyDistinguishedWire` checks the tree, two original opening bytes and exact verifier protobuf re-encoding. |

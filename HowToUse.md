@@ -426,7 +426,7 @@ For legacy profile requests, `ProfileAndCredential.CredentialRequested` records 
 
 `GroupsV2Service.GetCredentialMapsAsync` returns the decoded group and call-link credential responses indexed by redemption day. Verify the selected credential before using it. `SecureValueRecoveryV2.ResumeLegacyPinChangeAsync` accepts the Android JSON for a pending PIN change and resumes exposure when the saved PIN and key match an uploaded backup. The legacy JSON contains private PIN and key material.
 
-Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check.
+Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check. WebSocket and gRPC permission denials surface as `ChatResponseException` with `Kind` set to `Unexpected`. Direct `MonitorAsync` can read older records with empty search keys and fills in the verified identifiers.
 
 Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.
 

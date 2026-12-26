@@ -264,7 +264,7 @@ public sealed class VerificationTests
     private static KeyTransparency Verifier(params ReadOnlyMemory<byte>[] auditors) =>
         new(Key(1).GeneratePublicKey().GetEncoded(), VrfKey, auditors);
 
-    private static KeyTransparency FixtureVerifier() => Verifier(Key(5).GeneratePublicKey().GetEncoded());
+    internal static KeyTransparency FixtureVerifier() => Verifier(Key(5).GeneratePublicKey().GetEncoded());
 
     private static VerifiedTreeHead Distinguished(MonitorResponse response) => new(response.TreeHead.TreeHead, Root);
 
@@ -296,7 +296,7 @@ public sealed class VerificationTests
         }
     }
 
-    private static MonitorResponse SignedResponse(ulong size, DateTimeOffset serverTime, DateTimeOffset auditorTime)
+    internal static MonitorResponse SignedResponse(ulong size, DateTimeOffset serverTime, DateTimeOffset auditorTime)
     {
         long serverTimestamp = serverTime.ToUnixTimeMilliseconds();
         var response = new MonitorResponse

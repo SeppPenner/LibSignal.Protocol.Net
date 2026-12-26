@@ -239,7 +239,10 @@ rate limiting, code submission, and account registration.
 auditor signatures, timestamps, and consistency against stored heads. The test port includes
 the RFC VRF and Rust commitment and log vectors, monitoring path and storage bounds,
 the staged ACI, phone and username capture at its recorded time, tampered proofs and monitoring
-roots, and optional search response fields. The chat tests replay the capture over WebSocket.
+roots, and optional search response fields. The chat tests validate the exact outgoing search
+identifiers and keys before replaying the capture over an anonymous WebSocket. The direct monitor
+tests restore omitted search keys only after authenticating the response. Both transports report
+permission denials through the same request failure category.
 gRPC tests cover unary framing and status trailers, plus server streaming through a fake HTTP handler.
 
 ## Stage 7b verification

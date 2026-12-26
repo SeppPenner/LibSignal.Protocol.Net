@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.IO;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading;
@@ -11,6 +12,7 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.Core;
 using LibSignal.KeyTrans;
+using LibSignal.KeyTrans.Proto;
 using LibSignal.Net;
 using LibSignal.Net.Proto.Chat;
 using LibSignal.Protocol.Net.Tests.KeyTrans;
@@ -57,10 +59,19 @@ public sealed class ChatKeyTransparencyTests
             using JsonDocument document = JsonDocument.Parse(incoming.Body.Memory);
             JsonElement body = document.RootElement;
             Assert.AreEqual(aci.ToString(), body.GetProperty("aci").GetString());
+            Assert.AreEqual("Bc3LsXgGfw3f0li7IdAG4KqcerEy2fteiwJ94H2Uf50M", body.GetProperty("aciIdentityKey").GetString());
             Assert.AreEqual(account.TreeHead.Size, body.GetProperty("lastTreeHeadSize").GetUInt64());
             Assert.AreEqual(distinguished.Size, body.GetProperty("distinguishedTreeHeadSize").GetUInt64());
-            Assert.AreEqual(requestedPhone is not null, body.TryGetProperty("e164", out _));
-            Assert.AreEqual(requestedUsername.HasValue, body.TryGetProperty("usernameHash", out _));
+            Assert.AreEqual(requestedPhone is not null, body.TryGetProperty("e164", out var number));
+            Assert.AreEqual(requestedPhone is not null, body.TryGetProperty("unidentifiedAccessKey", out var accessKey));
+            Assert.AreEqual(requestedUsername.HasValue, body.TryGetProperty("usernameHash", out var usernameHash));
+            if (requestedPhone is not null)
+            {
+                Assert.AreEqual("+18005550100", number.GetString());
+                Assert.AreEqual("EI2EtxvjB73xAeOAodfyog==", accessKey.GetString());
+            }
+            if (requestedUsername.HasValue)
+                Assert.AreEqual("3HEYCMLPZtXmozzkHyfWnZQtLh_02yLTm0LS7_jQl0Y", usernameHash.GetString());
             var reply = new WebSocketMessage
             {
                 Type = WebSocketMessage.Types.Type.Response,
@@ -97,6 +108,94 @@ public sealed class ChatKeyTransparencyTests
         await server;
     }
 
+    /// <summary>Rejects a credentialed chat before sending a key transparency request.</summary>
+    [TestMethod]
+    public async Task RejectsAuthenticatedChat()
+    {
+        using var remote = new LocalSignalWebSocket();
+        Task server = remote.RunAsync(async (ssl, request, token) =>
+        {
+            StringAssert.Contains(request, "Basic ZGV2aWNlOnNlY3JldA==");
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
+            var received = await peer.ReceiveAsync(new byte[64].AsMemory(), token);
+            Assert.AreEqual(WebSocketMessageType.Close, received.MessageType);
+            await peer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, token);
+        });
+        await using (var chat = await ChatConnection.ConnectAsync(remote.Uri,
+            new ChatConnectionOptions { Credentials = new SignalCredentials("device", "secret") },
+            new SignalNetworkOptions { Tls = remote.Trust }, remote.Token))
+        {
+            Assert.AreEqual("chat", Assert.ThrowsExactly<ArgumentException>(() =>
+                new ChatKeyTransparency(chat, SignalEnvironment.Staging.KeyTransparency)).ParamName);
+        }
+        await server;
+    }
+
+    /// <summary>Requires an object containing a canonical unpadded Base64 string on anonymous WebSocket.</summary>
+    [TestMethod]
+    [DataRow("""{"serializedResponse":"eAE"}""", true)]
+    [DataRow("""{"serializedResponse":"eAE="}""", false)]
+    [DataRow("""{"serializedResponse":"eAF"}""", false)]
+    [DataRow("""{"serializedResponse":"e AE"}""", false)]
+    [DataRow("""{"serializedResponse":7}""", false)]
+    [DataRow("""["eAE"]""", false)]
+    public async Task WebSocketResponseEnvelope(string body, bool valid)
+    {
+        using var remote = new LocalSignalWebSocket();
+        Task server = ReplyAsync(remote, "/v1/key-transparency/distinguished?", 200, body);
+        await using var chat = await ChatConnection.ConnectAsync(remote.Uri, new ChatConnectionOptions(),
+            new SignalNetworkOptions { Tls = remote.Trust }, remote.Token);
+        var client = new ChatKeyTransparency(chat, SignalEnvironment.Staging.KeyTransparency);
+        var response = client.FetchDistinguishedAsync(null, remote.Token);
+        if (valid)
+            CollectionAssert.AreEqual(new byte[] { 0x78, 0x01 }, (await response).ToByteArray());
+        else
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => response);
+        await server;
+    }
+
+    /// <summary>Classifies WebSocket search and monitor HTTP 403 replies as unexpected request failures.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task WebSocketPermissionDenied(bool monitor)
+    {
+        var (_, stored, distinguished) = KeyTransparencyTests.Fixture();
+        var aci = new Aci(new Guid("90c979fd-eab4-4a08-b6da-69dedeab9b29"));
+        using var remote = new LocalSignalWebSocket();
+        Task server = ReplyAsync(remote, monitor ? "/v1/key-transparency/monitor" : "/v1/key-transparency/search", 403, null);
+        await using var chat = await ChatConnection.ConnectAsync(remote.Uri, new ChatConnectionOptions(),
+            new SignalNetworkOptions { Tls = remote.Trust }, remote.Token);
+        var client = new ChatKeyTransparency(chat, SignalEnvironment.Staging.KeyTransparency);
+        var error = await Assert.ThrowsExactlyAsync<ChatResponseException>(() => monitor
+            ? client.MonitorAsync(aci, KeyTransparencyAccount.FromStored(stored) with { Phone = null, UsernameHash = null },
+                distinguished, cancellationToken: remote.Token)
+            : (Task)client.SearchAsync(aci, PrivateKey.Generate().GetPublicKey(), distinguished, cancellationToken: remote.Token));
+        Assert.AreEqual(ChatFailureKind.Unexpected, error.Kind);
+        Assert.AreEqual(403, error.Response.StatusCode);
+        await server;
+    }
+
+    private static Task ReplyAsync(LocalSignalWebSocket remote, string path, uint status, string? body) =>
+        remote.RunAsync(async (ssl, request, token) =>
+        {
+            Assert.DoesNotContain("authorization:", request.ToLowerInvariant());
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, request, "", token);
+            var incoming = WebSocketMessage.Parser.ParseFrom(await LocalSignalWebSocket.ReceiveAsync(peer, token)).Request;
+            Assert.AreEqual(path, incoming.Path);
+            var reply = new WebSocketMessage
+            {
+                Type = WebSocketMessage.Types.Type.Response,
+                Response = new WebSocketResponseMessage { Id = incoming.Id, Status = status },
+            };
+            if (body is not null)
+            {
+                reply.Response.Headers.Add("content-type: application/json");
+                reply.Response.Body = ByteString.CopyFromUtf8(body);
+            }
+            await peer.SendAsync(reply.ToByteArray().AsMemory(), WebSocketMessageType.Binary, true, token);
+        });
+
     /// <summary>Persists removal of one optional identifier without changing the other monitoring state.</summary>
     [TestMethod]
     [DataRow(true)]
@@ -108,22 +207,16 @@ public sealed class ChatKeyTransparencyTests
         stored.UsernameHash.Pos = 2;
         var original = KeyTransparencyAccount.FromStored(stored);
         var reset = resetPhone ? original with { Phone = null } : original with { UsernameHash = null };
-        var updated = reset.ToStored(new RecordedTime().GetUtcNow());
-
-        Assert.AreSame(original.Aci, reset.Aci);
-        Assert.AreSame(original.TreeHead, reset.TreeHead);
-        Assert.IsNotNull(original.Phone);
-        Assert.IsNotNull(original.UsernameHash);
+        var observedAt = new RecordedTime().GetUtcNow();
+        var updated = StoredAccountData.Parser.ParseFrom(reset.ToStored(observedAt).ToByteArray());
+        var expected = stored.Clone();
+        expected.LastTreeHead.StoredAtMs = 1775843959000UL;
         if (resetPhone)
-        {
-            Assert.IsNull(updated.E164);
-            Assert.AreEqual(2UL, updated.UsernameHash.Pos);
-        }
+            expected.E164 = null;
         else
-        {
-            Assert.AreEqual(1UL, updated.E164.Pos);
-            Assert.IsNull(updated.UsernameHash);
-        }
+            expected.UsernameHash = null;
+        Assert.AreEqual(expected, updated);
+        Assert.IsNotNull(KeyTransparencyAccount.FromStored(updated).Aci);
     }
 
     private sealed class RecordedTime : TimeProvider

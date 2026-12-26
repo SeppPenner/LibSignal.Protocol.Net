@@ -33,6 +33,8 @@ Change history
 
   Preserve verified key transparency mappings across monitor and search. Remove mappings reported missing after a verified version change, and reject decreasing versions or tree sizes.
 
+  Require anonymous chat for key transparency, classify gRPC permission denials like WebSocket HTTP 403, and validate unpadded Base64 response envelopes. Restore absent search keys after verifying direct monitor responses.
+
   Distinguish malformed profile padding, and identify which encrypted legacy field failed to decode.
 
   Preserve the legacy profile when its optional credential cannot be deserialized. Report verification failures for parsed credentials. Compare group candidates by service ID, surface banned join results and default omitted group credential and message device lists to empty.
