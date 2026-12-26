@@ -8,6 +8,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipelines;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Runtime.CompilerServices;
 using System.Net;
@@ -294,25 +295,25 @@ public sealed class SignalGrpcTests
     [DataRow("short")]
     [DataRow("empty")]
     [DataRow("malformed-key")]
+    [DataRow("no requests")]
     public async Task IdentityKeyResults(string scenario)
     {
-        var key = IdentityKey.Deserialize(Convert.FromHexString(
-            "05cdcbb178067f0ddfd258bb21d006e0aa9c7ab132d9fb5e8b027de07d947f9d0c"));
-        var newKey = IdentityKey.Deserialize(Convert.FromHexString(
-            "058866666666666666666666666666666666666666666666666666666666666666"));
-        var aci = new Aci(new Guid("11111111-1111-1111-1111-111111111111")).ToServiceId();
-        var pni = new Pni(new Guid("22222222-2222-2222-2222-222222222222")).ToServiceId();
-        (ServiceId Account, IdentityKey Key)[] accounts = [(aci, key), (pni, key), (pni, key)];
+        var newKey = IdentityFixtureKey((byte)'p');
+        var aci = new Aci(new Guid("9d0652a3-dcc3-4d11-975f-74d61598733f")).ToServiceId();
+        var pni = new Pni(new Guid("796abedb-ca4e-4f18-8803-1fde5b921f9f")).ToServiceId();
+        var another = new Aci(new Guid("38381c3b-2606-4ca7-9310-7cb927f2ab4a")).ToServiceId();
+        (ServiceId Account, IdentityKey Key)[] accounts = [(aci, IdentityFixtureKey(1)), (pni, IdentityFixtureKey(2)), (another, IdentityFixtureKey(3))];
+        string[] fingerprints = ["06b34ba4", "18e55486", "00078fd2"];
         var replies = new List<KeysRpc.CheckIdentityKeyResponse>
         {
-            new() { Matched = new Empty() },
-            new() { IdentityKey = ByteString.CopyFrom(newKey.Serialize()) },
             new() { TargetNotFound = new() },
+            new() { IdentityKey = ByteString.CopyFrom(newKey.Serialize()) },
+            new() { Matched = new Empty() },
         };
         switch (scenario)
         {
             case "extra":
-                replies.Add(replies[0]);
+                replies.Add(replies[2]);
                 break;
             case "short":
                 replies.RemoveAt(2);
@@ -321,28 +322,39 @@ public sealed class SignalGrpcTests
                 replies[1].ClearResponse();
                 break;
             case "malformed-key":
-                replies[1].IdentityKey = ByteString.CopyFromUtf8("bad");
+                replies[1].IdentityKey = ByteString.CopyFromUtf8("oops");
+                break;
+            case "no requests":
+                accounts = [];
+                fingerprints = [];
+                replies.Clear();
                 break;
         }
 
-        using var transport = new HttpMessageInvoker(new IdentityCheckHandler(accounts, replies));
+        using var transport = new HttpMessageInvoker(new IdentityCheckHandler(accounts, replies, fingerprints));
         using var client = new SignalGrpcClient(new Uri("https://localhost"), transport,
-            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+            new Dictionary<string, string> { ["authorization"] = "Basic dGVzdDp0ZXN0" }, new SignalNetworkOptions(), ownsTransport: false);
         var result = new List<IdentityKeyCheckResult>();
-        if (scenario == "valid")
+        var (expectedCount, failure) = scenario switch
         {
+            "valid" => (3, (string?)null),
+            "extra" => (3, "Received more identity key responses than requests."),
+            "short" => (2, "Received fewer identity key responses than requests."),
+            "empty" => (1, "Missing identity key check result."),
+            "malformed-key" => (1, "Invalid identity key in the check response."),
+            _ => (0, null),
+        };
+        if (failure is null)
             await ReadAsync();
-            CollectionAssert.AreEqual(new IdentityKeyCheckResult[]
-            {
-                new(aci, IdentityKeyCheckOutcome.Matched),
-                new(pni, IdentityKeyCheckOutcome.NewKey, newKey),
-                new(pni, IdentityKeyCheckOutcome.AccountNotFound),
-            }, result);
-        }
         else
-        {
-            await Assert.ThrowsExactlyAsync<InvalidDataException>(ReadAsync);
-        }
+            Assert.AreEqual(failure, (await Assert.ThrowsExactlyAsync<InvalidDataException>(ReadAsync)).Message);
+        IdentityKeyCheckResult[] expected =
+        [
+            new(aci, IdentityKeyCheckOutcome.AccountNotFound),
+            new(pni, IdentityKeyCheckOutcome.NewKey, newKey),
+            new(another, IdentityKeyCheckOutcome.Matched),
+        ];
+        CollectionAssert.AreEqual(expected[..expectedCount], result);
 
         async Task ReadAsync()
         {
@@ -351,23 +363,98 @@ public sealed class SignalGrpcTests
         }
     }
 
+    /// <summary>Pairs each verified response with its account and preserves the first terminal stream error.</summary>
+    [TestMethod]
+    [DataRow(0, 0, "success", 0)]
+    [DataRow(3, 3, "success", 3)]
+    [DataRow(2, 4, "extra", 2)]
+    [DataRow(5, 3, "missing", 3)]
+    [DataRow(3, 3, "malformed", 1)]
+    [DataRow(1, 1, "service", 1)]
+    [DataRow(2, 1, "service", 1)]
+    [DataRow(3, 1, "service", 1)]
+    public async Task OriginalIdentityKeyStreamPairing(int accountCount, int replyCount, string scenario, int accepted)
+    {
+        var key = IdentityFixtureKey(1);
+        var accounts = Enumerable.Range(1, accountCount).Select(i =>
+            (new Aci(new Guid(i, 0, 0, new byte[8])).ToServiceId(), key)).ToArray();
+        var replies = Enumerable.Range(0, replyCount).Select(i => scenario == "malformed" && i == 1
+            ? new KeysRpc.CheckIdentityKeyResponse() : new KeysRpc.CheckIdentityKeyResponse { Matched = new Empty() }).ToList();
+        using var transport = new HttpMessageInvoker(new IdentityCheckHandler(accounts, replies,
+            statusDetails: scenario == "service" ? IdentityServiceErrorDetails() : null));
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), transport,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        await using var results = client.CheckIdentityKeysAsync(accounts).GetAsyncEnumerator();
+        for (int i = 0; i < accepted; i++)
+        {
+            Assert.IsTrue(await results.MoveNextAsync());
+            Assert.AreEqual(new IdentityKeyCheckResult(accounts[i].Item1, IdentityKeyCheckOutcome.Matched), results.Current);
+        }
+        if (scenario == "success")
+            Assert.IsFalse(await results.MoveNextAsync());
+        else if (scenario == "service")
+        {
+            var failure = await Assert.ThrowsExactlyAsync<SignalGrpcException>(() => results.MoveNextAsync().AsTask());
+            Assert.AreEqual(ChatFailureKind.ServerSideError, failure.Kind);
+        }
+        else
+        {
+            string expected = scenario switch
+            {
+                "extra" => "Received more identity key responses than requests.",
+                "missing" => "Received fewer identity key responses than requests.",
+                _ => "Missing identity key check result.",
+            };
+            Assert.AreEqual(expected, (await Assert.ThrowsExactlyAsync<InvalidDataException>(() => results.MoveNextAsync().AsTask())).Message);
+        }
+    }
+
+    private static IdentityKey IdentityFixtureKey(byte fill) =>
+        IdentityKey.Deserialize([0x05, .. Enumerable.Repeat(fill, 32)]);
+
+    private static string IdentityServiceErrorDetails()
+    {
+        using var metadata = new MemoryStream();
+        using (var fields = new CodedOutputStream(metadata, leaveOpen: true))
+        {
+            fields.WriteTag(1, WireFormat.WireType.LengthDelimited);
+            fields.WriteString("UNAVAILABLE");
+            fields.WriteTag(2, WireFormat.WireType.LengthDelimited);
+            fields.WriteString("grpc.chat.signal.org");
+        }
+        var detail = new Any { TypeUrl = "type.googleapis.com/google.rpc.ErrorInfo", Value = ByteString.CopyFrom(metadata.ToArray()) };
+        using var status = new MemoryStream();
+        using (var fields = new CodedOutputStream(status, leaveOpen: true))
+        {
+            fields.WriteTag(1, WireFormat.WireType.Varint);
+            fields.WriteInt32(14);
+            fields.WriteTag(3, WireFormat.WireType.LengthDelimited);
+            fields.WriteMessage(detail);
+        }
+        return Convert.ToBase64String(status.ToArray());
+    }
+
     private sealed class IdentityCheckHandler((ServiceId Account, IdentityKey Key)[] accounts,
-        List<KeysRpc.CheckIdentityKeyResponse> replies) : HttpMessageHandler
+        List<KeysRpc.CheckIdentityKeyResponse> replies, string[]? fingerprints = null, string? statusDetails = null) : HttpMessageHandler
     {
         /// <inheritdoc/>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Assert.AreEqual("/org.signal.chat.keys.KeysAnonymous/CheckIdentityKeys", request.RequestUri!.AbsolutePath);
+            Assert.IsNull(request.Headers.Authorization);
             byte[] requests = await request.Content!.ReadAsByteArrayAsync(token);
             int offset = 0;
+            int index = 0;
             foreach (var (account, key) in accounts)
             {
                 Assert.AreEqual(0, requests[offset]);
                 int length = BinaryPrimitives.ReadInt32BigEndian(requests.AsSpan(offset + 1));
                 var fingerprint = KeysRpc.CheckIdentityKeyRequest.Parser.ParseFrom(requests.AsSpan(offset + 5, length));
                 Assert.AreEqual(ChatConnection.ToGrpcServiceId(account), fingerprint.TargetIdentifier);
-                CollectionAssert.AreEqual(SHA256.HashData(key.Serialize())[..4], fingerprint.Fingerprint.ToByteArray());
+                byte[] expected = fingerprints is null ? SHA256.HashData(key.Serialize())[..4] : Convert.FromHexString(fingerprints[index]);
+                CollectionAssert.AreEqual(expected, fingerprint.Fingerprint.ToByteArray());
                 offset += length + 5;
+                index++;
             }
             Assert.AreEqual(requests.Length, offset);
 
@@ -382,7 +469,9 @@ public sealed class SignalGrpcTests
             }
             var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body.ToArray()) };
             response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
-            response.TrailingHeaders.Add("grpc-status", "0");
+            response.TrailingHeaders.Add("grpc-status", statusDetails is null ? "0" : "14");
+            if (statusDetails is not null)
+                response.TrailingHeaders.Add("grpc-status-details-bin", statusDetails);
             return response;
         }
     }

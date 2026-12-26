@@ -199,16 +199,16 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_pre_key_count` | open | Body comparison pending. |
-| `test_set_one_time_ec_pre_keys` | open | Body comparison pending. |
-| `test_set_one_time_kem_pre_keys` | open | Body comparison pending. |
-| `test_set_signed_ec_pre_key` | open | Body comparison pending. |
-| `test_set_last_resort_kem_pre_key` | open | Body comparison pending. |
-| `test_get_pre_keys` | open | Body comparison pending. |
-| `test_auth_get_pre_keys` | open | Body comparison pending. |
-| `test_get_pre_keys_grpc_error` | open | Body comparison pending. |
-| `test_check_identity_keys` | open | Body comparison pending. |
-| `test_pair_up` | open | Body comparison pending. |
+| `test_get_pre_key_count` | ported | `SignalGrpcPreKeyReferenceTests.OriginalPreKeyCounts` checks zero and distinct counts for the requested identity type. |
+| `test_set_one_time_ec_pre_keys` | ported | `SignalGrpcPreKeyReferenceTests.OriginalOneTimePreKeyUpload` checks one ACI curve key and three PNI curve keys with exact IDs and bytes. |
+| `test_set_one_time_kem_pre_keys` | ported | `SignalGrpcPreKeyReferenceTests.OriginalOneTimePreKeyUpload` checks one ACI KEM key and three PNI KEM keys with exact IDs, bytes and signatures. |
+| `test_set_signed_ec_pre_key` | ported | `SignalGrpcPreKeyReferenceTests.OriginalSignedPreKeyUpload` checks the signed curve prekey request with both identity types. |
+| `test_set_last_resort_kem_pre_key` | ported | `SignalGrpcPreKeyReferenceTests.OriginalSignedPreKeyUpload` checks the last-resort KEM prekey request with both identity types. |
+| `test_get_pre_keys` | ported | `SignalGrpcPreKeyReferenceTests.OriginalFetchPreKeys` checks all common response fixtures through the anonymous route and the three original anonymous authorization cases. |
+| `test_auth_get_pre_keys` | ported | `SignalGrpcPreKeyReferenceTests.OriginalFetchPreKeys` checks all common response fixtures and the authenticated gRPC route. |
+| `test_get_pre_keys_grpc_error` | ported | `SignalGrpcPreKeyReferenceTests.OriginalFetchPreKeys` checks status 13 and the transport failure classification. |
+| `test_check_identity_keys` | ported | `SignalGrpcTests.IdentityKeyResults` checks the exact ACI and PNI inputs, fingerprints and all six stream cases through the client. |
+| `test_pair_up` | covered | `SignalGrpcTests.OriginalIdentityKeyStreamPairing` checks the eight original input, output and first-error patterns. The managed async enumerator surfaces exceptions as terminal outcomes. Further Rust Result elements after an error have no counterpart in that enumerator. |
 
 ### `rust/net/chat/src/grpc/keytrans.rs`
 
