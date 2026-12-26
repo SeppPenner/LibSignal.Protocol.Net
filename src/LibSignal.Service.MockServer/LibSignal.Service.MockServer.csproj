@@ -8,6 +8,7 @@
     <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="LibSignal.Protocol.Net.Tests" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../LibSignal.Protocol.Net/LibSignal.Protocol.Net.csproj" />
   </ItemGroup>

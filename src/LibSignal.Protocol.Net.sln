@@ -11,6 +11,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LibSignal.Protocol.Net.Inte
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LibSignal.Service.MockServer", "LibSignal.Service.MockServer\LibSignal.Service.MockServer.csproj", "{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SignalConsoleClient", "..\examples\SignalConsoleClient\SignalConsoleClient.csproj", "{228839D6-1C1A-49C2-AEA1-57B8EB6DF13E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -33,6 +35,10 @@ Global
 		{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{751FC49D-1CA1-4AF5-A278-1FDFD25AAD74}.Release|Any CPU.Build.0 = Release|Any CPU
+		{228839D6-1C1A-49C2-AEA1-57B8EB6DF13E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{228839D6-1C1A-49C2-AEA1-57B8EB6DF13E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{228839D6-1C1A-49C2-AEA1-57B8EB6DF13E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{228839D6-1C1A-49C2-AEA1-57B8EB6DF13E}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

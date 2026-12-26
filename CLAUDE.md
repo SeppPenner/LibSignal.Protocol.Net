@@ -17,6 +17,7 @@ LibSignal.Protocol.Net is an unofficial C# port of the official Rust libsignal v
 - `LibSignal.Service` contains the Signal-Android service layer in the existing `LibSignal.Protocol.Net` assembly and NuGet package. Its generated schemas use `LibSignal.Service.Proto` and its subnamespaces so their types can coexist with the Rust libsignal schemas. Service code uses `LibSignal.Net` for libsignal-net calls.
 - `LibSignal.Media` contains the managed media sanitizers in the same assembly and package. Preserve the MIT notices for the sanitizer crates pinned in upstream libsignal's Cargo.lock.
 - `src/LibSignal.Protocol.Net.Tests` contains MSTest test vectors and ports of upstream tests. `src/LibSignal.Protocol.Net.InteropTests` tests the library against official libsignal. Both target `net11.0`.
+- `src/LibSignal.Service.MockServer` is the non-packable loopback service used by the Stage 10 tests and `examples/SignalConsoleClient`. The console app builds its clients using the public library API.
 
 The runtime dependencies are `curve25519-dotnet` for Curve25519 arithmetic, `Google.Protobuf` for wire and storage serialization, `BouncyCastle.Cryptography` for AES-256-GCM-SIV, Argon2, BLAKE2b and offline CRL verification, and `System.Formats.Cbor` for Nitro evidence. The build uses `Microsoft.SourceLink.GitHub` and `GitVersion.MsBuild`. Libsodium is a test-only dependency.
 
@@ -27,6 +28,7 @@ npm ci --prefix interop
 dotnet build src/LibSignal.Protocol.Net.sln
 dotnet build src/LibSignal.Protocol.Net.sln -c Release
 dotnet test src/LibSignal.Protocol.Net.sln
+dotnet run --project examples/SignalConsoleClient
 ```
 
 - Keep the two library target frameworks and use the newer target for both test projects.
@@ -37,6 +39,8 @@ dotnet test src/LibSignal.Protocol.Net.sln
 - Report actual test results. Keep the official acceptance tests enabled.
 - Run `python tools/audit_upstream_tests.py <reference directory> --check` after reviewing the upstream function ledger. Update evidence only after comparing test bodies and checking all parameters.
 - Keep network tests local. Use loopback servers with a test root supplied through `SignalTlsPolicy`, or replay recorded data at its recorded verification time.
+- Keep Stage 10 client scenarios on the public API and the mock's actual HTTPS, HTTP/2 or WebSocket endpoints. Assert decrypted content and relevant server state. Keep local Noise responder keys and recorded transparency proofs scoped to their fixtures.
+- Pass the pointer's incremental MAC through the normal attachment retrieval path. Persist the account-level SVR2 exposure session before sending the exposure request.
 - Drive DNS, connection scheduling and backup timing tests with `TimeProvider`. Seed property test inputs explicitly and use the operating system CSPRNG in production.
 
 ### Interop oracle

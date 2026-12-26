@@ -111,8 +111,9 @@ public sealed partial class LocalSignalClientTests
         Assert.AreNotEqual(original, SafetyNumber(alice, bobId, fresh));
         await alice.Stores.AciStore.ArchiveSessionAsync(bobAddress);
         var message = new SignalServiceDataMessage { Timestamp = timestamp + 2, Body = "Verified again" };
-        Assert.IsInstanceOfType<SendMessageResult.Failure>(
+        var rejected = Assert.IsInstanceOfType<SendMessageResult.Failure>(
             await alice.Sender.SendDataAsync(bobId, message, cancellationToken: token));
+        Assert.AreEqual(SendMessageResult.FailureKind.Identity, rejected.Reason);
         Assert.AreEqual(0, server.PendingDeliveries(bobId, replacement.Device));
         Assert.AreEqual(IdentityChange.ReplacedExisting, await alice.Stores.AciStore.SaveIdentityAsync(bobAddress, fresh));
         Assert.IsInstanceOfType<SendMessageResult.Success>(

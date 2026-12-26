@@ -11,6 +11,10 @@ Change history
 
   Add account registration and linking workflows, device-name encryption, prekey refresh, number-change preparation, and helpers for username links, encrypted profiles, contact discovery and PIN recovery.
 
+  Exercise complete client workflows against a local HTTPS and WebSocket mock. Add a console example that registers accounts, links a device, sends messages, transfers an attachment and sends a Groups v2 sender-key message.
+
+  Allow pinned gRPC and enclave connections to custom endpoints. Verify incremental attachment MACs during service retrieval and save the account-level SVR2 backup session before exposure.
+
   Match the legacy WebSocket registration payloads, preserve session state from error replies, and generate temporary signed phone identity keys for numberless recovery. Require a recovery password for numberless registration and recovery. Start the registration request deadline after establishing the connection.
 
   Add service result observers that follow transformations and a fetch wrapper that preserves application failures as result values.

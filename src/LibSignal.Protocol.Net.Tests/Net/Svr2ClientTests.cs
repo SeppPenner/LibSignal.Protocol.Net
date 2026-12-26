@@ -14,6 +14,7 @@ using Google.Protobuf;
 using LibSignal.AccountKeys;
 using LibSignal.Net;
 using LibSignal.Net.Proto.Svr2;
+using LibSignal.Service.MockServer;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Kind = LibSignal.Net.Proto.Svr2.Request.InnerOneofCase;
 
@@ -409,8 +410,8 @@ public sealed class Svr2ClientTests
 
     private sealed class Svr2Fake : ISvr2Protocol
     {
+        private readonly LocalSvr2Backup backup = new();
         private ByteString? stored;
-        private bool exposed;
 
         internal List<Kind> Requests { get; } = [];
         internal bool FailExpose { get; set; }
@@ -418,30 +419,20 @@ public sealed class Svr2ClientTests
         internal Response Reply(Request request)
         {
             Requests.Add(request.InnerCase);
-            switch (request.InnerCase)
+            if (request.InnerCase == Kind.Backup)
             {
-                case Kind.Backup:
-                    CollectionAssert.AreEqual(Pin, request.Backup.Pin.ToByteArray());
-                    Assert.AreEqual(5u, request.Backup.MaxTries);
-                    stored = request.Backup.Data;
-                    return new Response { Backup = new BackupResponse { Status = BackupResponse.Types.Status.Ok } };
-                case Kind.Expose:
-                    if (FailExpose)
-                        throw new IOException("Fake transport interrupted after upload.");
-                    Assert.AreEqual(stored, request.Expose.Data);
-                    exposed = true;
-                    return new Response { Expose = new ExposeResponse { Status = ExposeResponse.Types.Status.Ok } };
-                case Kind.Restore:
-                    return new Response { Restore = exposed
-                        ? new RestoreResponse { Status = RestoreResponse.Types.Status.Ok, Tries = 5, Data = stored }
-                        : new RestoreResponse { Status = RestoreResponse.Types.Status.Missing } };
-                case Kind.Delete:
-                    exposed = false;
-                    stored = null;
-                    return new Response { Delete = new DeleteResponse() };
-                default:
-                    throw new AssertFailedException("Unexpected SVR2 fake request.");
+                CollectionAssert.AreEqual(Pin, request.Backup.Pin.ToByteArray());
+                Assert.AreEqual(5u, request.Backup.MaxTries);
+                stored = request.Backup.Data;
             }
+            if (request.InnerCase == Kind.Expose)
+            {
+                if (FailExpose)
+                    throw new IOException("Fake transport interrupted after upload.");
+                Assert.AreEqual(stored, request.Expose.Data);
+            }
+            Assert.IsTrue(request.InnerCase is Kind.Backup or Kind.Expose or Kind.Restore or Kind.Delete);
+            return backup.Reply(request);
         }
 
         /// <inheritdoc/>

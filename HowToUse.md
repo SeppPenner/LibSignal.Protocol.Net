@@ -2,6 +2,61 @@
 
 Use `LibSignal.Core` for addresses and Curve25519 keys, and `LibSignal.Protocol` for sessions, sender keys, sealed sender and safety numbers. The protocol API takes asynchronous stores. `InMemoryProtocolStore` implements the store interfaces for local use and testing.
 
+## Building a client
+
+Run `dotnet run --project examples/SignalConsoleClient` to see registration,
+desktop linking, bidirectional messaging, a sent transcript, attachment
+verification and a group send over local HTTPS and WebSocket. The example uses
+the public library API with in-memory stores and starts a fresh mock on each run.
+
+### Transport and features
+
+| Workflow | Library entry points |
+|---|---|
+| Verify a phone number and create an account | `ServiceRegistrationSession`, `RegistrationApiV2`, `PreparedPhoneRegistration` |
+| Connect to chat and its service endpoints | `SignalNetwork`, `SignalWebSocket`, `PushServiceSocket`, `SignalGrpcClient` |
+| Maintain protocol keys | `KeysApi`, `PreKeyRefreshService` |
+| Link and manage a device | `ProvisioningSocket`, `PreparedDeviceLink`, `LinkDeviceApi` |
+| Send, decrypt and acknowledge deliveries | `SignalServiceMessageSender`, `SignalServiceMessageReceiver`, `ChatIncomingMessage` |
+| Send attachments or sync contacts | `AttachmentUploader`, `CdnUploads`, `DeviceContactsWriter`, `DeviceContactsReader` |
+| Read and change groups | `GroupsV2Service`, `GroupsV2Operations`, `DecryptedGroupUtil` |
+| Manage profiles, usernames, contact discovery and PIN recovery | `SignalServiceAccountManager`, `ProfileService`, `UsernameApi`, `CdsiV2Service`, `SecureValueRecoveryV2` |
+| Sync settings and records | `StorageService`, `SignalStorageManifest`, `SignalStorageRecord` |
+| Validate transparency proofs and backups | `ChatKeyTransparency`, `MessageBackup`, `BackupContainer`, `BackupJsonExporter` |
+
+Use the staging or production `SignalEnvironment` for the corresponding service
+authorities and trust policies. For a private fixture, pass the mock root through
+`SignalTlsPolicy.FromRoots` and configure each client with the loopback authority.
+The mock binds only to loopback. Its enclave responder keys are pinned separately
+from the TLS root. Its replayed key transparency response uses the captured
+verification time and the corresponding Signal verification keys.
+
+### Persistence and threading
+
+Implement `ISignalServiceDataStore` to provide a per-identity
+`ISignalServiceAccountDataStore` for the ACI and optional PNI. Persist the
+identity keys, registration IDs, remote identity decisions, one-time and
+repeated-use prekeys, sessions, sender keys and sender-key distribution state.
+Implement `IPreKeyRefreshStateStore` for the counters and rotation metadata.
+Store the device credentials, account entropy and profile key separately from
+conversation data. Use protected storage for secrets and retain the original
+outgoing content and timestamp for `ResendForRetryAsync`.
+
+Share one account store instance between the sender and receiver, or give them
+the same `ISignalSessionLock` when you supply separate store adapters. Run one
+delivery reader per authenticated connection. Commit the decrypted message or
+sync update to the application database before calling its acknowledgement.
+Persist CDSI tokens in the supplied callback before acknowledgement. Persist
+the SVR2 exposure session in the PIN backup callback so it can be resumed
+after a restart.
+
+The application owns the durable inbox and outbox, attachment cache, storage
+conflict resolution, group state, identity approval, notification policy and
+the UI. Route network and crypto work off the UI thread, marshal application
+state updates to the UI dispatcher, and cancel background readers during
+shutdown. Use the same stores across reconnects and handle prekey rotation,
+device changes, message retry and disappearing-message expiry as background work.
+
 ## Read Signal service protobufs
 
 Use the service protobufs to encode and decode messages using the Signal-Android v8.40.2 schema. Google.Protobuf retains unknown fields when a parsed message is serialized again.

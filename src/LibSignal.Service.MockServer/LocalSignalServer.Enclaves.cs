@@ -4,7 +4,6 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using Google.Protobuf;
 using LibSignal.Attest;
-using LibSignal.Attest.Noise;
 using LibSignal.Core;
 using LibSignal.Net.Proto.Cdsi;
 using LibSignal.Net.Proto.Svr2;
@@ -16,12 +15,12 @@ namespace LibSignal.Service.MockServer;
 
 public sealed partial class LocalSignalServer
 {
-    private readonly PrivateKey enclaveKey = PrivateKey.Generate();
-    private readonly Dictionary<Account, SvrBackup> backups = [];
+    private readonly LocalEnclaveResponder enclave = new();
+    private readonly Dictionary<Account, LocalSvr2Backup> backups = [];
     private int completedDiscoveries;
 
     /// <summary>The out-of-band public key used to authenticate the local enclave responder.</summary>
-    public byte[] EnclavePublicKey => enclaveKey.GetPublicKey().GetPublicKeyBytes();
+    public byte[] EnclavePublicKey => enclave.PublicKey;
 
     /// <summary>The local identifier that scopes PIN hashing for the SVR2 fake.</summary>
     public const ulong SvrGroupId = 1;
@@ -36,7 +35,7 @@ public sealed partial class LocalSignalServer
     public bool HasExposedBackup(ServiceId account)
     {
         lock (gate)
-            return backups.GetValueOrDefault(accounts[account.ToString()])?.Exposed == true;
+            return backups.GetValueOrDefault(accounts[account.ToString()])?.IsExposed == true;
     }
 
     private static Reply EnclaveAuthorization(Device? device, bool cdsi) => device is null ? new(401)
@@ -73,15 +72,13 @@ public sealed partial class LocalSignalServer
             byte[]? initial = await ReadPacketAsync(socket, token);
             if (initial is null)
                 return;
-            using var handshake = new NoiseHandshake(NoisePattern.NkHfs, false, enclaveKey.Serialize());
-            if (handshake.Read(initial).Length != 0)
-                return;
-            await SendPacketAsync(socket, handshake.Write([]), token);
-            using var connection = handshake.Complete();
+            var (connection, response) = enclave.Accept(initial);
+            using var channel = connection;
+            await SendPacketAsync(socket, response, token);
             if (cdsi)
-                await DiscoverAsync(socket, connection, token);
+                await DiscoverAsync(socket, channel, token);
             else
-                await HandleBackupAsync(socket, connection, account, token);
+                await HandleBackupAsync(socket, channel, account, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -152,39 +149,12 @@ public sealed partial class LocalSignalServer
             var request = SvrRequest.Parser.ParseFrom(connection.Receive(packet));
             Response response;
             lock (gate)
-                response = BackupResponseFor(account, request);
+            {
+                if (!backups.TryGetValue(account, out var backup))
+                    backups[account] = backup = new();
+                response = backup.Reply(request);
+            }
             await SendEnclaveMessageAsync(socket, connection, response, token);
-        }
-    }
-
-    private Response BackupResponseFor(Account account, SvrRequest request)
-    {
-        var record = backups.GetValueOrDefault(account);
-        switch (request.InnerCase)
-        {
-            case SvrRequest.InnerOneofCase.Backup:
-                var backup = request.Backup;
-                backups[account] = new(backup.Pin, backup.Data, backup.MaxTries);
-                return new() { Backup = new() { Status = BackupResponse.Types.Status.Ok } };
-            case SvrRequest.InnerOneofCase.Expose:
-                bool matches = record is not null && record.Data == request.Expose.Data;
-                if (matches)
-                    record!.Exposed = true;
-                return new() { Expose = new() { Status = matches ? ExposeResponse.Types.Status.Ok : ExposeResponse.Types.Status.Error } };
-            case SvrRequest.InnerOneofCase.Restore:
-                if (record is null || !record.Exposed || record.Tries == 0)
-                    return new() { Restore = new() { Status = RestoreResponse.Types.Status.Missing } };
-                if (!CryptographicOperations.FixedTimeEquals(record.Pin.Span, request.Restore.Pin.Span))
-                {
-                    record.Tries--;
-                    return new() { Restore = new() { Status = RestoreResponse.Types.Status.PinMismatch, Tries = record.Tries } };
-                }
-                return new() { Restore = new() { Status = RestoreResponse.Types.Status.Ok, Tries = record.Tries, Data = record.Data } };
-            case SvrRequest.InnerOneofCase.Delete:
-                backups.Remove(account);
-                return new() { Delete = new() };
-            default:
-                return new();
         }
     }
 
@@ -193,12 +163,4 @@ public sealed partial class LocalSignalServer
 
     private static ValueTask SendEnclaveMessageAsync(Socket socket, ClientConnection connection, IMessage message, CancellationToken token) =>
         SendPacketAsync(socket, connection.Send(message.ToByteArray()), token);
-
-    private sealed class SvrBackup(ByteString pin, ByteString data, uint tries)
-    {
-        internal ByteString Pin { get; } = pin;
-        internal ByteString Data { get; } = data;
-        internal uint Tries { get; set; } = tries;
-        internal bool Exposed { get; set; }
-    }
 }

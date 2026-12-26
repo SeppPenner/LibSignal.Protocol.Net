@@ -40,17 +40,16 @@ interop tests against the official library green, then commit and push to master
 | 9b | Service APIs on `LibSignal.Net` for account, prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration, linking, CDSI, SVR and archives | Signal-Android lib/libsignal-service and lib/network | Endpoint fixtures generated from public API methods, local TLS and gRPC services, and ported lifecycle and chunking scenarios | done |
 | 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | 2,649 unit cases and 84 interop cases per configuration against local fakes and the native oracle | done |
 | 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Production body review, function-level test reconciliation and the full local suite | done |
-| 10 | Local mock Signal server, end-to-end scenarios (register, link a second device, 1:1 and group messages, attachments, profiles, sync, storage service, contact discovery) and an example console client | - | end-to-end tests against the mock server, no real Signal servers | open |
+| 10 | Verify complete client workflows against a local Signal service and run the console client | Signal-Android service contracts and libsignal wire formats | Public API scenarios over loopback HTTPS, HTTP/2 and WebSocket | done |
 | 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
-| 10 | Verify complete client workflows against a local Signal service | Signal-Android service contracts and libsignal wire formats | Loopback HTTPS and WebSocket scenarios using the public C# API | open |
 
 ## Stage 10 verification
 
 The shared loopback server and public client test cover phone verification, account
 creation, ACI and PNI prekey uploads and counts, device bundles, delivery certificates,
 queued message delivery, and acknowledgements over pinned HTTPS and WebSocket.
-The direct-message scenario checks decrypted identified and sealed messages, a read
-receipt, typing, reaction, edit, remote delete, and disappearing timer update. The
+The direct-message scenario checks decrypted identified and sealed messages, read
+and delivery receipts, typing, reaction, edit, remote delete, and disappearing timer update. The
 server also parses multi-recipient sealed sender requests for fan-out.
 
 The linked-device scenario covers the provisioning WebSocket, one-use device
@@ -79,7 +78,16 @@ key transparency endpoint replays a recorded signed search at its recorded
 verification time. A received message is exported as encrypted backup frames
 and readable JSON, and a modified container fails validation.
 
-The console client and its usage guide are pending.
+Run `dotnet run --project examples/SignalConsoleClient` to register two accounts,
+link a desktop, exchange messages, transfer an attachment and send a group
+message using the same mock. See [Building a client](HowToUse.md#building-a-client).
+
+The fixture uses the verification code, CDN 3 attachment forms, CDN 0 avatar
+forms, a subset of group changes and a recorded transparency search needed for
+these workflows. Production SMS, push delivery, enclave attestation and
+transparency log operations are covered separately by service contract and
+recorded fixture tests where available. Application persistence, rendering,
+notification delivery and scheduling belong to the client application.
 
 ## Stage 3c verification
 

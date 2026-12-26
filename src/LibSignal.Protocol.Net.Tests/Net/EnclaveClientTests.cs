@@ -14,11 +14,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.Attest;
-using LibSignal.Attest.Noise;
 using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Net.Proto.Cdsi;
 using LibSignal.Service.Cds;
+using LibSignal.Service.MockServer;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.Protocol.Net.Tests.Net;
@@ -209,9 +209,8 @@ public sealed class EnclaveClientTests
 
     internal sealed class FakeTransport : IEnclaveTransport, IDisposable
     {
-        private readonly PrivateKey key = PrivateKey.Generate();
+        private readonly LocalEnclaveResponder responder = new();
         private readonly Queue<EnclaveFrame> queued = new();
-        private NoiseHandshake? handshake;
         private ClientConnection? server;
 
         internal Action<byte[], int>? Responses { get; set; }
@@ -220,11 +219,9 @@ public sealed class EnclaveClientTests
 
         internal Task<EnclaveConnection> ConnectAsync()
         {
-            byte[] publicKey = key.GetPublicKey().GetPublicKeyBytes();
-            handshake = new NoiseHandshake(NoisePattern.NkHfs, false, key.Serialize());
+            byte[] publicKey = responder.PublicKey;
             queued.Enqueue(new EnclaveFrame(WebSocketMessageType.Binary, publicKey));
-            return EnclaveConnection.ConnectAsync(this, evidence => new EnclaveHandshake(
-                new EnclaveClaims(evidence.ToArray(), null, null), NoisePattern.NkHfs));
+            return EnclaveConnection.ConnectAsync(this, evidence => EnclaveHandshake.StartWithPinnedKey(evidence.Span, publicKey));
         }
 
         internal void Enqueue(EnclaveFrame frame) => queued.Enqueue(frame);
@@ -238,9 +235,9 @@ public sealed class EnclaveClientTests
             cancellationToken.ThrowIfCancellationRequested();
             if (server is null)
             {
-                Assert.HasCount(0, handshake!.Read(message.Span));
-                queued.Enqueue(new EnclaveFrame(WebSocketMessageType.Binary, handshake.Write([])));
-                server = handshake.Complete();
+                var accepted = responder.Accept(message.Span);
+                queued.Enqueue(new EnclaveFrame(WebSocketMessageType.Binary, accepted.Reply));
+                server = accepted.Connection;
             }
             else
             {
@@ -259,7 +256,6 @@ public sealed class EnclaveClientTests
         /// <inheritdoc/>
         public void Dispose()
         {
-            handshake?.Dispose();
             server?.Dispose();
         }
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Buffers.Binary;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Google.Protobuf;
 using LibSignal.Core;
@@ -136,6 +138,8 @@ public sealed partial class LocalSignalServer
         }
         if (device is null)
             return new(401);
+        if (route is ["check"] && method == "POST")
+            return CheckRepeatedKeys(device, body);
         if (route.Length != 0)
             return new(404);
         var keys = Query(query, "identity") == "pni" ? device.Pni : device.Aci;
@@ -154,6 +158,29 @@ public sealed partial class LocalSignalServer
         if (TryValue(request, "pqPreKeys", out var kemBatch))
             ReplaceKeys(keys.Kem, kemBatch);
         return new(200);
+    }
+
+    private static Reply CheckRepeatedKeys(Device device, ByteString body)
+    {
+        using var json = ReadJson(body);
+        var request = json.RootElement;
+        var (identityKey, keys) = Field(request, "identityType") switch
+        {
+            "ACI" => (device.Account.AciKey, device.Aci),
+            "PNI" => (device.Account.PniKey, device.Pni),
+            _ => throw new FormatException("Unexpected identity type.")
+        };
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(Decode(identityKey));
+        Span<byte> id = stackalloc byte[sizeof(long)];
+        foreach (var key in new[] { keys.Signed, keys.LastResort })
+        {
+            BinaryPrimitives.WriteInt64BigEndian(id, key.GetProperty("keyId").GetInt32());
+            digest.AppendData(id);
+            digest.AppendData(Decode(Field(key, "publicKey")));
+        }
+        bool matches = CryptographicOperations.FixedTimeEquals(digest.GetHashAndReset(), Decode(Field(request, "digest")));
+        return new(matches ? 200 : 409);
     }
 
     private static void ReplaceKeys(Queue<JsonElement> keys, JsonElement batch)

@@ -55,6 +55,10 @@ public sealed partial class LocalSignalClientTests
         var counts = await bob.Keys.GetPreKeyCountsAsync(ServiceIdKind.Aci, token);
         Assert.AreEqual(100u, counts.Count);
         Assert.AreEqual(100u, counts.PqCount);
+        var bobStore = bob.Stores.AciStore;
+        await bob.Keys.CheckRepeatedUseKeysConsistencyAsync(ServiceIdKind.Aci,
+            (await bobStore.GetIdentityKeyPairAsync()).IdentityKey, (await bobStore.LoadSignedPreKeysAsync()).Single(),
+            (await bobStore.LoadLastResortKyberPreKeysAsync()).Single(), token);
 
         ulong timestamp = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Assert.IsInstanceOfType<SendMessageResult.Success>(
@@ -112,6 +116,16 @@ public sealed partial class LocalSignalClientTests
         Assert.IsTrue(timer.IsExpirationUpdate);
         Assert.AreEqual(120u, timer.ExpiresInSeconds);
         Assert.AreEqual(2u, timer.ExpireTimerVersion);
+        Assert.IsInstanceOfType<SendMessageResult.Success>(await alice.Sender.SendDataAsync(bob.Id,
+            new() { Timestamp = timestamp + 8, Body = "Sealed reply" }, new(Access: SealedSenderAccess.Unrestricted(alice.Certificate)), token));
+        var sealedReply = await bob.ReceiveAsync(token);
+        Assert.AreEqual("Sealed reply", sealedReply.Content.DataMessage.Body);
+        Assert.IsTrue(sealedReply.Metadata.EnvelopeMetadata.SealedSender);
+        Assert.IsInstanceOfType<SendMessageResult.Success>(await bob.Sender.SendReceiptAsync(alice.Id,
+            new(ReceiptMessage.Types.Type.Delivery, [timestamp + 8], timestamp + 9), cancellationToken: token));
+        var delivered = (await alice.ReceiveAsync(token)).Content.ReceiptMessage;
+        Assert.AreEqual(ReceiptMessage.Types.Type.Delivery, delivered.Type);
+        CollectionAssert.AreEqual(new[] { timestamp + 8 }, delivered.Timestamp);
         Assert.AreEqual(0, server.PendingDeliveries(alice.Id, alice.Device));
         Assert.AreEqual(0, server.PendingDeliveries(bob.Id, bob.Device));
     }
