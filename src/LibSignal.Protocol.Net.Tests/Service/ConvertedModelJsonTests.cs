@@ -44,7 +44,7 @@ public sealed class ConvertedModelJsonTests
         string kemPublic = Encode(kem.PublicKey.Serialize());
         string identityEncoded = Encode(identity.Serialize());
         const string signatureEncoded = "AQIDBAU";
-        const string keysPath = "/v2/keys/" + AccountId + "/1";
+        const string keysPath = "/v2/keys/" + AccountId + "/*";
 
         using var fake = new LocalSignalWebSocket();
         await using var authenticated = ServiceTransportTests.OpenChat(fake, true);
@@ -70,7 +70,8 @@ public sealed class ConvertedModelJsonTests
             new SignedPreKeyRecord(2, new Timestamp(0), ec, signature), [new PreKeyRecord(1, ec)],
             new KyberPreKeyRecord(3, new Timestamp(0), kem, signature), [new KyberPreKeyRecord(4, new Timestamp(0), kem, signature)]),
             fake.Token);
-        var result = await api.GetPreKeyAsync(ServiceId.Parse(AccountId)!.Value, new DeviceId(1), fake.Token);
+        var bundles = await api.GetPreKeysAsync(ServiceId.Parse(AccountId)!.Value, new DeviceId(1), cancellationToken: fake.Token);
+        var result = bundles.Single();
         Assert.AreEqual(identity, result.IdentityKey);
         Assert.AreEqual(new DeviceId(1), result.DeviceId);
         Assert.AreEqual(1234u, result.RegistrationId);

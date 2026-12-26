@@ -2272,17 +2272,17 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `preKeyState` | open | Body comparison pending. |
-| `preKeyResponse` | open | Body comparison pending. |
-| `changePhoneNumberRequest` | open | Body comparison pending. |
-| `signalServiceProfile` | open | Body comparison pending. |
-| `subscriptionsConfiguration` | open | Body comparison pending. |
-| `donationIntentResult` | open | Body comparison pending. |
-| `identityCheckRequest` | open | Body comparison pending. |
-| `identityCheckResponse` | open | Body comparison pending. |
-| `registrationLockFailure` | open | Body comparison pending. |
-| `authCredentials` | open | Body comparison pending. |
-| `singleArgumentConstructorsBindByName` | open | Body comparison pending. |
+| `preKeyState` | covered | `ConvertedModelJsonTests.LegacyPreKeyJson` compares the complete JSON request with the original four prekey sets, IDs and unpadded public key and signature strings. |
+| `preKeyResponse` | ported | `ConvertedModelJsonTests.LegacyPreKeyJson` reads the exact one-device JSON, requires exactly one decoded bundle and checks the identity, device, registration and all three key fields. |
+| `changePhoneNumberRequest` | covered | `ConvertedModelJsonTests.NumberChangeJson` checks all original JSON fields, key encodings, credentials, device IDs and registration ID. The managed model Base64-encodes the message bytes, while the Kotlin JSON fixture copies a preformatted string. |
+| `signalServiceProfile` | covered | `ConvertedModelJsonTests.ProfileJson` uses the original JSON and checks the service UUID, payment bytes, unrestricted access, four named capability values and both badge fields. |
+| `subscriptionsConfiguration` | covered | `ConvertedModelJsonTests.SubscriptionConfigurationAndIntentJson` compares both payment methods, the badge ID, free media duration and configured Play product. |
+| `donationIntentResult` | covered | `ConvertedModelJsonTests.SubscriptionConfigurationAndIntentJson` decodes the exact Stripe intent identifier and client secret. |
+| `identityCheckRequest` | covered | `ChatServiceEndpointTests.Endpoint` checks the complete elements request, original UUID and fingerprint computed from the fixture identity key. |
+| `identityCheckResponse` | covered | `ChatServiceEndpointTests.Endpoint` decodes the one-element reply and confirms the returned identity key under the exact UUID. |
+| `registrationLockFailure` | covered | `ConvertedModelJsonTests.RegistrationLockAndAuthorizationJson` checks the original 423 payload length and remaining duration, both credential usernames and missing SVR3 credentials. |
+| `authCredentials` | covered | `ConvertedModelJsonTests.RegistrationLockAndAuthorizationJson` round-trips the exact username and password JSON and checks the computed Basic header. |
+| `singleArgumentConstructorsBindByName` | covered | `ConvertedModelJsonTests.SingleFieldPaymentsJson` checks the exact Stripe client secret and derived ID. The receipt endpoint binds the original four-byte response value and reports a typed malformed-response failure when credential decoding fails. |
 
 ### `Android src/test/java/org/whispersystems/signalservice/api/kbs/MasterKeyTest.java`
 
