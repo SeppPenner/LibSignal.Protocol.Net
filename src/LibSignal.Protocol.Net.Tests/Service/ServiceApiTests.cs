@@ -466,6 +466,61 @@ public sealed class ServiceApiTests
         await server;
     }
 
+    /// <summary>Exposes a matching Android session without uploading again, and replaces incomplete or changed sessions.</summary>
+    [TestMethod]
+    [DataRow(true, false, false)]
+    [DataRow(false, false, false)]
+    [DataRow(true, true, false)]
+    [DataRow(true, false, true)]
+    public async Task AndroidSvr2PinChange(bool uploaded, bool changePin, bool changeKey)
+    {
+        using var remote = new LocalSignalWebSocket();
+        await using var authenticated = ServiceTransportTests.OpenChat(remote, true);
+        const string pin = "  1234  ";
+        var key = new SvrKey(Enumerable.Repeat((byte)23, 32).ToArray());
+        var storedKey = changeKey ? new SvrKey(new byte[32]) : key;
+        var hash = PinHash.Create("1234"u8, PinHash.MakeSalt("svr", 42));
+        bool matches = uploaded && !changePin && !changeKey;
+        var enclave = new Svr2Fake(false, matches ? hash.EncodeMasterKey(key) : null);
+        var service = new SecureValueRecoveryV2(authenticated, 42, (credentials, _) =>
+        {
+            Assert.AreEqual("svr", credentials.Username);
+            Assert.AreEqual("access-token", credentials.Password);
+            return Task.FromResult<ISvr2Protocol>(enclave);
+        });
+        Task server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            await RequestAsync(peer, "GET", "/v2/svr/auth", 200, """{"username":"svr","password":"access-token"}""", token);
+        });
+        string stored = $$"""
+            {"user_pin":"{{(changePin ? "5678" : pin)}}","master_key":"{{Convert.ToBase64String(storedKey.Serialize())}}","setup_complete":{{(uploaded ? "true" : "false")}}}
+            """;
+        var session = await service.ResumeLegacyPinChangeAsync(pin, key, stored, remote.Token);
+        Assert.IsTrue(session.IsComplete);
+        Assert.AreEqual(matches ? 1 : 2, enclave.Requests);
+        await server;
+    }
+
+    /// <summary>Retains the saved SVR3 share set only when the PIN and key match.</summary>
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public void AndroidSvr3PinChange(bool changePin, bool changeKey)
+    {
+        var key = new SvrKey(new byte[32]);
+        var savedKey = changeKey ? new SvrKey(Enumerable.Repeat((byte)23, 32).ToArray()) : key;
+        string encoded = Convert.ToBase64String(key.Serialize());
+        string stored = $$"""{"userPin":"{{(changePin ? "3456" : "1234")}}","masterKey":"{{Convert.ToBase64String(savedKey.Serialize())}}","shareSet":"AQI"}""";
+        var session = Svr3PinChangeSession.Resume("1234", key, stored);
+        using var state = System.Text.Json.JsonDocument.Parse(session.Serialize());
+        Assert.AreEqual("1234", state.RootElement.GetProperty("userPin").GetString());
+        Assert.AreEqual(encoded, state.RootElement.GetProperty("masterKey").GetString());
+        Assert.AreEqual(changePin || changeKey ? null : "AQI", state.RootElement.GetProperty("shareSet").GetString());
+        Assert.ThrowsExactly<NotSupportedException>(session.Execute);
+    }
+
     /// <summary>Checks signed CDN requests, a partial download, and both resumable upload dialects.</summary>
     [TestMethod]
     [DataRow(2)]
@@ -684,9 +739,9 @@ public sealed class ServiceApiTests
             await stream.WriteAsync(result.Body, token);
         });
 
-    private sealed class Svr2Fake(bool failFirstExposure) : ISvr2Protocol
+    private sealed class Svr2Fake(bool failFirstExposure, byte[]? uploaded = null) : ISvr2Protocol
     {
-        private ByteString? encrypted;
+        private ByteString? encrypted = uploaded is null ? null : ByteString.CopyFrom(uploaded);
         private ByteString? accessKey;
         internal int Requests { get; private set; }
         internal int Deletions { get; private set; }

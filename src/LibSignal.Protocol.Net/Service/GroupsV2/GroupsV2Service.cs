@@ -85,6 +85,10 @@ public sealed class GroupsV2Service(GroupsV2Api api, ClientZkOperations crypto, 
     public Task<CredentialResponse> GetCredentialsAsync(DateTimeOffset now, CancellationToken cancellationToken = default) =>
         api.GetCredentialsAsync(RedemptionTime(now), cancellationToken);
 
+    /// <summary>Fetches and decodes the group's and call link's credential responses by redemption day.</summary>
+    public async Task<GroupCredentialMaps> GetCredentialMapsAsync(DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        (await GetCredentialsAsync(now, cancellationToken).ConfigureAwait(false)).Decode();
+
     /// <summary>Verifies the credential for the chosen day and creates per-group authorization.</summary>
     public GroupsV2AuthorizationString Authorize(GroupSecretParams group, Aci aci, Pni? pni,
         ReadOnlySpan<byte> accountSalt, DateTimeOffset now, CredentialResponse response)

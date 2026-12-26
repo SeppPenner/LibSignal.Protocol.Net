@@ -369,6 +369,8 @@ For legacy profile requests, `ProfileAndCredential.CredentialRequested` records 
 
 `SignalServiceMessageSender.SendSyncAsync` uses urgent delivery for reads, contacts and keys requests, and attachment backfill requests by default. Pass `urgent` explicitly when you need to override the payload's priority.
 
+`GroupsV2Service.GetCredentialMapsAsync` returns the decoded group and call-link credential responses indexed by redemption day. Verify the selected credential before using it. `SecureValueRecoveryV2.ResumeLegacyPinChangeAsync` accepts the Android JSON for a pending PIN change and resumes exposure when the saved PIN and key match an uploaded backup. The legacy JSON contains private PIN and key material.
+
 Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check.
 
 Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.

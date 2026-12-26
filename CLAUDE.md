@@ -92,6 +92,7 @@ Put Node.js 24.18.1 or later on PATH. The test assembly launches one `interop/or
 - In the legacy profile path, retain the credential request flag and distinguish absent or malformed credential bytes from a parsed response that fails proof verification. Default omitted group credential and device mismatch arrays to empty.
 - Authenticate the message backup container before opening its compressed payload. At completion, require an account frame and a Self recipient. Keep protobuf field presence, oneof paths in unknown field diagnostics, recipient reference order, and canonical JSON field order. Serialize a present backup tier as its validated numeric value. Keep the upstream test resources in `src/LibSignal.Protocol.Net.Tests/MessageBackup/Resources`.
 - Keep unusual timestamp warning counts per backup and reject timestamps beyond the upstream hard limit. Update the upstream test module inventory in `Porting.md` when coverage changes.
+- Maintain both Android file inventories and the Rust and Android test function dispositions. Use `python tools/audit_upstream_tests.py <reference directory> --check` to check the pinned files and totals. List live-service dependencies by upstream test name.
 
 ## Generated protobuf code
 

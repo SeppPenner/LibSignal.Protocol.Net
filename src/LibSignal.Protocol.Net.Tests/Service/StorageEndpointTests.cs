@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.Core;
@@ -30,6 +31,53 @@ public sealed class StorageEndpointTests
 {
     private const string StorageAuth = "Basic c3RvcmU6a2V5";
     private const string TimestampHeader = "X-Signal-Timestamp: 1\r\n";
+
+    /// <summary>Decodes both credential maps after the original seven-day credential request.</summary>
+    [TestMethod]
+    [DataRow("valid")]
+    [DataRow("invalid group")]
+    [DataRow("invalid call link")]
+    public async Task LegacyCredentialMaps(string scenario)
+    {
+        using var remote = new LocalSignalWebSocket();
+        using var client = ServiceApiTests.CreateHttpClient(remote);
+        await using var chat = ServiceTransportTests.OpenChat(remote, true);
+        var socket = new PushServiceSocket(client, client, new Dictionary<uint, HttpClient>());
+        var groupIssuer = ServerSecretParams.Generate(new byte[32]);
+        var callIssuer = GenericServerSecretParams.Generate(new byte[32]);
+        var account = new Aci(Guid.Parse("12345678-1234-1234-1234-123456789012"));
+        var number = new Pni(Guid.Parse("22345678-1234-1234-1234-123456789012"));
+        byte[] group = AuthCredentialWithPniResponse.Issue(groupIssuer, account, number, 0, new byte[32]).Serialize();
+        byte[] call = CallLinkAuthCredentialResponse.Issue(account, 86400, callIssuer, new byte[32]).Serialize();
+        var api = new GroupsV2Service(new GroupsV2Api(chat, socket), new(groupIssuer.GetPublicParams()), 8);
+        Task server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var request = await ServiceTransportTests.ReadRequestAsync(peer, token);
+            Assert.AreEqual("GET", request.Verb);
+            Assert.AreEqual("/v1/certificate/auth/group?redemptionStartSeconds=0&redemptionEndSeconds=604800&v101=true",
+                request.Path);
+            Assert.IsFalse(request.HasBody);
+            var reply = new CredentialResponse(
+                [new(scenario == "invalid group" ? [1] : group, 0)],
+                [new(scenario == "invalid call link" ? [1] : call, 86400)]);
+            await ServiceTransportTests.ReplyAsync(peer, request, 200,
+                JsonSerializer.Serialize(reply, ServiceResponseMapper.JsonOptions), token);
+        });
+        var pending = api.GetCredentialMapsAsync(DateTimeOffset.UnixEpoch.AddHours(1), remote.Token);
+        if (scenario == "valid")
+        {
+            var decoded = await pending;
+            CollectionAssert.AreEqual(group, decoded.Groups[0].Serialize());
+            CollectionAssert.AreEqual(call, decoded.CallLinks[86400].Serialize());
+            Assert.AreEqual(1, decoded.Groups.Count);
+            Assert.AreEqual(1, decoded.CallLinks.Count);
+        }
+        else
+            Assert.AreEqual("The response contained an invalid group or call-link credential.",
+                (await Assert.ThrowsExactlyAsync<MalformedServiceResponseException>(() => pending)).Message);
+        await server;
+    }
 
     /// <summary>Enumerates group and storage endpoint methods.</summary>
     public static IEnumerable<object[]> Endpoints => new[] { typeof(GroupsV2Api), typeof(StorageServiceApi) }

@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
@@ -40,7 +41,12 @@ public sealed record WaitForLinkedDeviceResponse(int Id, string? Name, long Last
 /// <param name="Cdn">The CDN containing the archive, if available.</param>
 /// <param name="Key">The archive's CDN object key, if available.</param>
 /// <param name="Error">The reason the primary device did not provide an archive.</param>
-public sealed record TransferArchiveResponse(uint? Cdn, string? Key, string? Error);
+public sealed record TransferArchiveResponse(uint? Cdn, string? Key, string? Error)
+{
+    /// <summary>Indicates that the primary device supplied both parts of the archive location.</summary>
+    [JsonIgnore]
+    public bool HasArchive => Cdn.HasValue && Key is not null;
+}
 
 /// <summary>Manages linked devices and the link-and-sync archive exchange.</summary>
 public sealed class LinkDeviceApi(SignalWebSocket authenticated, SignalGrpcClient grpc)

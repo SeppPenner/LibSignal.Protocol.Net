@@ -31,6 +31,10 @@ Change history
 
   Match the Android default urgency for linked-device syncs, retain the explicit priority override and support the legacy call offer and hangup codes. Return a calling failure on a network timeout while honoring caller cancellation.
 
+  Decode Groups v2 and call-link credential batches by redemption day, expose the presence of a linked-device archive location, and resume legacy Android SVR2 PIN changes without resetting attempts on a matching uploaded backup. Preserve local legacy SVR3 session state.
+
+  Complete the local upstream audit for networking, attestation, key transparency, message backup and the Signal-Android service layer. Check both Android file inventories and the Rust and Android test counts against the pinned source trees.
+
   Deliver server-initiated chat requests with a response callback. Preserve absent bodies and the peer's close classification for subsequent sends.
 
   Complete the WebSocket close handshake before releasing the chat transport. End chat when a request or acknowledgment write fails, when HTTP/2 begins draining, or when the oldest tracked request stalls after a network interface change.

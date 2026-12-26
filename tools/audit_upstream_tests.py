@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate or check the function-level parity ledger for the pinned upstream trees."""
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Generate the test function ledger and verify the Android file inventory."""
 
 import argparse
 from collections import Counter
@@ -24,6 +25,8 @@ JVM_TEST = re.compile(r"(?m)^[ \t]*@(?:org\.junit\.)?Test\b")
 KOTLIN_FN = re.compile(r"\bfun\s+(`[^`\r\n]+`|\w+)\s*\(")
 JAVA_FN = re.compile(r"\bvoid\s+(\w+)\s*\(")
 ROW = re.compile(r"^\| `([^`]+)` \| (ported|covered|not applicable|open) \| (.*) \|$")
+FILE_ROW = re.compile(r"^\| `([^`]+)` \| (ported|intentionally replaced|not applicable) \| (.+) \|$")
+ANDROID_PACKAGE = "java/org/whispersystems/signalservice/"
 
 # Keep newlines and offsets so attributes, declarations and diagnostics refer to the
 # original file. Backtick identifiers are Kotlin names, not quoted string contents.
@@ -132,6 +135,55 @@ def inventory(root, patterns, parse):
     return modules
 
 
+def verify_android_files(root, porting):
+    start = porting.index("## Stage 9d coverage")
+    stop = porting.index("## Upstream function reconciliation", start)
+    lines = porting[start:stop].splitlines()
+    files = {"main": {}, "test": {}}
+    tree = None
+    for line in lines:
+        if heading := re.fullmatch(r"### `src/(main|test)`", line):
+            tree = heading[1]
+        elif tree and line.startswith("| `"):
+            row = FILE_ROW.fullmatch(line)
+            if row is None:
+                raise ValueError(f"Invalid Android src/{tree} inventory row: {line}")
+            path = row[1]
+            if not path.startswith(("java/", "protowire/", "resources/")):
+                path = ANDROID_PACKAGE + path
+            if path in files[tree]:
+                raise ValueError(f"Duplicate Android src/{tree} entry: {path}")
+            files[tree][path] = row[2]
+    for tree, documented in files.items():
+        sources = root / tree
+        actual = {p.relative_to(sources).as_posix() for p in sources.rglob("*") if p.is_file()}
+        missing = sorted(actual - documented.keys())
+        extra = sorted(documented.keys() - actual)
+        if missing or extra:
+            raise ValueError(f"Android src/{tree} inventory mismatch. Missing: {missing}. Extra: {extra}")
+        counts = Counter(documented.values())
+        print(f"Android src/{tree}: {len(actual)} files, {counts['ported']} ported, "
+              f"{counts['intentionally replaced']} intentionally replaced, {counts['not applicable']} excluded")
+
+
+def verify_managed_evidence(ledger):
+    qualified = re.compile(r"`([A-Z]\w*Tests)\.([A-Z]\w*)`")
+    declared = re.compile(r"(?m)^\s*public\s+(?:async\s+)?(?:void|Task|ValueTask)\s+(\w+)\s*\(")
+    evidence = {f"{owner}.{method}" for owner, method in qualified.findall(ledger)}
+    available = set()
+    for project in (ROOT / "src").glob("*Tests"):
+        for path in project.rglob("*.cs"):
+            if {"bin", "obj"} & set(path.relative_to(project).parts):
+                continue
+            source = path.read_text(encoding="utf-8-sig")
+            owners = re.findall(r"\bclass\s+([A-Z]\w*Tests)\b", source)
+            methods = declared.findall(source)
+            available.update(f"{owner}.{method}" for owner in owners for method in methods)
+    if missing := sorted(evidence - available):
+        raise ValueError(f"Unknown managed test evidence: {missing}")
+    print(f"Managed test evidence: {len(evidence)} qualified test methods")
+
+
 def existing_rows():
     rows = {}
     module = None
@@ -213,14 +265,16 @@ def main():
     for name in CRATES:
         root = args.reference / "libsignal" / "rust" / name
         groups[f"rust/{name}"] = inventory(root, ("*.rs",), lambda _, source: rust_functions(source))
-    root = args.reference / "signal-android" / "lib" / "libsignal-service" / "src" / "test"
+    root = args.reference / "signal-android" / "lib" / "libsignal-service" / "src"
     groups["Android src/test"] = inventory(
-        root, ("*.java", "*.kt"), lambda path, source: android_functions(source, path.suffix == ".kt")
+        root / "test", ("*.java", "*.kt"), lambda path, source: android_functions(source, path.suffix == ".kt")
     )
     if any(not modules for modules in groups.values()):
         raise ValueError("One or more reference source trees contain no test declarations")
     ledger, totals = render(groups, existing_rows())
     porting = update_porting(totals)
+    verify_android_files(root, porting)
+    verify_managed_evidence(ledger)
     if args.check:
         if ledger != LEDGER.read_text(encoding="utf-8") or porting != PORTING.read_text(encoding="utf-8"):
             raise SystemExit("The upstream test ledger or totals are out of date")

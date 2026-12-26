@@ -222,8 +222,8 @@ public sealed class Svr2BackupSession
     public static async Task<Svr2BackupSession> StartAsync(ISvr2Protocol connection, ReadOnlyMemory<byte> pin,
         ReadOnlyMemory<byte> data, uint maxTries, CancellationToken cancellationToken = default)
     {
-        Svr2Operations.ValidateBackup(pin, data, maxTries);
-        var saved = new WireBackup { Pin = ByteString.CopyFrom(pin.Span), Data = ByteString.CopyFrom(data.Span), MaxTries = maxTries };
+        var session = FromUploaded(pin, data, maxTries);
+        var saved = session.wire;
         await Svr2Operations.BackupAsync(connection, saved.Pin.Memory, saved.Data.Memory, maxTries, cancellationToken).ConfigureAwait(false);
         try
         {
@@ -232,7 +232,7 @@ public sealed class Svr2BackupSession
         }
         catch (Exception error) when (error is IOException or CryptographicException or WebSocketException or OperationCanceledException)
         {
-            return new Svr2BackupSession(saved);
+            return session;
         }
     }
 
@@ -263,6 +263,17 @@ public sealed class Svr2BackupSession
     }
 
     internal static Svr2BackupSession Completed() => new(new WireBackup { IsCompleted = true });
+
+    internal static Svr2BackupSession FromUploaded(ReadOnlyMemory<byte> pin, ReadOnlyMemory<byte> data, uint maxTries)
+    {
+        Svr2Operations.ValidateBackup(pin, data, maxTries);
+        return new Svr2BackupSession(new WireBackup
+        {
+            Pin = ByteString.CopyFrom(pin.Span),
+            Data = ByteString.CopyFrom(data.Span),
+            MaxTries = maxTries,
+        });
+    }
 }
 
 /// <summary>A resumable migration to a specific SVR2 enclave measurement.</summary>

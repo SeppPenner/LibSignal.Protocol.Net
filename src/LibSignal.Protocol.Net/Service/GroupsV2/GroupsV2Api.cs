@@ -7,7 +7,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -56,7 +58,33 @@ public sealed record CredentialResponse(IReadOnlyList<TemporalCredential>? Crede
 
     /// <summary>The call-link authentication credentials, empty when the response omits them.</summary>
     public IReadOnlyList<TemporalCredential> CallLinkAuthCredentials { get; init; } = CallLinkAuthCredentials ?? [];
+
+    /// <summary>Decodes both credential lists into read-only maps keyed by Unix redemption seconds.</summary>
+    public GroupCredentialMaps Decode()
+    {
+        var groups = new Dictionary<ulong, AuthCredentialWithPniResponse>();
+        var calls = new Dictionary<ulong, CallLinkAuthCredentialResponse>();
+        try
+        {
+            foreach (var item in Credentials)
+                groups[item.RedemptionTime] = AuthCredentialWithPniResponse.Deserialize(item.Credential);
+            foreach (var item in CallLinkAuthCredentials)
+                calls[item.RedemptionTime] = CallLinkAuthCredentialResponse.Deserialize(item.Credential);
+        }
+        catch (Exception error) when (error is FormatException or CryptographicException or InvalidDataException)
+        {
+            throw new MalformedServiceResponseException("The response contained an invalid group or call-link credential.", error);
+        }
+        return new(new ReadOnlyDictionary<ulong, AuthCredentialWithPniResponse>(groups),
+            new ReadOnlyDictionary<ulong, CallLinkAuthCredentialResponse>(calls));
+    }
 }
+
+/// <summary>Decoded credential responses indexed by redemption day.</summary>
+/// <param name="Groups">The group authentication credentials before verification and presentation.</param>
+/// <param name="CallLinks">The call-link authentication credentials before verification and presentation.</param>
+public sealed record GroupCredentialMaps(IReadOnlyDictionary<ulong, AuthCredentialWithPniResponse> Groups,
+    IReadOnlyDictionary<ulong, CallLinkAuthCredentialResponse> CallLinks);
 
 /// <summary>A page of encrypted group changes and its optional pagination range.</summary>
 /// <param name="Changes">The encrypted group states and changes.</param>

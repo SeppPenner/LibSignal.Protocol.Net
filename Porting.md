@@ -39,7 +39,7 @@ interop tests against the official library green, then commit and push to master
 | 9a | Service protobufs, cryptography, message models, and attachment sanitization | Signal-Android lib/libsignal-service, rust/media, mp4san 0.5.4 and webpsan 0.5.4 | Managed ports of Android and Rust test scenarios | done |
 | 9b | Service APIs on `LibSignal.Net` for account, prekeys, messages, CDNs and resumable uploads, profiles, groups v2, storage, devices, registration, linking, CDSI, SVR and archives | Signal-Android lib/libsignal-service and lib/network | Endpoint fixtures generated from public API methods, local TLS and gRPC services, and ported lifecycle and chunking scenarios | done |
 | 9c | Sender and receiver pipelines, retries, receipts, sync orchestration, groups v2 operations, storage records, account management, prekey refresh, contact discovery and PIN backup | Signal-Android lib/libsignal-service | 2,649 unit cases and 84 interop cases per configuration against local fakes and the native oracle | done |
-| 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Case-by-case upstream parity audit and the full local suite | file inventory complete, parity audit open |
+| 9d | Remaining Android service tests and interoperability gaps | Signal-Android lib/libsignal-service | Production body review, function-level test reconciliation and the full local suite | done |
 | 10 | Local mock Signal server, end-to-end scenarios (register, link a second device, 1:1 and group messages, attachments, profiles, sync, storage service, contact discovery) and an example console client | - | end-to-end tests against the mock server, no real Signal servers | open |
 | 11 | Review phase: about ten parallel Codex reviewers, one per area, compare against the official sources and check that tests prove what they claim; all confirmed findings fixed, verified and pushed | all | review reports, fixes with tests | open |
 
@@ -553,8 +553,6 @@ connect-state table above tracks individual cases.
   `connecting_to_missing_enclave_is_enclave_not_found`.
 - Public DNS tests are `live_resolve_eq_static_resolution` and `dns_over_https_lookup`.
   The [function ledger](PortingTests.md) records the current service dependency for each case.
-- The Stage 9d production body audit is still open. The
-  [Android function ledger](PortingTests.md#android-srctest) records the disposition of every test function.
 
 ## Stage 8 verification
 
@@ -988,14 +986,17 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 4,383 unit and 84 interop
+Debug and Release each build with zero warnings and pass 4,398 unit and 84 interop
 cases with zero skips. The production inventory lists 231 ported files, 149 intentional replacements
 and two inapplicable files. The test inventory lists 52 ported
-files, two intentional replacements and six inapplicable files. Ported rows identify
-the current managed counterpart, including the mappings carried forward from Stages
-9a through 9c. The notes describe known differences. The Android test audit checks
-the inputs and assertions of all 727 upstream functions. The Android production
-body audit remains open.
+files, two intentional replacements and six inapplicable files. The production audit
+compares the upstream bodies with their managed counterparts. The Android test audit
+checks the inputs and assertions of all 727 upstream functions. The file inventory and
+the [function ledger](PortingTests.md#android-srctest) record their dispositions.
+
+`python tools/audit_upstream_tests.py <reference directory> --check` checks that the
+production and test file tables match the pinned Android checkout and that the Rust
+and Android function totals match the ledger.
 
 File paths are relative to the indicated upstream tree. The common prefix
 `java/org/whispersystems/signalservice/` is omitted.
@@ -1039,7 +1040,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/crypto/SignalSealedSessionCipher.java` | ported | `SignalSealedSessionCipher` wraps single-recipient and multi-recipient ciphertext using the identity store and session records. `SignalServiceCipher` owns the session lock, validates the outer sender certificate and checks the authenticated inner sender before decrypting. |
 | `api/crypto/SignalServiceCipher.java` | ported | `SignalServiceCipher` uses the destination identity's protocol store, locks operations that update sessions, dispatches normal, prekey, sender key and sealed envelopes and retains authenticated sender metadata. It reverses transport padding before protobuf parsing. |
 | `api/crypto/SignalServiceCipherResult.kt` | ported | `SignalServiceCipherResult` returns the decoded service `Content` and authenticated `EnvelopeMetadata`, preserving the underlying ciphertext type for retry handling. |
-| `api/crypto/SignalSessionBuilder.java` | ported | `SignalSessionBuilder` forwards prekey bundles to the protocol builder under the service session lock and applies the supplied time for session creation. |
+| `api/crypto/SignalSessionBuilder.java` | ported | `SignalSessionBuilder.ProcessAsync` initiates or refreshes the session using the supplied bundle and time. The prekey repository acquires the service session lock around store updates. |
 | `api/crypto/SignalSessionCipher.java` | ported | Session adapter exposes encryption, decryption and peer registration and session version. |
 | `api/crypto/SkippingOutputStream.java` | ported | `SkippingOutputStream` consumes the requested prefix across arbitrary write boundaries, then forwards the remaining bytes unchanged. |
 | `api/crypto/UntrustedIdentityException.java` | ported | The protocol exception carries the untrusted identity and the sender preserves it in its failure result. |
@@ -1071,7 +1072,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/groupsv2/GroupHistoryPage.kt` | ported | Decrypted entries and endorsement response with the next revision from the transport range. |
 | `api/groupsv2/GroupLinkNotActiveException.java` | ported | `GroupStatusException.IsBanned` recognizes `banned` case-insensitively on HTTP 403 responses to group join attempts. The optional raw reason and the original response are retained. |
 | `api/groupsv2/GroupSendEndorsements.kt` | ported | `GroupSendEndorsements` combines the verified tokens for the exact send targets, rejects a missing group recipient and provides per-recipient tokens for sender-key distribution. |
-| `api/groupsv2/GroupsV2Api.java` | ported | Stage 9b transport and Stage 9c encrypted workflows, including verified patch results with signed bytes and renewed endorsements. |
+| `api/groupsv2/GroupsV2Api.java` | ported | `GroupsV2Api` supplies credential and storage operations. `GroupsV2Service` decodes both credential maps by redemption day, authorizes group requests, decrypts snapshots and history, uploads avatars and retains signed patch bytes and renewed endorsements. |
 | `api/groupsv2/GroupsV2ApiHelper.kt` | ported | `GroupsV2Api.GetCredentialsAsync` requests `v101=true` from `/v1/certificate/auth/group`, starting at the supplied Unix second and ending seven days later. |
 | `api/groupsv2/GroupsV2AuthorizationString.java` | ported | Encodes scoped Basic authorization using a verified temporal credential. |
 | `api/groupsv2/GroupsV2Operations.java` | ported | Creates and decrypts group snapshots and changes through epoch 7 and handles endorsements. |
@@ -1087,7 +1088,7 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/link/LinkedDeviceVerificationCodeResponse.kt` | ported | `LinkDeviceApi.GetVerificationCodeAsync` reads `verificationCode` and `tokenIdentifier` for provisioning and polling device registration. |
 | `api/link/SetLinkedDeviceTransferArchiveRequest.kt` | ported | Publishes an archive or a transfer decision for a specific linked registration. |
 | `api/link/TransferArchiveError.kt` | ported | `LinkDeviceApi.SetTransferArchiveErrorAsync` writes exactly `RELINK_REQUESTED` or `CONTINUE_WITHOUT_UPLOAD` with the device ID and registration ID. |
-| `api/link/TransferArchiveResponse.kt` | ported | Uses the returned CDN location for authenticated archive download. |
+| `api/link/TransferArchiveResponse.kt` | ported | `TransferArchiveResponse.HasArchive` checks presence of both CDN and key. The response retains both known error codes and missing fields. `LinkedDeviceTransfer` validates and decrypts the archive at the returned location. |
 | `api/link/WaitForLinkedDeviceResponse.kt` | ported | Preserves the registration identifier and decrypts device metadata after confirmation. |
 | `api/message/MessageApi.kt` | ported | `Service.Message.MessageApi` sends individual and multi-recipient messages and reports spam. |
 | `api/message/SpamTokenMessage.kt` | intentionally replaced | `MessageApi` serializes the optional spam token in the request body. |
@@ -1255,9 +1256,9 @@ File paths are relative to the indicated upstream tree. The common prefix
 | `api/subscriptions/StripeClientSecret.kt` | ported | `SubscriptionModels.cs` exposes the payment response fields and derives the Stripe identifier. |
 | `api/subscriptions/SubscriberId.java` | ported | `SubscriberId` generates, encodes and restores the 32-byte token, compares equivalent values and exports an independent copy for storage. |
 | `api/svr/SecureValueRecovery.kt` | intentionally replaced | The managed SVR2 API exposes backup, expose, restore and delete with cancellation and typed results. SVRB has a separate managed client. |
-| `api/svr/SecureValueRecoveryV2.kt` | ported | `SecureValueRecoveryV2` normalizes numeric PINs and derives the group-specific hash, preserves the encrypted backup state before resuming exposure, restores with explicit or fetched credentials and sends deletion through the selected enclave. `Svr2Exception` retains failure details including attempts remaining. |
-| `api/svr/SecureValueRecoveryV3.kt` | ported | `SecureValueRecoveryV3` fetches `/v3/backup/auth` and decodes the optional share set. The pinned app's legacy execution, restore and delete paths raise an unconditional disabled-operation error. `SvrbBackupChain` exposes the current multi-enclave backup workflow. |
-| `api/svr/SetShareSetRequest.kt` | intentionally replaced | `Svr3Authorization` reads and decodes the optional share set. The only upstream upload link is commented out behind an unconditional disabled-operation exception, so there is no active share-set request to send. |
+| `api/svr/SecureValueRecoveryV2.kt` | ported | `SecureValueRecoveryV2` normalizes numeric PINs, derives the group-specific hash, preserves pending exposure state and restores or deletes through the selected enclave. `ResumeLegacyPinChangeAsync` accepts the Android JSON and exposes a previously uploaded backup without resetting its remaining attempts when the PIN and key match. |
+| `api/svr/SecureValueRecoveryV3.kt` | ported | `SecureValueRecoveryV3` fetches `/v3/backup/auth` and decodes the optional share set. `Svr3PinChangeSession` retains the saved share set only when the PIN and master key match. The legacy enclave operations in the pinned app are disabled. `SvrbBackupChain` supplies the current multi-enclave workflow. |
+| `api/svr/SetShareSetRequest.kt` | intentionally replaced | `Svr3PinChangeSession.Serialize` retains the `shareSet` field in unpadded base64, and `Svr3Authorization` reads it from the credential endpoint. The pinned app's upload is behind an unconditional disabled-operation error. |
 | `api/svr/Svr2Socket.kt` | intentionally replaced | The SVR2 exchange uses `LibSignal.Net` attestation and injectable enclave transport. |
 | `api/svr/Svr3Credentials.kt` | intentionally replaced | `Svr3LockCredentials` and `SecureValueRecoveryV3` carry legacy credential data. |
 | `api/SvrNoDataException.java` | intentionally replaced | SVR2/SVRB response values expose a missing secret through the managed client. |

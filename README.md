@@ -41,6 +41,8 @@ dotnet add package LibSignal.Protocol.Net
 
 The chat transport records which route connected and preserves timestamps and confirmed retry delays on upgrade failures. TCP routes can race while TLS handshakes and WebSocket upgrades proceed one at a time.
 
+The local parity audit covers all 382 production files and 727 test functions in the pinned Signal-Android service checkout, plus 997 Rust test functions across networking, attestation, key transparency and message backup. The audit records cases that require live services separately. [Porting.md](Porting.md)
+
 ## Build and test
 
 Use Node.js 24.18.1 or later and the .NET 11 SDK.

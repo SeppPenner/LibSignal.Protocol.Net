@@ -28,6 +28,35 @@ namespace LibSignal.Protocol.Net.Tests.Service;
 [TestClass]
 public sealed class LinkedDeviceTransferTests
 {
+    /// <summary>Reads either an archive location or the primary device's decision without losing field presence.</summary>
+    [TestMethod]
+    [DataRow("""{"cdn":3,"key":"archive"}""", true, null)]
+    [DataRow("""{"error":"RELINK_REQUESTED"}""", false, "RELINK_REQUESTED")]
+    [DataRow("""{"error":"CONTINUE_WITHOUT_UPLOAD"}""", false, "CONTINUE_WITHOUT_UPLOAD")]
+    [DataRow("""{"cdn":3}""", false, null)]
+    [DataRow("""{"key":"archive"}""", false, null)]
+    public async Task TransferArchiveDisposition(string body, bool hasArchive, string? error)
+    {
+        using var remote = new LocalSignalWebSocket();
+        await using var chat = ServiceTransportTests.OpenChat(remote, true);
+        var link = new LinkDeviceApi(chat, null!);
+        Task server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var request = await ServiceTransportTests.ReadRequestAsync(peer, token);
+            Assert.AreEqual("GET", request.Verb);
+            Assert.AreEqual("/v1/devices/transfer_archive?timeout=30", request.Path);
+            await ServiceTransportTests.ReplyAsync(peer, request, 200, body, token);
+        });
+        var response = await link.WaitForPrimaryDeviceAsync(cancellationToken: remote.Token);
+        Assert.AreEqual(hasArchive, response.HasArchive);
+        Assert.AreEqual(error, response.Error);
+        var fields = JsonNode.Parse(body)!;
+        Assert.AreEqual(fields["cdn"]?.GetValue<uint>(), response.Cdn);
+        Assert.AreEqual(fields["key"]?.GetValue<string>(), response.Key);
+        await server;
+    }
+
     /// <summary>Publishes an encrypted backup and authenticates the same frames on the receiving device.</summary>
     [TestMethod]
     public async Task PublishesAndOpensArchive()

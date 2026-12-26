@@ -199,14 +199,14 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_get_pre_key_count` | ported | `SignalGrpcPreKeyReferenceTests.OriginalPreKeyCounts` checks zero and distinct counts for the requested identity type. |
-| `test_set_one_time_ec_pre_keys` | ported | `SignalGrpcPreKeyReferenceTests.OriginalOneTimePreKeyUpload` checks one ACI curve key and three PNI curve keys with exact IDs and bytes. |
-| `test_set_one_time_kem_pre_keys` | ported | `SignalGrpcPreKeyReferenceTests.OriginalOneTimePreKeyUpload` checks one ACI KEM key and three PNI KEM keys with exact IDs, bytes and signatures. |
-| `test_set_signed_ec_pre_key` | ported | `SignalGrpcPreKeyReferenceTests.OriginalSignedPreKeyUpload` checks the signed curve prekey request with both identity types. |
-| `test_set_last_resort_kem_pre_key` | ported | `SignalGrpcPreKeyReferenceTests.OriginalSignedPreKeyUpload` checks the last-resort KEM prekey request with both identity types. |
-| `test_get_pre_keys` | ported | `SignalGrpcPreKeyReferenceTests.OriginalFetchPreKeys` checks all common response fixtures through the anonymous route and the three original anonymous authorization cases. |
-| `test_auth_get_pre_keys` | ported | `SignalGrpcPreKeyReferenceTests.OriginalFetchPreKeys` checks all common response fixtures and the authenticated gRPC route. |
-| `test_get_pre_keys_grpc_error` | ported | `SignalGrpcPreKeyReferenceTests.OriginalFetchPreKeys` checks status 13 and the transport failure classification. |
+| `test_get_pre_key_count` | ported | `SignalGrpcServiceTests.OriginalPreKeyCounts` checks zero and distinct counts for the requested identity type. |
+| `test_set_one_time_ec_pre_keys` | ported | `SignalGrpcServiceTests.OriginalOneTimePreKeyUpload` checks one ACI curve key and three PNI curve keys with exact IDs and bytes. |
+| `test_set_one_time_kem_pre_keys` | ported | `SignalGrpcServiceTests.OriginalOneTimePreKeyUpload` checks one ACI KEM key and three PNI KEM keys with exact IDs, bytes and signatures. |
+| `test_set_signed_ec_pre_key` | ported | `SignalGrpcServiceTests.OriginalSignedPreKeyUpload` checks the signed curve prekey request with both identity types. |
+| `test_set_last_resort_kem_pre_key` | ported | `SignalGrpcServiceTests.OriginalSignedPreKeyUpload` checks the last-resort KEM prekey request with both identity types. |
+| `test_get_pre_keys` | ported | `SignalGrpcServiceTests.OriginalFetchPreKeys` checks all common response fixtures through the anonymous route and the three original anonymous authorization cases. |
+| `test_auth_get_pre_keys` | ported | `SignalGrpcServiceTests.OriginalFetchPreKeys` checks all common response fixtures and the authenticated gRPC route. |
+| `test_get_pre_keys_grpc_error` | ported | `SignalGrpcServiceTests.OriginalFetchPreKeys` checks status 13 and the transport failure classification. |
 | `test_check_identity_keys` | ported | `SignalGrpcTests.IdentityKeyResults` checks the exact ACI and PNI inputs, fingerprints and all six stream cases through the client. |
 | `test_pair_up` | covered | `SignalGrpcTests.OriginalIdentityKeyStreamPairing` checks the eight original input, output and first-error patterns. The managed async enumerator surfaces exceptions as terminal outcomes. Further Rust Result elements after an error have no counterpart in that enumerator. |
 
@@ -854,19 +854,19 @@ The script retains the existing review entries by source path and function.
 |---|---|---|
 | `sends_requests_and_receives_responses` | ported | `LiveSignalTests.OriginalChatRequestReplies` checks the three exact paths and request IDs, full request metadata, response headers, missing body and matching response routing. |
 | `receives_incoming_server_requests_and_responds` | ported | `LiveSignalTests.OriginalIncomingChatRequests` checks all three arbitrary server requests and their exact response envelopes, including IDs and canonical reasons. |
-| `send_error_if_server_disconnected_before_response` | ported | `ChatCloseAndHealthTests.OriginalLocalCloseWithRequest` checks local closure with a pending request. `LiveSignalTests.OriginalChatCloseCodes` checks the original normal remote close while a response is pending. |
+| `send_error_if_server_disconnected_before_response` | ported | `LiveSignalTests.OriginalLocalCloseWithRequest` checks local closure with a pending request. `LiveSignalTests.OriginalChatCloseCodes` checks the original normal remote close while a response is pending. |
 | `request_succeeds_even_if_followed_immediately_by_close` | ported | `LiveSignalTests.OriginalReplyBeforeClose` writes the original reply immediately before the close frame and verifies the request succeeds and the close is still recorded. |
-| `disconnects_server_on_client_disconnect` | ported | `ChatCloseAndHealthTests.OriginalChatLocalClose` receives the original normal WebSocket close on the peer after disconnect. |
-| `client_disconnect_twice` | ported | `ChatCloseAndHealthTests.OriginalChatLocalClose` disconnects the same connection twice and verifies it stays closed and rejects a later request. |
+| `disconnects_server_on_client_disconnect` | ported | `LiveSignalTests.OriginalChatLocalClose` receives the original normal WebSocket close on the peer after disconnect. |
+| `client_disconnect_twice` | ported | `LiveSignalTests.OriginalChatLocalClose` disconnects the same connection twice and verifies it stays closed and rejects a later request. |
 | `send_failure_causes_disconnect` | ported | `ChatInterfaceReferenceTests.OriginalChatSendFailureDisconnects` injects the original connection reset on a request or acknowledgment write and checks the closed connection. |
-| `sends_listener_close_on_remote_disconnect` | ported | `ChatCloseAndHealthTests.OriginalChatListenerClose` starts listening before the remote close and verifies the event stream and connection completion report the same close. |
-| `is_not_connected_after_remote_close` | ported | `ChatCloseAndHealthTests.OriginalChatListenerClose` verifies the closed connection and a rejected subsequent request after the normal remote close. |
+| `sends_listener_close_on_remote_disconnect` | ported | `LiveSignalTests.OriginalChatListenerClose` starts listening before the remote close and verifies the event stream and connection completion report the same close. |
+| `is_not_connected_after_remote_close` | ported | `LiveSignalTests.OriginalChatListenerClose` verifies the closed connection and a rejected subsequent request after the normal remote close. |
 | `websocket_close_code_maps_to_correct_error` | ported | `LiveSignalTests.OriginalChatCloseCodes` checks codes 4401, 4409, 1000 and 4499 remain available in the original exception and map to the expected public failure kind. |
 | `continues_on_invalid_incoming_message` | ported | `LiveSignalTests.OriginalInvalidChatFrames` sends each of the five exact malformed messages and confirms the following GET / request with ID 555 arrives and can be acknowledged. |
 | `request_id_wraps_around` | ported | `LiveSignalTests.OriginalChatIdWrap` checks consecutive requests use ulong.MaxValue and present zero IDs and verifies both replies correlate even in reverse order. |
 | `listener_panic_on_receive_incoming` | not applicable | Panics inside the Rust worker-owned event callback. ChatConnection publishes events to a managed async enumerable. Application exceptions during consumption do not run inside the receive worker. |
 | `listener_panic_during_task_panic_doesnt_abort` | not applicable | Tests a Rust listener panic during task unwinding and verifies that a second panic does not abort. Managed async enumeration has no worker-owned Rust listener or panic unwinding. |
-| `reports_alerts_and_the_server_timestamp` | ported | `ChatCloseAndHealthTests.OriginalChatUpgradeNotifications` checks the original four combinations of alerts and timestamp, event order and count, and unrelated headers. |
+| `reports_alerts_and_the_server_timestamp` | ported | `LiveSignalTests.OriginalChatUpgradeNotifications` checks the original four combinations of alerts and timestamp, event order and count, and unrelated headers. |
 | `send_after_ws_close_returns_proper_error` | ported | `LiveSignalTests.OriginalChatCloseCodes` starts a later send after the connection closes and checks it throws the same classified disconnect cause. |
 | `connection_close_with_in_flight_request` | ported | `LiveSignalTests.OriginalChatCloseCodes` closes the peer with a request still pending, preserves the original close code and checks the same error is reported to the pending request and on Completion. |
 | `connection_close_if_no_response_for_x_seconds` | ported | `ChatInterfaceReferenceTests.OriginalChatInterfaceTimeouts` checks the interface change and deadline, including unrelated inbound frames and acknowledgment traffic. `SignalWebSocketTests.RepliesToServerPing` checks platform WebSocket control traffic. |
@@ -961,43 +961,43 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `do_backup_fails_with_the_first_error` | ported | `SvrbBackupReferenceTests.OriginalParticipantConnectionErrorOrder`. Backup surfaces the first participant connection error when subsequent connections fail differently. |
-| `do_restore_fails_with_the_first_error` | ported | `SvrbBackupReferenceTests.OriginalParticipantConnectionErrorOrder`. Restore surfaces the original first participant error before decoding the three restore shares. |
-| `do_query_fails_with_the_first_error` | ported | `SvrbBackupReferenceTests.OriginalParticipantConnectionErrorOrder`. Query propagates the original first participant error while peers return a different error. |
-| `do_remove_fails_if_all_connections_failed` | ported | `SvrbBackupReferenceTests.OriginalParticipantConnectionErrorOrder`. Best-effort removal reports the first error when all three participant connections fail. |
+| `do_backup_fails_with_the_first_error` | ported | `SvrbBackupChainTests.OriginalParticipantConnectionErrorOrder`. Backup surfaces the first participant connection error when subsequent connections fail differently. |
+| `do_restore_fails_with_the_first_error` | ported | `SvrbBackupChainTests.OriginalParticipantConnectionErrorOrder`. Restore surfaces the original first participant error before decoding the three restore shares. |
+| `do_query_fails_with_the_first_error` | ported | `SvrbBackupChainTests.OriginalParticipantConnectionErrorOrder`. Query propagates the original first participant error while peers return a different error. |
+| `do_remove_fails_if_all_connections_failed` | ported | `SvrbBackupChainTests.OriginalParticipantConnectionErrorOrder`. Best-effort removal reports the first error when all three participant connections fail. |
 
 ### `rust/net/src/svrb.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `aes_roundtrip` | ported | `SvrbBackupReferenceTests.OriginalRecoveryEncryption` checks the original plaintext bytes over production encryption and decryption and rejects a modified ciphertext. |
-| `backup_key_created_and_restored` | ported | `SvrbBackupReferenceTests.OriginalBackupRestoreKey` creates and restores the original key from fixed secret and password material. |
-| `backup_key_created_and_restore_failed_due_to_restore_mismatch` | ported | `SvrbBackupReferenceTests.OriginalBackupRestoreKey` restores with the original divergent participant fixture and checks the key mismatch. |
-| `backup_store_restore_store` | ported | `SvrbBackupReferenceTests.OriginalStoreRestoreStore` restores a stored key and stores it again, checking the restored key and the second payload. |
-| `restore_primary_success` | ported | `SvrbBackupReferenceTests.OriginalPrimaryAndFallback` checks primary success, the remaining attempts and that fallback is untouched. |
-| `restore_primary_error_fallback_success` | ported | `SvrbBackupReferenceTests.OriginalPrimaryAndFallback` checks primary network failure, fallback success and the original tries counts. |
-| `restore_primary_error_fallback_error` | ported | `SvrbBackupReferenceTests.OriginalPrimaryAndFallback` checks both failures and that the original primary error prevails. |
-| `backup_deletes_previous` | ported | `SvrbBackupReferenceTests.OriginalBackupDeletesBothPrevious` checks removal of both previous backups after publishing the new token. |
+| `aes_roundtrip` | ported | `SvrbBackupChainTests.OriginalRecoveryEncryption` checks the original plaintext bytes over production encryption and decryption and rejects a modified ciphertext. |
+| `backup_key_created_and_restored` | ported | `SvrbBackupChainTests.OriginalBackupRestoreKey` creates and restores the original key from fixed secret and password material. |
+| `backup_key_created_and_restore_failed_due_to_restore_mismatch` | ported | `SvrbBackupChainTests.OriginalBackupRestoreKey` restores with the original divergent participant fixture and checks the key mismatch. |
+| `backup_store_restore_store` | ported | `SvrbBackupChainTests.OriginalStoreRestoreStore` restores a stored key and stores it again, checking the restored key and the second payload. |
+| `restore_primary_success` | ported | `SvrbBackupChainTests.OriginalPrimaryAndFallback` checks primary success, the remaining attempts and that fallback is untouched. |
+| `restore_primary_error_fallback_success` | ported | `SvrbBackupChainTests.OriginalPrimaryAndFallback` checks primary network failure, fallback success and the original tries counts. |
+| `restore_primary_error_fallback_error` | ported | `SvrbBackupChainTests.OriginalPrimaryAndFallback` checks both failures and that the original primary error prevails. |
+| `backup_deletes_previous` | ported | `SvrbBackupChainTests.OriginalBackupDeletesBothPrevious` checks removal of both previous backups after publishing the new token. |
 | `restore_invalid_metadata_too_many_pairs` | ported | `SvrbBackupChainTests.MetadataPairLimit` rejects the original four pairs before sending restore traffic. |
-| `simple_scenario` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` publishes and restores a single backup and checks the four original slots. |
-| `multiple_backups` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` publishes two backups and restores the latest token. |
-| `second_backup_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts the second backup before publish and restores the first. |
-| `second_and_third_backup_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts the second and third backup and restores the first. |
-| `extremely_poorly_timed_power_outage` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` restores published metadata after losing local recovery state before cleanup. |
-| `extremely_poorly_timed_power_outage_with_next_backup_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts the next backup after metadata publication and restores the last published token. |
-| `backup_after_restore` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` restores the original backup, publishes a replacement and checks the restored latest token. |
-| `backup_after_restore_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts the backup that follows a restore and checks both original slots and the restored token. |
-| `backup_after_restore_second_interrupted` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` interrupts a second subsequent backup and checks that the original token remains restorable. |
-| `backup_from_previous_enclave` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` restores with current enclave slots empty and the original token available on a previous enclave. |
-| `backup_after_previous_enclave_removed` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` moves the backup through a previous enclave change and restores after the previous enclave is removed. |
-| `backup_fails_when_one_current_enclave_fails` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` fails the backup for each current-enclave outage and checks that published slots stay unchanged. |
-| `backup_succeeds_when_previous_enclave_fails` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` backs up and restores while a previous enclave is unreachable. |
-| `backup_restore_succeeds_after_partial_write_failure` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` checks failed replacement publication and recovery of the original token after a partial write. |
-| `operations_fail_if_all_enclaves_fail` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` checks backup, restore and remove errors while all four enclaves are down. |
-| `backup_succeeds_if_multiple_previous_fail` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` publishes and restores while both previous enclaves are unreachable. |
-| `remove_succeeds_if_multiple_previous_fail` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` removes current copies while both previous enclaves are unreachable. |
-| `remove_succeeds_on_working_enclaves` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` removes the copies on reachable enclaves and verifies the four resulting slots. |
-| `backup_not_removed_on_upload_after_restore` | ported | `SvrbBackupReferenceTests.OriginalBackupScenarios` restores and uploads again while preserving the previous copy required by published metadata. |
+| `simple_scenario` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` publishes and restores a single backup and checks the four original slots. |
+| `multiple_backups` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` publishes two backups and restores the latest token. |
+| `second_backup_interrupted` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` interrupts the second backup before publish and restores the first. |
+| `second_and_third_backup_interrupted` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` interrupts the second and third backup and restores the first. |
+| `extremely_poorly_timed_power_outage` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` restores published metadata after losing local recovery state before cleanup. |
+| `extremely_poorly_timed_power_outage_with_next_backup_interrupted` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` interrupts the next backup after metadata publication and restores the last published token. |
+| `backup_after_restore` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` restores the original backup, publishes a replacement and checks the restored latest token. |
+| `backup_after_restore_interrupted` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` interrupts the backup that follows a restore and checks both original slots and the restored token. |
+| `backup_after_restore_second_interrupted` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` interrupts a second subsequent backup and checks that the original token remains restorable. |
+| `backup_from_previous_enclave` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` restores with current enclave slots empty and the original token available on a previous enclave. |
+| `backup_after_previous_enclave_removed` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` moves the backup through a previous enclave change and restores after the previous enclave is removed. |
+| `backup_fails_when_one_current_enclave_fails` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` fails the backup for each current-enclave outage and checks that published slots stay unchanged. |
+| `backup_succeeds_when_previous_enclave_fails` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` backs up and restores while a previous enclave is unreachable. |
+| `backup_restore_succeeds_after_partial_write_failure` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` checks failed replacement publication and recovery of the original token after a partial write. |
+| `operations_fail_if_all_enclaves_fail` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` checks backup, restore and remove errors while all four enclaves are down. |
+| `backup_succeeds_if_multiple_previous_fail` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` publishes and restores while both previous enclaves are unreachable. |
+| `remove_succeeds_if_multiple_previous_fail` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` removes current copies while both previous enclaves are unreachable. |
+| `remove_succeeds_on_working_enclaves` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` removes the copies on reachable enclaves and verifies the four resulting slots. |
+| `backup_not_removed_on_upload_after_restore` | ported | `SvrbBackupChainTests.OriginalBackupScenarios` restores and uploads again while preserving the previous copy required by published metadata. |
 | `proptest_latest_backup_is_always_restored` | ported | `SvrbBackupChainTests.LatestBackupSurvivesSeededSchedules` runs 256 seeded schedules using the original eight actions and checks recovery of the last published token. |
 
 ### `rust/net/src/ws.rs`
@@ -1428,9 +1428,9 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `attachment` | ported | `BackupChatContentTests.QuoteAttachments` checks the original video MIME type, file name, minimal thumbnail and 16-byte client UUID, with all nine input mutations. |
-| `quote` | ported | `BackupChatContentTests.QuoteFields` checks the target time, self author, original text, style range and complete attachment projection, plus the invalid, missing and limit cases. |
-| `private_reply_descriptor` | ported | `BackupChatContentTests.QuoteFields` checks missing, unknown and valid group identifiers and verifies the exact retained group in a private reply. |
+| `attachment` | ported | `BackupUpdatePayloadTests.QuoteAttachments` checks the original video MIME type, file name, minimal thumbnail and 16-byte client UUID, with all nine input mutations. |
+| `quote` | ported | `BackupUpdatePayloadTests.QuoteFields` checks the target time, self author, original text, style range and complete attachment projection, plus the invalid, missing and limit cases. |
+| `private_reply_descriptor` | ported | `BackupUpdatePayloadTests.QuoteFields` checks missing, unknown and valid group identifiers and verifies the exact retained group in a private reply. |
 
 ### `rust/message-backup/src/backup/chat/reactions.rs`
 
@@ -1591,9 +1591,9 @@ The script retains the existing review entries by source path and function.
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
 | `can_serialize` | ported | `BackupUpdatePayloadTests.OriginalComparableSerialization` renders the original account and empty collections and compares the complete output with the upstream JSON fixture byte for byte after normalizing checkout line endings. It also checks the public completion rules reject a backup with no Self recipient. |
-| `shuffled_chats_and_recipient_ids` | ported | `BackupUtilityTests.ComparableBackupOrder` checks byte-for-byte equality for the original two contacts, group, three chats and three messages after renumbering and reordering the non-message frames. |
-| `shuffled_chat_item_frames_not_equal` | ported | `BackupUtilityTests.ComparableBackupOrder` reverses the two original chat item frames and checks that canonical JSON distinguishes their global order. |
-| `favorite_stickers_are_serialized_in_canonical_order` | ported | `BackupUtilityTests.ComparableFavoriteStickerOrder` checks both orders of the original timestamp, sticker-ID and pack-ID ties and preserves the absent versus populated list distinction. |
+| `shuffled_chats_and_recipient_ids` | ported | `BackupUpdatePayloadTests.ComparableBackupOrder` checks byte-for-byte equality for the original two contacts, group, three chats and three messages after renumbering and reordering the non-message frames. |
+| `shuffled_chat_item_frames_not_equal` | ported | `BackupUpdatePayloadTests.ComparableBackupOrder` reverses the two original chat item frames and checks that canonical JSON distinguishes their global order. |
+| `favorite_stickers_are_serialized_in_canonical_order` | ported | `BackupUpdatePayloadTests.ComparableFavoriteStickerOrder` checks both orders of the original timestamp, sticker-ID and pack-ID ties and preserves the absent versus populated list distinction. |
 
 ### `rust/message-backup/src/backup/sticker.rs`
 
@@ -1620,11 +1620,11 @@ The script retains the existing review entries by source path and function.
 | `rejects_missing_foreign_key` | ported | `BackupCompletionTests.FrameIdentity` checks missing contact, chat and redirected author in the validation and comparable modes. |
 | `rejects_multiple_account_data` | ported | `BackupCompletionTests.AccountAndSelfCompletion` adds the original populated account twice in both modes and checks the exact repeated-frame failure. |
 | `rejects_missing_account_data` | ported | `BackupCompletionTests.AccountAndSelfCompletion` completes an empty backup in both modes and checks its missing-account error. |
-| `rejects_missing_all_folder` | ported | `BackupUtilityTests.AllChatsFolderCompletion` uses the original custom-folder data and contact in both modes and checks the missing All Chats error. |
-| `allows_lone_all_folder` | ported | `BackupUtilityTests.AllChatsFolderCompletion` completes with one original All Chats folder and the Self recipient in both modes. |
-| `rejects_duplicate_all_folder` | ported | `BackupUtilityTests.AllChatsFolderCompletion` completes with two identical original All Chats folders and checks the duplicate error before Self validation. |
-| `sticker_pack_same_id` | ported | `BackupUtilityTests.StickerPackConflicts` checks both repeated classes and both cross-class combinations with the original pack ID. |
-| `sticker_pack_installed_and_hidden_checked_before_key` | ported | `BackupUtilityTests.StickerPackConflicts` checks both cross-class orders report the exact pack conflict before an empty key. |
+| `rejects_missing_all_folder` | ported | `BackupUpdatePayloadTests.AllChatsFolderCompletion` uses the original custom-folder data and contact in both modes and checks the missing All Chats error. |
+| `allows_lone_all_folder` | ported | `BackupUpdatePayloadTests.AllChatsFolderCompletion` completes with one original All Chats folder and the Self recipient in both modes. |
+| `rejects_duplicate_all_folder` | ported | `BackupUpdatePayloadTests.AllChatsFolderCompletion` completes with two identical original All Chats folders and checks the duplicate error before Self validation. |
+| `sticker_pack_same_id` | ported | `BackupUpdatePayloadTests.StickerPackConflicts` checks both repeated classes and both cross-class combinations with the original pack ID. |
+| `sticker_pack_installed_and_hidden_checked_before_key` | ported | `BackupUpdatePayloadTests.StickerPackConflicts` checks both cross-class orders report the exact pack conflict before an empty key. |
 | `accepts_distinct_installed_and_hidden_sticker_packs` | ported | `BackupCompletionTests.DistinctStickerPacks` checks both original pack identifiers and their keys survive in their respective lists. |
 | `rejects_multiple_favorite_sticker_lists` | ported | `BackupCompletionTests.RepeatedFavoriteStickerList` checks a second empty favorite list fails after the populated two-entry list in both modes. |
 | `chat_item_order` | ported | `BackupCompletionTests.GlobalChatItemOrder` interleaves two chats with the same original group recipient and checks global indices [0,2,4] and [1,3,5]. |

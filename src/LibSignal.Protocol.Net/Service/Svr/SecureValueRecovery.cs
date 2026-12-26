@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Port of lib/libsignal-service/src/main/java/org/whispersystems/signalservice/api/svr/SecureValueRecoveryV2.kt,
-// SecureValueRecoveryV3.kt, Svr3Credentials.kt and Svr2Socket.kt and
+// SecureValueRecoveryV3.kt, Svr3Credentials.kt, SetShareSetRequest.kt and Svr2Socket.kt and
 // core/util-jvm/src/main/java/org/signal/core/util/PinHashUtil.kt (Signal-Android v8.40.2).
 
 #nullable enable
@@ -10,6 +10,8 @@ using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.AccountKeys;
@@ -58,6 +60,24 @@ public sealed class SecureValueRecoveryV2
         backup.FinishAsync(async token => await connect(await GetAuthorizationAsync(token).ConfigureAwait(false), token)
             .ConfigureAwait(false), cancellationToken);
 
+    /// <summary>Resumes a pending Android SVR2 PIN change saved as JSON, or starts a new backup if the inputs changed.</summary>
+    public async Task<Svr2BackupSession> ResumeLegacyPinChangeAsync(string pin, SvrKey masterKey, string serialized,
+        CancellationToken cancellationToken = default)
+    {
+        var stored = ServiceResponseMapper.ReadJson<LegacySession>(Encoding.UTF8.GetBytes(serialized));
+        if (stored.Pin is null || stored.Key is null)
+            throw new MalformedServiceResponseException("The legacy SVR2 session is missing PIN or key data.");
+        var savedKey = new SvrKey(stored.Key);
+        if (!stored.Uploaded || !string.Equals(stored.Pin, pin, StringComparison.Ordinal) || !savedKey.Equals(masterKey))
+            return await SetPinAsync(pin, masterKey, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        EnclaveAuth auth = await GetAuthorizationAsync(cancellationToken).ConfigureAwait(false);
+        PinHash hash = MakePinHash(pin, auth);
+        var previous = Svr2BackupSession.FromUploaded(hash.GetAccessKey(), hash.EncodeMasterKey(masterKey), 10);
+        await previous.FinishAsync(token => connect(auth, token), cancellationToken).ConfigureAwait(false);
+        return previous;
+    }
+
     /// <summary>Restores the master key using pre-registration credentials or the current device's credentials.</summary>
     public async Task<(SvrKey Key, uint TriesRemaining)> RestoreAsync(string pin, EnclaveAuth? authorization = null,
         CancellationToken cancellationToken = default)
@@ -85,6 +105,10 @@ public sealed class SecureValueRecoveryV2
         return PinHash.Create(Encoding.UTF8.GetBytes(pin.Normalize(NormalizationForm.FormKD)),
             PinHash.MakeSalt(auth.Username, groupId));
     }
+
+    private sealed record LegacySession([property: JsonPropertyName("user_pin")] string? Pin,
+        [property: JsonPropertyName("master_key")] byte[]? Key,
+        [property: JsonPropertyName("setup_complete")] bool Uploaded);
 }
 
 /// <summary>The legacy SVR3 login and optional persisted share set.</summary>
@@ -114,4 +138,46 @@ public sealed class SecureValueRecoveryV3(SignalWebSocket authenticated)
     }
 
     private sealed record Credentials(string? Username, string? Password, string? ShareSet);
+}
+
+/// <summary>Stores local state for a PIN change in the legacy Android SVR3 format.</summary>
+public sealed class Svr3PinChangeSession
+{
+    private readonly string userPin;
+    private readonly SvrKey masterKey;
+    private readonly string? shareSet;
+
+    private Svr3PinChangeSession(string userPin, SvrKey masterKey, string? shareSet)
+    {
+        ArgumentNullException.ThrowIfNull(userPin);
+        ArgumentNullException.ThrowIfNull(masterKey);
+        (this.userPin, this.masterKey, this.shareSet) = (userPin, masterKey, shareSet);
+    }
+
+    /// <summary>Creates a new local session with the supplied PIN and key.</summary>
+    public static Svr3PinChangeSession Create(string pin, SvrKey key) => new(pin, key, null);
+
+    /// <summary>Restores the saved share set when both the PIN and the key are unchanged.</summary>
+    public static Svr3PinChangeSession Resume(string pin, SvrKey key, string serialized)
+    {
+        var stored = ServiceResponseMapper.ReadJson<LegacySession>(Encoding.UTF8.GetBytes(serialized));
+        if (stored.UserPin is null || stored.MasterKey is null)
+            throw new MalformedServiceResponseException("The legacy SVR3 session is missing PIN or key data.");
+        var savedKey = new SvrKey(stored.MasterKey);
+        string? savedShareSet = stored.ShareSet is null ? null :
+            Convert.ToBase64String(ServiceResponseMapper.DecodeBase64(stored.ShareSet)).TrimEnd('=');
+        return string.Equals(stored.UserPin, pin, StringComparison.Ordinal) && savedKey.Equals(key)
+            ? new(pin, key, savedShareSet)
+            : Create(pin, key);
+    }
+
+    /// <summary>Serializes the legacy PIN change state, including the private PIN and master key, for local storage.</summary>
+    public string Serialize() => JsonSerializer.Serialize(new LegacySession(userPin, masterKey.Serialize(), shareSet),
+        ServiceResponseMapper.JsonOptions);
+
+    /// <summary>Reports that the pinned legacy SVR3 PIN change protocol is disabled.</summary>
+    public void Execute() => throw new NotSupportedException("Legacy SVR3 PIN changes are disabled.");
+
+    private sealed record LegacySession(string? UserPin, byte[]? MasterKey,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ShareSet);
 }
