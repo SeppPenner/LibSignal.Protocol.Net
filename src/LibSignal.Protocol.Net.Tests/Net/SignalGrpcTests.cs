@@ -7,6 +7,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Pipelines;
 using System.Security.Cryptography;
 using System.Runtime.CompilerServices;
 using System.Net;
@@ -112,6 +113,98 @@ public sealed class SignalGrpcTests
                 Assert.IsFalse(error.Message.Contains("potential user data", StringComparison.Ordinal));
                 break;
         }
+        Assert.AreEqual(1, handler.Calls);
+    }
+
+    /// <summary>Delivers each finite reply stream in order and stays complete after its terminal status.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
+    [DataRow(5)]
+    [DataRow(6)]
+    [DataRow(7)]
+    [DataRow(8)]
+    [DataRow(9)]
+    [DataRow(10)]
+    public async Task FiniteReplyLengths(int count)
+    {
+        using var handler = new StreamingReplies("success", count);
+        using var invoker = new HttpMessageInvoker(handler, disposeHandler: false);
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), invoker,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        var method = ProvisioningRpc.ProvisioningReflection.Descriptor.Services[0].FindMethodByName("OpenProvisioningSession");
+        await using var results = client.CallServerStreamingAsync(method,
+            new ProvisioningRpc.OpenProvisioningSessionRequest { PublicKey = ByteString.CopyFrom([5]) },
+            ProvisioningRpc.ProvisioningSessionEvent.Parser).GetAsyncEnumerator();
+        for (byte value = 0; value < count; value++)
+        {
+            Assert.IsTrue(await results.MoveNextAsync());
+            Assert.AreEqual(ByteString.CopyFrom([value]), results.Current.Address);
+        }
+        Assert.IsFalse(await results.MoveNextAsync());
+        Assert.IsFalse(await results.MoveNextAsync());
+        Assert.AreEqual(1, handler.Calls);
+    }
+
+    /// <summary>Keeps an empty open reply stream pending until the server closes it.</summary>
+    [TestMethod]
+    public async Task PendingReplyStreamDoesNotFinishEarly()
+    {
+        var clock = new FakeTimeProvider();
+        var body = new Pipe();
+        using Stream stream = body.Reader.AsStream();
+        using var handler = new StreamingReplies("success", replyCount: 0, responseBody: stream);
+        using var invoker = new HttpMessageInvoker(handler, disposeHandler: false);
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), invoker,
+            new Dictionary<string, string>(), new SignalNetworkOptions { TimeProvider = clock, StreamingRequestTimeout = TimeSpan.FromSeconds(30) },
+            ownsTransport: false);
+        var method = ProvisioningRpc.ProvisioningReflection.Descriptor.Services[0].FindMethodByName("OpenProvisioningSession");
+        await using var results = client.CallServerStreamingAsync(method,
+            new ProvisioningRpc.OpenProvisioningSessionRequest { PublicKey = ByteString.CopyFrom([5]) },
+            ProvisioningRpc.ProvisioningSessionEvent.Parser).GetAsyncEnumerator();
+        Task<bool> next = results.MoveNextAsync().AsTask();
+        try
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            Assert.IsFalse(next.IsCompleted);
+        }
+        finally
+        {
+            await body.Writer.CompleteAsync();
+        }
+        Assert.IsFalse(await next.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.AreEqual(1, handler.Calls);
+    }
+
+    /// <summary>Stops reading after a malformed reply and preserves every earlier valid item.</summary>
+    [TestMethod]
+    [DataRow(0, true)]
+    [DataRow(1, true)]
+    [DataRow(2, true)]
+    [DataRow(3, true)]
+    [DataRow(3, false)]
+    public async Task StopsAtFirstInvalidFrame(int successfulReplies, bool hasFollowingFrame)
+    {
+        using var handler = new StreamingReplies("bad item", replyCount: successfulReplies + (hasFollowingFrame ? 2 : 1),
+            badItemIndex: successfulReplies);
+        using var invoker = new HttpMessageInvoker(handler, disposeHandler: false);
+        using var client = new SignalGrpcClient(new Uri("https://localhost"), invoker,
+            new Dictionary<string, string>(), new SignalNetworkOptions(), ownsTransport: false);
+        var method = ProvisioningRpc.ProvisioningReflection.Descriptor.Services[0].FindMethodByName("OpenProvisioningSession");
+        await using var results = client.CallServerStreamingAsync(method,
+            new ProvisioningRpc.OpenProvisioningSessionRequest { PublicKey = ByteString.CopyFrom([5]) },
+            ProvisioningRpc.ProvisioningSessionEvent.Parser).GetAsyncEnumerator();
+        for (byte value = 0; value < successfulReplies; value++)
+        {
+            Assert.IsTrue(await results.MoveNextAsync());
+            Assert.AreEqual(ByteString.CopyFrom([value]), results.Current.Address);
+        }
+        await Assert.ThrowsExactlyAsync<InvalidProtocolBufferException>(async () => await results.MoveNextAsync());
+        Assert.IsFalse(await results.MoveNextAsync());
+        Assert.AreEqual(handler.EndOfInvalidFrame, handler.ResponseStream!.BytesRead);
         Assert.AreEqual(1, handler.Calls);
     }
 
@@ -376,9 +469,12 @@ public sealed class SignalGrpcTests
         }
     }
 
-    private sealed class StreamingReplies(string scenario) : HttpMessageHandler
+    private sealed class StreamingReplies(string scenario, int replyCount = 5, int badItemIndex = 3, Stream? responseBody = null)
+        : HttpMessageHandler
     {
         internal int Calls { get; private set; }
+        internal long EndOfInvalidFrame { get; private set; }
+        internal ObservedReplyStream? ResponseStream { get; private set; }
 
         /// <inheritdoc/>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -390,21 +486,39 @@ public sealed class SignalGrpcTests
                 throw new HttpRequestException(HttpRequestError.HttpProtocolError, "Local HTTP/2 transport error.");
 
             using var body = new MemoryStream();
-            for (byte value = 0; value < 5; value++)
+            for (byte value = 0; value < replyCount; value++)
             {
-                byte[] payload = scenario == "bad item" && value == 3 ? [0x80] :
+                bool malformed = scenario == "bad item" && value == badItemIndex;
+                byte[] payload = malformed ? [0x80] :
                     new ProvisioningRpc.ProvisioningSessionEvent { Address = ByteString.CopyFrom([value]) }.ToByteArray();
                 var header = new byte[5];
                 BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(1), payload.Length);
                 body.Write(header);
                 body.Write(payload);
+                if (malformed)
+                    EndOfInvalidFrame = body.Position;
             }
-            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body.ToArray()) };
+            if (responseBody is null)
+                ResponseStream = new ObservedReplyStream(body.ToArray());
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(responseBody ?? ResponseStream!) };
             response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
             var headers = scenario == "initial permission error" ? response.Headers : response.TrailingHeaders;
             headers.Add("grpc-status", scenario.EndsWith("permission error", StringComparison.Ordinal) ? "7" : "0");
             headers.Add("grpc-message", "potential user data");
             return response;
+        }
+    }
+
+    private sealed class ObservedReplyStream(byte[] content) : MemoryStream(content)
+    {
+        internal long BytesRead { get; private set; }
+
+        /// <inheritdoc/>
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int count = await base.ReadAsync(buffer, cancellationToken);
+            BytesRead += count;
+            return count;
         }
     }
 

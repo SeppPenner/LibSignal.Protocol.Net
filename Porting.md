@@ -983,7 +983,7 @@ The supplied Signal-Android v8.40.2 checkout has 382 tracked files under `src/ma
 Its `src/test` has 56 Java and Kotlin files and four resources. Moved files and
 app workflows outside those trees are tracked in the earlier stage tables.
 
-Debug and Release each build with zero warnings and pass 3,102 unit and 84 interop
+Debug and Release each build with zero warnings and pass 3,163 unit and 84 interop
 cases with zero skips. The production inventory lists 232 ported files, 142 intentional replacements
 and eight inapplicable files. The test inventory lists 51 ported
 files, three intentional replacements and six inapplicable files. Ported rows identify
@@ -1456,7 +1456,7 @@ reconciled under their declaring function.
 <!-- upstream-test-totals -->
 | Upstream tree | Functions | Ported | Covered by named test | Not applicable | Open |
 |---|---:|---:|---:|---:|---:|
-| `rust/net` | 599 | 79 | 32 | 11 | 477 |
+| `rust/net` | 599 | 86 | 32 | 18 | 463 |
 | `rust/attest` | 110 | 5 | 98 | 7 | 0 |
 | `rust/keytrans` | 49 | 30 | 18 | 1 | 0 |
 | `rust/message-backup` | 239 | 29 | 43 | 21 | 146 |

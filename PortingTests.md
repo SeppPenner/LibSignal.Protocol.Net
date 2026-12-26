@@ -423,20 +423,20 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `finite_streams_finish_immediately` | open | Body comparison pending. |
-| `reading_in_chunks_eventually_gets_everything` | open | Body comparison pending. |
-| `poll_pending_does_not_finish_early` | open | Body comparison pending. |
-| `partially_pending_streams_wait_for_debounce` | open | Body comparison pending. |
-| `slow_streams_wait_for_debounce` | open | Body comparison pending. |
-| `debounce_timer_starts_immediately_if_there_are_pending_elements` | open | Body comparison pending. |
-| `fast_streams_stop_at_chunk_size` | open | Body comparison pending. |
-| `stream_starting_with_error_returns_error` | open | Body comparison pending. |
-| `stream_with_error_after_elements` | open | Body comparison pending. |
-| `absurdly_large_limits` | open | Body comparison pending. |
-| `duration_of_zero` | open | Body comparison pending. |
-| `reading_in_chunks_eventually_gets_everything_even_with_cancellation` | open | Body comparison pending. |
-| `test_take_until_first_error` | open | Body comparison pending. |
-| `test_take_until_first_error_does_not_keep_polling` | open | Body comparison pending. |
+| `finite_streams_finish_immediately` | ported | `SignalGrpcTests.FiniteReplyLengths` drains streams of lengths 0 through 9 in order and verifies stable completion. Managed enumeration yields one item per move without the native bridge's five-item return boundary. |
+| `reading_in_chunks_eventually_gets_everything` | ported | `SignalGrpcTests.FiniteReplyLengths` reads all ten replies exactly once in order and verifies stable completion. Managed enumeration has no native chunk size setting. |
+| `poll_pending_does_not_finish_early` | ported | `SignalGrpcTests.PendingReplyStreamDoesNotFinishEarly` leaves an empty HTTP/2 reply stream pending for ten virtual seconds and checks completion after the service closes the stream. |
+| `partially_pending_streams_wait_for_debounce` | not applicable | Compares partial-batch release at a one-second timer against immediate release of five items in the native-to-Java and Swift bridge. Managed gRPC yields each available reply without bridge batching. |
+| `slow_streams_wait_for_debounce` | not applicable | Checks the native bridge coalesces four replies spaced 300 ms apart into a single timed return. Managed iteration exposes the replies individually. |
+| `debounce_timer_starts_immediately_if_there_are_pending_elements` | not applicable | Drops a partially polled Rust bridge future at 650 ms and verifies the restarted native batch contains the buffered items. Managed gRPC has no timed output batches or poll-and-drop API. |
+| `fast_streams_stop_at_chunk_size` | not applicable | Checks the native bridge returns at the fifth item before its debounce timer. Managed streaming reads one reply at a time without the native chunk boundary. |
+| `stream_starting_with_error_returns_error` | ported | `SignalGrpcTests.StopsAtFirstInvalidFrame` checks a malformed first frame fails before yielding a reply and that subsequent enumeration ends without an extra read. |
+| `stream_with_error_after_elements` | ported | `SignalGrpcTests.StopsAtFirstInvalidFrame` preserves each valid prefix of one, two or three replies and stops at the malformed frame with no further reads. |
+| `absurdly_large_limits` | not applicable | Uses usize::MAX and Duration::MAX to test overflow in native bridge batch limits. Managed enumerators have no configurable batching limit or debounce timer. |
+| `duration_of_zero` | not applicable | Checks a zero-duration native bridge debounce still drains all ready replies into one chunk. Managed gRPC returns each ready reply by demand. |
+| `reading_in_chunks_eventually_gets_everything_even_with_cancellation` | not applicable | Drops Rust poll futures repeatedly while retaining buffered replies in the bridge batcher. Managed gRPC cancellation ends the call and has no separate batch future to abandon and resume. |
+| `test_take_until_first_error` | ported | `SignalGrpcTests.FiniteReplyLengths` checks empty and three-item successful streams. `StopsAtFirstInvalidFrame` checks the same three-item prefix followed by an error while later frames are still available. |
+| `test_take_until_first_error_does_not_keep_polling` | ported | `SignalGrpcTests.StopsAtFirstInvalidFrame` checks that the byte count stops at the invalid frame and a subsequent move performs no read. |
 
 ### `rust/net/chat/src/ws/backups.rs`
 
