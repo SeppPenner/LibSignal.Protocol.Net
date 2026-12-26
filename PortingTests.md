@@ -402,7 +402,7 @@ The script retains the existing review entries by source path and function.
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
 | `spawned_task_exits_after_inactivity` | ported | `RegistrationServiceTests.OriginalRegistrationInactivity` establishes a connection without any request bytes and sees a close at exactly 90 virtual seconds. |
-| `spawned_chat_disconnect_results_in_failed_request` | ported | `RegistrationServiceTests.OriginalRegistrationDisconnect` closes before and after the first request becomes observable, then verifies a new connection and resubmission without a false success from the first connection. |
+| `spawned_chat_disconnect_results_in_failed_request` | ported | `RegistrationServiceTests.OriginalRegistrationDisconnect` checks resubmission after a close frame. `RegistrationServiceTests.RegistrationRetriesAbruptDisconnect` verifies resubmission after TCP reset and EOF on a real WebSocket. |
 | `send_request_retries_connect_on_transient_failure` | ported | `RegistrationServiceTests.OriginalRegistrationConnectRetry` injects the original two connect timeouts and checks the third attempt and its successful reply. |
 | `send_request_fails_on_timeout` | ported | `RegistrationServiceTests.OriginalRegistrationResponseTimeout` checks a request times out at 30 virtual seconds once sent and that connection establishment has a separate lifetime. |
 | `request_sent_to_task_cancelled_before_send` | ported | `RegistrationServiceTests.OriginalRegistrationCancelBeforeSend` queues a second request behind the first, cancels it, finishes the first and sees only the idle close. |
@@ -540,14 +540,14 @@ The script retains the existing review entries by source path and function.
 | `works_correctly_if_transport_returns_third_response` | not applicable | The Rust transport test passes a stream that can yield more than one result for the same DNS query. The managed HTTP transport completes one task per family and has no third response callback. |
 | `returns_second_result_if_first_result_fails` | ported | `SignalDnsTests.DohMissingFamily` succeeds with IPv6 after a failed IPv4 result and a delay beyond the grace period. |
 | `returns_error_if_both_results_fail` | ported | `SignalDnsTests.DohMissingFamily` returns no addresses when both family requests fail. |
-| `cache_results_returned_if_not_expired` | covered | `SignalDnsTests.CachedResultExpires` checks cache reuse before expiry and the changed answer when a fresh query runs. |
+| `cache_results_returned_if_not_expired` | covered | `SignalDnsTests.CachedResultExpires` checks two-family cache reuse and expiry. `SignalDnsTests.DohRequeriesAfterSingleFamilyAnswer` checks that IPv4-only and partial replies trigger a fresh query. |
 | `cache_ttl_limited` | covered | `SignalDnsTests.CachedResultExpires` checks a 3,000-second answer is cached only through the 300-second limit. |
 | `results_cached_even_if_received_late` | ported | `SignalDnsTests.DohCachesLateReply` waits beyond the grace period, then checks the next call returns both addresses from the original two family queries. |
 | `returns_error_if_failed_to_connect_to_transport` | ported | `SignalDnsTests.DohServerAddressPolicy` checks the original connection error reaches the transport caller when all permitted routes fail. |
 | `returns_error_if_transport_never_sends_results` | ported | `SignalDnsTests.ResolverSequence` checks the caller deadline returns no addresses when the HTTPS DNS transport does not reply in time. |
 | `respects_ipv6_filter_for_dns_server_itself` | ported | `SignalDnsTests.DohServerAddressPolicy` checks both flag values and the exact set of Cloudflare endpoints attempted. |
 | `outcomes_recorded` | ported | `SignalDnsTests.DohServerOutcomesAffectNextLookup` fails IPv6, succeeds over IPv4 and checks the next connection starts only the successful IPv4 route. |
-| `cache_cleared_on_network_event` | covered | `SignalDnsTests.CachedResultExpires` invalidates the cache with `OnNetworkChanged` and confirms the next lookup queries transport. |
+| `cache_cleared_on_network_event` | covered | `SignalDnsTests.CachedResultExpires` invalidates the cache with `OnNetworkChanged` and confirms the next lookup queries transport. `SignalDnsTests.NetworkChangeDebouncesRouteResets` checks the one-second window on the public network manager. |
 | `outstanding_lookups_before_network_event_do_not_end_up_in_cache` | ported | `SignalDnsTests.DohDoesNotCachePreChangeReply` changes networks with a pending query and checks its response is returned without filling the cache. |
 
 ### `rust/net/infra/src/dns/dns_message.rs`

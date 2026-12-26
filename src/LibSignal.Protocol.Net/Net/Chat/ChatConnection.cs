@@ -147,12 +147,12 @@ public sealed class ChatResponseException : IOException
     public ulong? RetryAfterSeconds => ChatConnection.ReadNumericHeader(Response.Headers, "retry-after");
 }
 
-/// <summary>A chat connection closed by the peer.</summary>
+/// <summary>A chat connection that closed while handling requests.</summary>
 public sealed class ChatDisconnectedException : IOException
 {
-    internal ChatDisconnectedException(ushort? closeCode) : base(closeCode is null
-        ? "The peer closed the chat connection."
-        : $"The peer closed the chat connection with code {closeCode}.") => CloseCode = closeCode;
+    internal ChatDisconnectedException(ushort? closeCode, Exception? cause = null) : base(closeCode is null
+        ? "The chat connection closed."
+        : $"The peer closed the chat connection with code {closeCode}.", cause) => CloseCode = closeCode;
 
     /// <summary>The peer's WebSocket close code, if supplied.</summary>
     public ushort? CloseCode { get; }
@@ -208,6 +208,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
         this.socket = socket;
         this.connect = connect;
         this.network = network;
+        network.StartNetworkChangeTracking();
         requestTimeout = network.RequestTimeout;
         this.grpc = grpc;
         IsAuthenticated = authenticated;
@@ -252,6 +253,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(uri);
         ArgumentNullException.ThrowIfNull(chat);
         ArgumentNullException.ThrowIfNull(network);
+        network.StartNetworkChangeTracking();
         var routes = new SignalSockets(network, fallback);
         var headers = chat.Headers();
         var socket = await SignalWebSocket.ConnectAsync(uri, routes, network, headers, token, useHttp2,
@@ -265,6 +267,14 @@ public sealed partial class ChatConnection : IAsyncDisposable
     }
 
     internal bool IsAuthenticated { get; }
+
+    private void RequireAuthentication(bool authenticated)
+    {
+        if (IsAuthenticated != authenticated)
+            throw new InvalidOperationException(authenticated
+                ? "This operation requires an authenticated chat connection."
+                : "This operation requires an anonymous chat connection.");
+    }
 
     internal SignalGrpcClient? GrpcFor(string key) => UseWebSocket(remoteConfiguration, key) ? null : grpc;
 
@@ -285,7 +295,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
     /// <summary>Completes on disconnect with the failure cause, or null when closed locally.</summary>
     public Task<Exception?> Completion => completion;
 
-    /// <summary>Reads notifications in server order. Use one reader per connection.</summary>
+    /// <summary>Reads notifications in server order. Keep one reader active to let the socket make progress.</summary>
     public IAsyncEnumerable<ChatEvent> ReadEventsAsync(CancellationToken cancellationToken = default) =>
         events.Reader.ReadAllAsync(cancellationToken);
 
@@ -300,8 +310,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
     /// <summary>Probes an idle connection after the caller detects a network change.</summary>
     public async Task NotifyNetworkChangedAsync(CancellationToken cancellationToken = default)
     {
-        network.NotifyNetworkChanged();
-        if (pending.IsEmpty)
+        if (network.NotifyNetworkChanged() && pending.IsEmpty)
         {
             ChatResponse response = await SendAsync(HttpMethod.Get, "/v1/keepalive", cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
@@ -356,7 +365,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            if (stoppedToken.IsCancellationRequested)
+            if (stoppedToken.IsCancellationRequested && !timeout.IsCancellationRequested)
             {
                 Exception? failure = await completion.ConfigureAwait(false);
                 // The receive loop may have delivered the response immediately before disconnecting.
@@ -484,7 +493,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 else if (packet.Type == WebSocketMessage.Types.Type.Request && packet.Response is null &&
                     packet.Request is { HasId: true } request)
                 {
-                    PublishServerRequest(request);
+                    await PublishServerRequestAsync(request).ConfigureAwait(false);
                 }
             }
         }
@@ -497,6 +506,8 @@ public sealed partial class ChatConnection : IAsyncDisposable
         {
             Interlocked.Exchange(ref stopped, 1);
             failure ??= Volatile.Read(ref disconnectCause);
+            if (failure is not null and not ChatDisconnectedException)
+                failure = new ChatDisconnectedException(null, failure);
             await stop.CancelAsync().ConfigureAwait(false);
             if (shutdown is not null)
                 await shutdown.ConfigureAwait(false);
@@ -520,7 +531,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
         }
     }
 
-    private void PublishServerRequest(WebSocketRequestMessage request)
+    private ValueTask PublishServerRequestAsync(WebSocketRequestMessage request)
     {
         ChatEvent delivery = (request.Verb, request.Path) switch
         {
@@ -530,8 +541,7 @@ public sealed partial class ChatConnection : IAsyncDisposable
             _ => new ChatServerRequest(request.Id, request.Verb, request.Path, Array.AsReadOnly(request.Headers.ToArray()),
                 request.HasBody ? request.Body.Memory : (ReadOnlyMemory<byte>?)null, MakeAcknowledgement(request.Id)),
         };
-        if (!events.Writer.TryWrite(delivery))
-            throw new IOException("The chat event queue is full.");
+        return events.Writer.WriteAsync(delivery, stoppedToken);
     }
 
     private Func<int, CancellationToken, Task> MakeAcknowledgement(ulong id)

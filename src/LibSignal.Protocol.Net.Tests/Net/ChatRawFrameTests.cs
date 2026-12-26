@@ -15,12 +15,50 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using LibSignal.Net;
 using LibSignal.Net.Proto.Chat;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LibSignal.Protocol.Net.Tests.Net;
 
 public sealed partial class LiveSignalTests
 {
+    /// <summary>Delays the event reader across the channel capacity and then drains every ordered delivery.</summary>
+    [TestMethod]
+    public async Task ChatBackpressureKeepsConnectionOpen()
+    {
+        const int count = 1100;
+        using var remote = new LocalSignalWebSocket();
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            for (ulong id = 0; id < count; id++)
+            {
+                var packet = new WebSocketMessage { Type = WebSocketMessage.Types.Type.Request,
+                    Request = new WebSocketRequestMessage { Id = id, Verb = "PUT", Path = "/api/v1/message" } };
+                await peer.SendAsync(packet.ToByteArray().AsMemory(), WebSocketMessageType.Binary, true, token);
+            }
+            sent.TrySetResult();
+            var probe = (await ReadMessageAsync(peer, token)).Request;
+            Assert.AreEqual("/test", probe.Path);
+            await ReplyAsync(peer, probe, "{}", token);
+        });
+        await using var chat = await OpenLegacyMessageClientAsync(remote, true);
+        if (await Task.WhenAny(sent.Task, server).WaitAsync(remote.Token) == server)
+            await server;
+        await using var events = chat.ReadEventsAsync(remote.Token).GetAsyncEnumerator();
+        Assert.IsTrue(await events.MoveNextAsync());
+        Assert.IsInstanceOfType<ChatAlerts>(events.Current);
+        for (ulong id = 0; id < count; id++)
+        {
+            Assert.IsTrue(await events.MoveNextAsync());
+            Assert.AreEqual(id, Assert.IsInstanceOfType<ChatIncomingMessage>(events.Current).RequestId);
+        }
+        Assert.IsTrue(chat.IsConnected);
+        Assert.AreEqual(200, (await chat.SendAsync(HttpMethod.Get, "/test", cancellationToken: remote.Token)).StatusCode);
+        await server;
+    }
+
     /// <summary>Exchanges the three exact upstream requests and correlates both ordered and reordered replies.</summary>
     [TestMethod]
     [DataRow(false)]
@@ -227,6 +265,7 @@ public sealed partial class LiveSignalTests
     public async Task OriginalNetworkChangeProbe(bool alreadyPending)
     {
         using var fake = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider();
         var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var respond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task server = fake.RunAsync(async (ssl, upgrade, token) =>
@@ -244,7 +283,8 @@ public sealed partial class LiveSignalTests
             Assert.AreEqual("/after", next.Path);
             await ReplyAsync(peer, next, null, token);
         });
-        await using var chat = await OpenRawChat(fake);
+        await using var chat = await OpenRawChat(fake, clock);
+        clock.Advance(TimeSpan.FromSeconds(1));
         Task<ChatResponse>? pending = null;
         if (alreadyPending)
         {
@@ -262,9 +302,9 @@ public sealed partial class LiveSignalTests
         await server;
     }
 
-    private static Task<ChatConnection> OpenRawChat(LocalSignalWebSocket fake) =>
+    private static Task<ChatConnection> OpenRawChat(LocalSignalWebSocket fake, TimeProvider? clock = null) =>
         ChatConnection.ConnectAsync(fake.Uri, new ChatConnectionOptions(), new SignalNetworkOptions
-        { Tls = fake.Trust, UseDnsOverHttps = false, UseIpv6 = false }, fake.Token);
+        { Tls = fake.Trust, UseDnsOverHttps = false, UseIpv6 = false, TimeProvider = clock ?? TimeProvider.System }, fake.Token);
 
     private static WebSocketMessage OriginalServerRequest(ulong id, string path, params string[] headers) => new()
     {

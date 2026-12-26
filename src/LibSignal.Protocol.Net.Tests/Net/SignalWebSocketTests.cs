@@ -329,10 +329,11 @@ public sealed class SignalWebSocketTests
                 var inbound = Assert.IsInstanceOfType<ChatServerRequest>(events.Current);
                 await inbound.RespondAsync(200, tls.Token);
             }
-            var failure = await Assert.ThrowsExactlyAsync<IOException>(() => pending);
-            Assert.AreEqual("The HTTP/2 connection carrying chat is shutting down.", failure.Message);
+            var failure = await Assert.ThrowsExactlyAsync<ChatDisconnectedException>(() => pending);
+            Assert.AreEqual(ChatFailureKind.Closed, failure.Kind);
+            Assert.AreEqual("The HTTP/2 connection carrying chat is shutting down.", failure.InnerException?.Message);
             Assert.AreSame(failure, await chat.Completion.WaitAsync(tls.Token));
-            Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<IOException>(() => events.MoveNextAsync().AsTask()));
+            Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<ChatDisconnectedException>(() => events.MoveNextAsync().AsTask()));
             Assert.IsFalse(chat.IsConnected);
         }
         finally

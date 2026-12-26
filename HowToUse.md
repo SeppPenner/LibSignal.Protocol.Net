@@ -417,11 +417,17 @@ await foreach (ChatEvent item in chat.ReadEventsAsync(cancellationToken))
 
 `SendMessageAsync` accepts per-device ciphertexts. Double Ratchet and prekey messages can share a batch. Send plaintext decryption error envelopes in their own batch. Use an unauthenticated connection with `SendSealedMessageAsync` or `SendMultiRecipientMessageAsync` for sealed sender. A `ChatDeviceMismatchException` reports missing, extra and stale devices whose sessions need attention. Observe `Completion` for disconnects and call `ReconnectAsync` to open a new connection.
 
+Typed chat operations throw `InvalidOperationException` on a connection with the wrong authentication mode. Open an anonymous connection for account existence, username lookup and backup upload forms. Use an authenticated connection for identified messages, sent sync and attachment upload forms.
+
 Low-level readers can handle additional server requests through `ChatServerRequest`. Inspect the method, path and payload, then call `RespondAsync` once with the status for that request.
+
+Keep the event reader active. If its buffer fills, the WebSocket waits for the reader to drain events. Socket termination during a request reports `ChatDisconnectedException`, which preserves a transport cause when available.
 
 Use `RegistrationService` to create or resume a phone verification session, respond to challenges, request or submit a code, and install identity keys through `RegisterAccountAsync`. If a request returns `RegistrationException`, its `Session` property carries the recovered state when the service includes it.
 
 Use `AccountRegistrationMethod.RedeemReceipt` to register without a phone number and `RecoverAccount` to recover by ACI. Both methods require a recovery password. Recovery by ACI generates the temporary signed PNI material when the caller omits it. Registration allows 30 seconds for an in-flight request after connection establishment and closes an idle connection after 90 seconds.
+
+Registration reconnects and resends after ordinary socket loss. A request deadline surfaces as `TimeoutException`.
 
 Use `ChatDiagnostics` to mask chat identifiers in application logs. Reserve `FormatPublicBytes` for explicitly public data.
 
@@ -442,6 +448,8 @@ Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descr
 A server-streaming call can yield successful replies before throwing for a final gRPC status. Handle `SignalGrpcException` around the enumeration and use `RetryAfterSeconds` when the service includes a retry delay. A constraint failure may list the affected protobuf fields in the exception message.
 
 Use `SignalNetwork.SetIpv6Enabled` to change IPv6 use for new route lookups. A DNS request already in flight keeps the policy it started with.
+
+Forward platform network changes to `SignalNetwork.NotifyNetworkChanged` or use `ChatConnection.NotifyNetworkChangedAsync` to probe idle chat. Notifications within one second of startup or the last accepted change are coalesced.
 
 ## Look up contacts over an enclave connection
 

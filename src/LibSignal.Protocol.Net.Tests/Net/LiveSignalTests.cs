@@ -21,6 +21,7 @@ using LibSignal.Core;
 using LibSignal.Net;
 using LibSignal.Net.Proto.Chat;
 using LibSignal.ZkGroup;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Cdsi = LibSignal.Net.Proto.Cdsi;
 using Svr2 = LibSignal.Net.Proto.Svr2;
@@ -460,10 +461,11 @@ public sealed partial class LiveSignalTests
             var next = (await ReadMessageAsync(socket, token)).Request;
             await ReplyAsync(socket, next, "{}", token);
         });
-        await using var client = await ChatConnection.ConnectAsync(fake.Uri, new ChatConnectionOptions(),
-            new SignalNetworkOptions { Tls = fake.Trust }, fake.Token);
+        var clock = new FakeTimeProvider();
+        await using var client = await OpenRawChat(fake, clock);
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
             client.SendAsync(HttpMethod.Get, "/bad", cancellationToken: fake.Token));
+        clock.Advance(TimeSpan.FromSeconds(1));
         await client.NotifyNetworkChangedAsync(fake.Token);
         await server;
     }

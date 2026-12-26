@@ -15,6 +15,8 @@ using System.Net.Http.Headers;
 using System.Security.Authentication;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,6 +44,8 @@ internal sealed class SignalDns
     private readonly object sync = new();
     private readonly Dictionary<string, Task<LookupResult>> inFlight = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CacheEntry> cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConditionalWeakTable<IReadOnlyList<IPAddress>, IPAddress[]> staticOrders = new();
+    private readonly Random? fallbackRandom;
     private long generation;
 
     internal readonly record struct DohAnswer(IPAddress[] Addresses, uint TtlSeconds);
@@ -51,7 +55,8 @@ internal sealed class SignalDns
 
     internal SignalDns(bool useIpv6, bool useDoh, TimeProvider clock,
         Func<string, CancellationToken, Task<IPAddress[]>>? lookupSystem = null,
-        Func<string, ushort, CancellationToken, Task<DohAnswer>>? lookupDoh = null, TimeSpan? systemTimeout = null)
+        Func<string, ushort, CancellationToken, Task<DohAnswer>>? lookupDoh = null, TimeSpan? systemTimeout = null,
+        Random? fallbackRandom = null)
     {
         this.useIpv6 = useIpv6;
         this.useDoh = useDoh;
@@ -60,6 +65,7 @@ internal sealed class SignalDns
         timeOrigin = clock.GetTimestamp();
         this.lookupSystem = lookupSystem ?? Dns.GetHostAddressesAsync;
         this.lookupDoh = lookupDoh;
+        this.fallbackRandom = fallbackRandom;
         routes = new RouteHistory(clock, dns: true);
     }
 
@@ -100,8 +106,30 @@ internal sealed class SignalDns
         if (fallback.Count > 0 && result.Addresses.Any(address => !fallback.Contains(address)))
             Trace.TraceWarning("DNS returned addresses outside the static fallback set.");
         return result.Addresses.Length == 0
-            ? new(RouteConnector.Interleave(fallback, ipv6Enabled).ToArray(), SignalDnsSource.Static)
+            ? new(RouteConnector.Interleave(StaticOrder(fallback), ipv6Enabled).ToArray(), SignalDnsSource.Static)
             : result with { Addresses = RouteConnector.Interleave(result.Addresses, ipv6Enabled).ToArray() };
+    }
+
+    private IPAddress[] StaticOrder(IReadOnlyList<IPAddress> fallback)
+    {
+        lock (sync)
+            return staticOrders.GetValue(fallback, addresses =>
+            {
+                var ipv4 = addresses.Where(address => address.AddressFamily == AddressFamily.InterNetwork).ToArray();
+                var ipv6 = addresses.Where(address => address.AddressFamily == AddressFamily.InterNetworkV6).ToArray();
+                Shuffle(ipv4);
+                Shuffle(ipv6);
+                return [.. ipv4, .. ipv6];
+            });
+    }
+
+    private void Shuffle(IPAddress[] addresses)
+    {
+        for (int index = addresses.Length - 1; index > 0; index--)
+        {
+            int other = fallbackRandom?.Next(index + 1) ?? RandomNumberGenerator.GetInt32(index + 1);
+            (addresses[index], addresses[other]) = (addresses[other], addresses[index]);
+        }
     }
 
     internal static bool HasDns64Prefix(IPAddress address)
@@ -232,10 +260,13 @@ internal sealed class SignalDns
                 expires = firstEntry.Expiration;
             if (secondAnswer is { } secondEntry && secondEntry.Expiration < expires)
                 expires = secondEntry.Expiration;
-            lock (sync)
+            if (firstAnswer is not null && secondAnswer is not null)
             {
-                if (addresses.Length != 0 && lookupGeneration == generation)
-                    cache[host] = new CacheEntry(addresses, expires);
+                lock (sync)
+                {
+                    if (lookupGeneration == generation)
+                        cache[host] = new CacheEntry(addresses, expires);
+                }
             }
             ready.TrySetResult(addresses);
         }
@@ -256,9 +287,10 @@ internal sealed class SignalDns
         try
         {
             DohAnswer answer = await query(host, type, token).WaitAsync(token).ConfigureAwait(false);
-            return new CacheEntry(answer.Addresses, Now + TimeSpan.FromSeconds(answer.TtlSeconds));
+            return answer.Addresses.Length == 0 ? null : new CacheEntry(answer.Addresses, Now + TimeSpan.FromSeconds(answer.TtlSeconds));
         }
-        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or InvalidDataException)
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or
+            InvalidDataException or IOException or SocketException or AuthenticationException or TimeoutException)
         {
             return null;
         }
@@ -274,7 +306,7 @@ internal sealed class SignalDns
             new RouteHistory.RouteKey(ip.ToString(), 443, ip.ToString()),
             token => interfaceMonitor.ConnectAsync(ip, attempt => connect(ip, attempt), token))).ToArray();
         return await RouteConnector.RaceAsync<T>([_ => Task.FromResult(candidates)], clock, routes, deadline.Token,
-            error => error is RouteInterfaceChangedException).ConfigureAwait(false);
+            continueOnInterfaceChange: true).ConfigureAwait(false);
     }
 
     private Task<DohTransport> ConnectDohAsync(bool ipv6Enabled) => ConnectDohAsync(ipv6Enabled, OpenDohTransportAsync);

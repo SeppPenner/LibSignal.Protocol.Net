@@ -23,6 +23,55 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 
 public sealed partial class LiveSignalTests
 {
+    /// <summary>Keeps typed operations on the correct connection without dispatching a request in the wrong mode.</summary>
+    [TestMethod]
+    [DataRow("sealed", true)]
+    [DataRow("multi", true)]
+    [DataRow("account", true)]
+    [DataRow("username hash", true)]
+    [DataRow("username link", true)]
+    [DataRow("backup", true)]
+    [DataRow("message", false)]
+    [DataRow("sync", false)]
+    [DataRow("attachment", false)]
+    public async Task ChatOperationsRejectWrongAuthentication(string operation, bool authenticated)
+    {
+        using var remote = new LocalSignalWebSocket();
+        var server = remote.RunAsync(async (ssl, upgrade, token) =>
+        {
+            Assert.AreEqual(authenticated, upgrade.Contains("\r\nauthorization:", StringComparison.OrdinalIgnoreCase));
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            byte[] data = new byte[4096];
+            var received = await peer.ReceiveAsync(data.AsMemory(), token);
+            if (received.MessageType == WebSocketMessageType.Binary)
+            {
+                var request = LibSignal.Net.Proto.Chat.WebSocketMessage.Parser.ParseFrom(data.AsSpan(0, received.Count)).Request;
+                await ReplyAsync(peer, request, "{}", token);
+            }
+            Assert.AreEqual(WebSocketMessageType.Close, received.MessageType);
+        });
+        await using (var chat = await OpenLegacyMessageClientAsync(remote, authenticated))
+        {
+            var aci = Aci.Parse(WireAci)!.Value;
+            var id = ServiceId.Parse(WireAci)!.Value;
+            var device = new DeviceId(1);
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => operation switch
+            {
+                "sealed" => chat.SendSealedMessageAsync(id, WireTimestamp, [new(ChatEnvelopeType.UnidentifiedSender, device, 11, new byte[1])],
+                    SealedSendAuthorization.Story, cancellationToken: remote.Token),
+                "multi" => chat.SendMultiRecipientMessageAsync(new byte[1], WireTimestamp, SealedSendAuthorization.Story, cancellationToken: remote.Token),
+                "account" => chat.AccountExistsAsync(id, remote.Token),
+                "username hash" => chat.LookupUsernameHashAsync(new byte[32], remote.Token),
+                "username link" => chat.LookupUsernameLinkAsync(Guid.Empty, new byte[32], remote.Token),
+                "backup" => chat.GetBackupUploadFormAsync(new LibSignal.Net.Grpc.Backups.SignedPresentation(), 1, cancellationToken: remote.Token),
+                "message" => chat.SendMessageAsync(id, WireTimestamp, [new(ChatEnvelopeType.PreKey, device, 11, new byte[1])], cancellationToken: remote.Token),
+                "sync" => chat.SendSyncMessageAsync(aci, WireTimestamp, [new(ChatEnvelopeType.PreKey, device, 11, new byte[1])], cancellationToken: remote.Token),
+                _ => chat.GetAttachmentUploadFormAsync(1, remote.Token),
+            });
+        }
+        await server;
+    }
+
     private const string WireAci = "9d0652a3-dcc3-4d11-975f-74d61598733f";
     private const string WirePni = "PNI:796abedb-ca4e-4f18-8803-1fde5b921f9f";
     private const string WireSelfAci = "659aa5f4-a28d-fcc1-1ea1-b997537a3d95";

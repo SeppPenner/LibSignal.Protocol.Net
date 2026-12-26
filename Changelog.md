@@ -13,6 +13,8 @@ Change history
 
   Retain the secondary's linking secrets in hybrid provisioning and expose append-only linking state on the primary. Exercise hybrid device linking, CDSI token rejection and PNI prekey consumption over loopback.
 
+  Enforce typed chat authentication, apply backpressure to event delivery, and reconnect registration after an abrupt socket loss. Default omitted HTTP 440 delivery fields. Continue DoH races across interface changes, cache only complete dual-family results, shuffle static addresses and debounce network changes.
+
   Add Groups v2 encrypted mutations, snapshot and history decryption, signed change verification, group avatar uploads, endorsement processing, and local change application and reconciliation.
 
   Add account registration and linking workflows, device-name encryption, prekey refresh, number-change preparation, and helpers for username links, encrypted profiles, contact discovery and PIN recovery.

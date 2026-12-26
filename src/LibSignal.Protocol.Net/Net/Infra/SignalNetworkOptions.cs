@@ -29,6 +29,8 @@ public sealed class SignalNetworkOptions
     private RouteHistory? routes;
     private RouteHistory? services;
     private TlsPreconnectCache<SignalSockets.TlsRoute, SignalSockets.TlsConnection>? preconnected;
+    private readonly object networkChanges = new();
+    private long? lastNetworkChange;
 
     internal SignalDns Resolver
     {
@@ -46,10 +48,24 @@ public sealed class SignalNetworkOptions
     internal Func<IPAddress, IPAddress> PreferredChatInterface { get; init; } = RouteInterfaceMonitor.PreferredAddress;
     internal Func<Socket, IPEndPoint, CancellationToken, ValueTask>? ConnectSocketAsync { get; init; }
 
-    internal void NotifyNetworkChanged()
+    internal void StartNetworkChangeTracking()
     {
-        Resolver.OnNetworkChanged();
-        Routes.Reset();
+        lock (networkChanges)
+            lastNetworkChange ??= TimeProvider.GetTimestamp();
+    }
+
+    internal bool NotifyNetworkChanged()
+    {
+        lock (networkChanges)
+        {
+            long now = TimeProvider.GetTimestamp();
+            if (lastNetworkChange is { } last && TimeProvider.GetElapsedTime(last, now) < TimeSpan.FromSeconds(1))
+                return false;
+            lastNetworkChange = now;
+            Resolver.OnNetworkChanged();
+            Routes.Reset();
+            return true;
+        }
     }
 
     /// <summary>The certificate trust policy for destination TLS.</summary>

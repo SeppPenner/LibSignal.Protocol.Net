@@ -35,6 +35,7 @@ public sealed partial class ChatConnection
     /// <summary>Checks whether the given service identifier belongs to a registered account.</summary>
     public async Task<bool> AccountExistsAsync(ServiceId id, CancellationToken cancellationToken = default)
     {
+        RequireAuthentication(false);
         if (GrpcFor("grpc.AccountsAnonymousCheckAccountExistence.2") is { } grpc)
             return await grpc.CheckAccountExistenceAsync(id, cancellationToken).ConfigureAwait(false);
 
@@ -51,6 +52,7 @@ public sealed partial class ChatConnection
     /// <summary>Resolves a username hash to an ACI.</summary>
     public async Task<Aci?> LookupUsernameHashAsync(ReadOnlyMemory<byte> hash, CancellationToken cancellationToken = default)
     {
+        RequireAuthentication(false);
         if (hash.Length != 32)
             throw new ArgumentException("Expected a 32-byte username hash.", nameof(hash));
 
@@ -79,6 +81,7 @@ public sealed partial class ChatConnection
     public async Task<Username?> LookupUsernameLinkAsync(Guid handle, ReadOnlyMemory<byte> entropy,
         CancellationToken cancellationToken = default)
     {
+        RequireAuthentication(false);
         if (entropy.Length != UsernameLink.EntropySize)
             throw new ArgumentException("Expected 32 bytes of username link entropy.", nameof(entropy));
         byte[] ciphertext;
@@ -111,6 +114,7 @@ public sealed partial class ChatConnection
     /// <summary>Gets a signed upload form for a message attachment.</summary>
     public async Task<ChatUploadForm> GetAttachmentUploadFormAsync(ulong size, CancellationToken cancellationToken = default)
     {
+        RequireAuthentication(true);
         if (GrpcFor("grpc.AttachmentsGetUploadForm") is { } grpc)
         {
             var response = await grpc.CallCoreAsync("/org.signal.chat.attachments.Attachments/GetUploadForm",
@@ -135,6 +139,7 @@ public sealed partial class ChatConnection
         bool media = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(authentication);
+        RequireAuthentication(false);
         if (GrpcFor("grpc.BackupsAnonymousGetUploadForm") is { } grpc)
         {
             var request = new Backup.GetUploadFormRequest { UploadLength = size, SignedPresentation = authentication };

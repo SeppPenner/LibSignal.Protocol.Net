@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Channels;
@@ -83,6 +84,58 @@ public sealed partial class RegistrationServiceTests
         Assert.AreEqual("abcabc", (await result).Id.Value);
     }
 
+    /// <summary>Resends an in-flight REST request when the WebSocket loses TCP without a close frame.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RegistrationRetriesAbruptDisconnect(bool reset)
+    {
+        using var first = new LocalSignalWebSocket();
+        using var second = new LocalSignalWebSocket();
+        var lost = first.RunWithSocketAsync(async (ssl, tcp, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl,
+                await LocalSignalWebSocket.ReadHeaderAsync(ssl, token), "", token);
+            var request = WebSocketMessage.Parser.ParseFrom(await LocalSignalWebSocket.ReceiveAsync(peer, token)).Request;
+            Assert.AreEqual("/v1/verification/session/abcabc", request.Path);
+            if (reset)
+                tcp.LingerState = new LingerOption(true, 0);
+            else
+                tcp.Shutdown(SocketShutdown.Send);
+            tcp.Close();
+        });
+        var reply = second.RunAsync(async (ssl, upgrade, token) =>
+        {
+            using var peer = await LocalSignalWebSocket.UpgradeAsync(ssl, upgrade, "", token);
+            var request = WebSocketMessage.Parser.ParseFrom(await LocalSignalWebSocket.ReceiveAsync(peer, token)).Request;
+            Assert.AreEqual("/v1/verification/session/abcabc", request.Path);
+            var packet = new WebSocketMessage
+            {
+                Type = WebSocketMessage.Types.Type.Response,
+                Response = new WebSocketResponseMessage { Id = request.Id, Status = 200,
+                    Headers = { "content-type: application/json" }, Body = ByteString.CopyFromUtf8("""{"id":"abcabc"}""") },
+            };
+            await peer.SendAsync(packet.ToByteArray().AsMemory(), WebSocketMessageType.Binary, true, token);
+        });
+        int connections = 0;
+        ChatConnection? original = null;
+        await using var registration = new RegistrationService(async token =>
+        {
+            var fixture = ++connections == 1 ? first : second;
+            var chat = await ChatConnection.ConnectAsync(fixture.Uri, new ChatConnectionOptions(),
+                new SignalNetworkOptions { Tls = fixture.Trust }, token);
+            original ??= chat;
+            return chat;
+        }, TimeProvider.System);
+        Assert.AreEqual("abcabc", (await registration.ResumeSessionAsync(new RegistrationSessionId("abcabc"), first.Token)).Id.Value);
+        Assert.AreEqual(2, connections);
+        var closed = Assert.IsInstanceOfType<ChatDisconnectedException>(await original!.Completion);
+        Assert.AreEqual(ChatFailureKind.Closed, closed.Kind);
+        Assert.IsNull(closed.CloseCode);
+        Assert.IsNotNull(closed.InnerException);
+        await Task.WhenAll(lost, reply);
+    }
+
     /// <summary>Retries two transient connect timeouts and returns the successful third connection's response.</summary>
     [TestMethod]
     public async Task OriginalRegistrationConnectRetry()
@@ -113,7 +166,12 @@ public sealed partial class RegistrationServiceTests
         var clock = new FakeTimeProvider();
         var endpoint = new RegistrationTransport();
         var ready = new TaskCompletionSource<ChatConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var registration = new RegistrationService(token => ready.Task.WaitAsync(token), clock);
+        int connections = 0;
+        await using var registration = new RegistrationService(token =>
+        {
+            connections++;
+            return ready.Task.WaitAsync(token);
+        }, clock);
         Task<RegistrationSession> result = registration.ResumeSessionAsync(new RegistrationSessionId("abcabc"), limit.Token);
         clock.Advance(TimeSpan.FromSeconds(40));
         Assert.IsFalse(result.IsCompleted);
@@ -124,6 +182,7 @@ public sealed partial class RegistrationServiceTests
         Assert.IsFalse(result.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
         await Assert.ThrowsExactlyAsync<TimeoutException>(() => result);
+        Assert.AreEqual(1, connections);
     }
 
     /// <summary>Drops a canceled queued request before sending and closes the idle connection.</summary>

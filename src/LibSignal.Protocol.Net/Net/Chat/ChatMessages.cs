@@ -93,6 +93,7 @@ public sealed partial class ChatConnection
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(authorization);
+        RequireAuthentication(false);
         if (authorization.Header is not (null or "group-send-token"))
             throw new ArgumentException("Multi-recipient messages require a group token or story authorization.", nameof(authorization));
         if (GrpcFor("grpc.MessagesAnonymousSendMultiRecipientMessage.2") is { } grpc)
@@ -125,6 +126,7 @@ public sealed partial class ChatConnection
     private async Task SendSingleAsync(ServiceId destination, ulong timestamp, IReadOnlyList<ChatDeviceMessage> messages,
         SealedSendAuthorization? authorization, bool onlineOnly, bool urgent, CancellationToken token, bool sync = false)
     {
+        RequireAuthentication(authorization is null);
         ArgumentNullException.ThrowIfNull(messages);
         if (messages.Count == 0 || messages.Any(message => message.DeviceId.Value == 0 ||
             (authorization is null

@@ -113,10 +113,11 @@ public sealed class ChatInterfaceReferenceTests
         }
         else
         {
-            var failure = await Assert.ThrowsExactlyAsync<IOException>(() => pending);
-            Assert.AreEqual("The chat server did not respond after the preferred network interface changed.", failure.Message);
+            var failure = await Assert.ThrowsExactlyAsync<ChatDisconnectedException>(() => pending);
+            Assert.AreEqual(ChatFailureKind.Closed, failure.Kind);
+            Assert.AreEqual("The chat server did not respond after the preferred network interface changed.", failure.InnerException?.Message);
             Assert.AreSame(failure, await chat.Completion.WaitAsync(deadline.Token));
-            Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<IOException>(() => events.MoveNextAsync().AsTask()));
+            Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<ChatDisconnectedException>(() => events.MoveNextAsync().AsTask()));
             Assert.IsFalse(chat.IsConnected);
         }
         Assert.IsFalse(transport.HasOutgoing);
@@ -168,7 +169,8 @@ public sealed class ChatInterfaceReferenceTests
         else
         {
             clock.Advance(InterfaceInterval);
-            var failure = await Assert.ThrowsExactlyAsync<IOException>(() => first);
+            var failure = await Assert.ThrowsExactlyAsync<ChatDisconnectedException>(() => first);
+            Assert.AreEqual(ChatFailureKind.Closed, failure.Kind);
             Assert.AreSame(failure, await chat.Completion.WaitAsync(deadline.Token));
             Assert.AreEqual(1, Volatile.Read(ref checks));
             Assert.IsFalse(chat.IsConnected);
@@ -220,7 +222,9 @@ public sealed class ChatInterfaceReferenceTests
         Assert.AreSame(failure, reported);
         Assert.AreEqual(SocketError.ConnectionReset, ((SocketException)reported.InnerException!).SocketErrorCode);
         Assert.AreEqual("it broke!", reported.Message);
-        Assert.AreSame(failure, await chat.Completion.WaitAsync(deadline.Token));
+        var closed = Assert.IsInstanceOfType<ChatDisconnectedException>(await chat.Completion.WaitAsync(deadline.Token));
+        Assert.AreEqual(ChatFailureKind.Closed, closed.Kind);
+        Assert.AreSame(failure, closed.InnerException);
         Assert.IsFalse(chat.IsConnected);
         Assert.IsFalse(transport.HasOutgoing);
     }

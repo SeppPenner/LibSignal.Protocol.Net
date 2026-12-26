@@ -100,10 +100,14 @@ internal static class RegistrationErrors
         {
             using JsonDocument document = ChatConnection.ParseJsonBody(response);
             JsonElement body = document.RootElement;
-            return body.ValueKind == JsonValueKind.Object &&
-                body.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String &&
-                body.TryGetProperty("permanentFailure", out var permanent) && permanent.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? new VerificationCodeDeliveryFailure(reason.GetString()!, permanent.GetBoolean()) : null;
+            if (body.ValueKind != JsonValueKind.Object)
+                return null;
+            if (body.TryGetProperty("reason", out var reason) && reason.ValueKind != JsonValueKind.String ||
+                body.TryGetProperty("permanentFailure", out var permanent) &&
+                permanent.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return null;
+            return new VerificationCodeDeliveryFailure(
+                reason.ValueKind == JsonValueKind.String ? reason.GetString()! : "", permanent.ValueKind == JsonValueKind.True);
         }
         catch (InvalidDataException)
         {

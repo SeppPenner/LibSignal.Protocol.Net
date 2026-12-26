@@ -29,6 +29,7 @@ public sealed class SignalNetwork
         ArgumentNullException.ThrowIfNull(environment);
         this.environment = environment;
         this.options = options ?? new SignalNetworkOptions();
+        this.options.StartNetworkChangeTracking();
     }
 
     /// <summary>Connects to the environment's chat service.</summary>
@@ -45,7 +46,7 @@ public sealed class SignalNetwork
             (chat ?? new()).Headers()["user-agent"], useHttp2: true, cancellationToken);
     }
 
-    /// <summary>Invalidates cached DNS responses and connection outcomes after a network change.</summary>
+    /// <summary>Invalidates cached DNS responses and connection outcomes, at most once per second.</summary>
     public void NotifyNetworkChanged() => options.NotifyNetworkChanged();
 
     /// <summary>Sets whether new DNS requests and route lookups can use IPv6.</summary>

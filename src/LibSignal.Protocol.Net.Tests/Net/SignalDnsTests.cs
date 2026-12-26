@@ -358,13 +358,14 @@ public sealed class SignalDnsTests
     {
         var firstResponse = new TaskCompletionSource<SignalDns.DohAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         int queries = 0;
-        var resolver = new SignalDns(false, true, new FakeTimeProvider(), MissingSystem, (_, _, _) => ++queries == 1
-            ? firstResponse.Task : Task.FromResult(new SignalDns.DohAnswer([Static], 60)));
+        var resolver = new SignalDns(true, true, new FakeTimeProvider(), MissingSystem, (_, type, _) =>
+            type == 28 ? Task.FromResult(new SignalDns.DohAnswer([V6], 60)) :
+                ++queries == 1 ? firstResponse.Task : Task.FromResult(new SignalDns.DohAnswer([Static], 60)));
         Task<IPAddress[]> first = resolver.ResolveAsync(Host, [], default);
         resolver.OnNetworkChanged();
         firstResponse.SetResult(new SignalDns.DohAnswer([V4], 60));
-        CollectionAssert.AreEqual(new[] { V4 }, await first);
-        CollectionAssert.AreEqual(new[] { Static }, await resolver.ResolveAsync(Host, [], default));
+        CollectionAssert.AreEqual(new[] { V6, V4 }, await first);
+        CollectionAssert.AreEqual(new[] { V6, Static }, await resolver.ResolveAsync(Host, [], default));
         Assert.AreEqual(2, queries);
     }
 
@@ -387,6 +388,71 @@ public sealed class SignalDnsTests
         Assert.AreEqual("DNS transport failed.", error.Message);
         IPAddress[] expected = ipv6Enabled ? [IPAddress.Parse("2606:4700:4700::1111"), IPAddress.Parse("1.1.1.1")] : [IPAddress.Parse("1.1.1.1")];
         CollectionAssert.AreEqual(expected, attempts);
+    }
+
+    /// <summary>Tries the other DNS server after the first connection loses its preferred interface.</summary>
+    [TestMethod]
+    public async Task DohRetriesAfterInterfaceChange()
+    {
+        var clock = new FakeTimeProvider();
+        var attempts = new List<IPAddress>();
+        var resolver = new SignalDns(true, true, clock);
+        var connection = resolver.ConnectDohAsync<MemoryStream>(true, (ip, _) =>
+        {
+            attempts.Add(ip);
+            return ip.AddressFamily == AddressFamily.InterNetworkV6
+                ? Task.FromException<MemoryStream>(new RouteInterfaceChangedException())
+                : Task.FromResult(new MemoryStream());
+        });
+        clock.Advance(TimeSpan.FromMilliseconds(300));
+        await using var opened = await connection.WaitAsync(TimeSpan.FromSeconds(5));
+        CollectionAssert.AreEqual(new[] { IPAddress.Parse("2606:4700:4700::1111"), IPAddress.Parse("1.1.1.1") }, attempts);
+    }
+
+    /// <summary>Does not cache when a family fails or IPv6 is disabled.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task DohRequeriesAfterSingleFamilyAnswer(bool ipv6)
+    {
+        int ipv4Queries = 0;
+        int ipv6Queries = 0;
+        var resolver = new SignalDns(ipv6, true, new FakeTimeProvider(), MissingSystem, (_, type, _) =>
+        {
+            if (type == 28)
+                return ++ipv6Queries == 1
+                    ? Task.FromException<SignalDns.DohAnswer>(new InvalidDataException("Temporary failure."))
+                    : Task.FromResult(new SignalDns.DohAnswer([V6], 60));
+            ipv4Queries++;
+            return Task.FromResult(new SignalDns.DohAnswer([V4], 60));
+        });
+        CollectionAssert.AreEqual(new[] { V4 }, await resolver.ResolveAsync(Host, [], default));
+        IPAddress[] expected = ipv6 ? [V6, V4] : [V4];
+        CollectionAssert.AreEqual(expected, await resolver.ResolveAsync(Host, [], default));
+        Assert.AreEqual(2, ipv4Queries);
+        Assert.AreEqual(ipv6 ? 2 : 0, ipv6Queries);
+    }
+
+    /// <summary>Collapses notifications during the first virtual second and accepts the boundary.</summary>
+    [TestMethod]
+    public void NetworkChangeDebouncesRouteResets()
+    {
+        var clock = new FakeTimeProvider();
+        var options = new SignalNetworkOptions { TimeProvider = clock };
+        var network = new SignalNetwork(SignalEnvironment.Production, options);
+        var first = options.Routes.Changed;
+        network.NotifyNetworkChanged();
+        Assert.IsFalse(first.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        network.NotifyNetworkChanged();
+        Assert.IsTrue(first.IsCompleted);
+        var next = options.Routes.Changed;
+        clock.Advance(TimeSpan.FromMilliseconds(999));
+        network.NotifyNetworkChanged();
+        Assert.IsFalse(next.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        network.NotifyNetworkChanged();
+        Assert.IsTrue(next.IsCompleted);
     }
 
     /// <summary>Prefers the DNS server that succeeded when the next connection starts.</summary>
@@ -422,26 +488,46 @@ public sealed class SignalDnsTests
     {
         var clock = new FakeTimeProvider();
         int requests = 0;
-        var resolver = new SignalDns(false, true, clock, MissingSystem, (_, type, _) =>
+        var resolver = new SignalDns(true, true, clock, MissingSystem, (_, type, _) =>
         {
-            Assert.AreEqual((ushort)1, type);
+            if (type == 28)
+                return Task.FromResult(new SignalDns.DohAnswer([V6], (uint)responseTtl + 1));
             requests++;
             return Task.FromResult(new SignalDns.DohAnswer(requests == 1 ? [V4] : [Static], (uint)responseTtl));
         });
         var first = await resolver.ResolveWithSourceAsync(Host, [], default);
-        CollectionAssert.AreEqual(new[] { V4 }, first.Addresses);
+        CollectionAssert.AreEqual(new[] { V6, V4 }, first.Addresses);
         Assert.AreEqual(SignalDnsSource.DnsOverHttpsLookup, first.Source);
         clock.Advance(TimeSpan.FromSeconds(cacheTtl));
         var cached = await resolver.ResolveWithSourceAsync(Host, [], default);
-        CollectionAssert.AreEqual(new[] { V4 }, cached.Addresses);
+        CollectionAssert.AreEqual(new[] { V6, V4 }, cached.Addresses);
         Assert.AreEqual(SignalDnsSource.Cache, cached.Source);
         Assert.AreEqual(1, requests);
         clock.Advance(TimeSpan.FromMilliseconds(1));
-        CollectionAssert.AreEqual(new[] { Static }, await resolver.ResolveAsync(Host, [], default));
+        CollectionAssert.AreEqual(new[] { V6, Static }, await resolver.ResolveAsync(Host, [], default));
         Assert.AreEqual(2, requests);
         resolver.OnNetworkChanged();
         await resolver.ResolveAsync(Host, [], default);
         Assert.AreEqual(3, requests);
+    }
+
+    /// <summary>Shuffles the static families once per resolver while retaining every address.</summary>
+    [TestMethod]
+    public async Task StaticFallbackUsesStablePermutation()
+    {
+        string[] configured = ["192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4",
+            "2001:db8::1", "2001:db8::2", "2001:db8::3"];
+        var addresses = configured.Select(IPAddress.Parse).ToArray();
+        var clock = new FakeTimeProvider();
+        var first = new SignalDns(true, false, clock, MissingSystem, fallbackRandom: new Random(73));
+        var sameSeed = new SignalDns(true, false, clock, MissingSystem, fallbackRandom: new Random(73));
+        var answer = await first.ResolveAsync(Host, addresses, default);
+        CollectionAssert.AreEquivalent(addresses, answer);
+        CollectionAssert.AreNotEqual(new[] { addresses[4], addresses[0], addresses[5], addresses[1],
+            addresses[6], addresses[2], addresses[3] }, answer);
+        first.OnNetworkChanged();
+        CollectionAssert.AreEqual(answer, await first.ResolveAsync(Host, addresses, default));
+        CollectionAssert.AreEqual(answer, await sameSeed.ResolveAsync(Host, addresses, default));
     }
 
     /// <summary>Shares the system lookup across callers and applies the resolver deadlines in order.</summary>

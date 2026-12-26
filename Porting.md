@@ -279,11 +279,12 @@ the local Node oracle.
 - Route races cover TCP, TLS and the WebSocket upgrade. Tests advance `TimeProvider` through the
   300 ms address spacing, the 500 ms multiplier per outstanding connection, the five-second DNS
   ordering window and the network-interface grace period. Network change notifications reset
-  route cooldowns. Chat checks the preferred route while a request is outstanding.
+  route cooldowns at most once per second. Chat checks the preferred route while a request is outstanding.
 - DNS joins concurrent lookups for the same name. The resolver tries system DNS, Cloudflare DoH
-  over HTTP/2 POST, and the static map. DoH races IPv6 and IPv4 transports, gives the second
-  address family a 100 ms grace period, and can cache a late result. Cache lifetime uses the
-  minimum record TTL capped at five minutes. A network change clears the cache and discards
+  over HTTP/2 POST, and the static map with per-resolver shuffled address families. DoH races
+  IPv6 and IPv4 transports and allows another candidate to connect after an interface change.
+  It gives the second family a 100 ms grace period and caches once both families have answered.
+  Cache lifetime uses the minimum record TTL capped at five minutes. A network change clears the cache and discards
   cache writes from earlier lookups. DNS64 detection uses the upstream well-known prefix.
 - The generic gRPC client offers unary, server-streaming and bidirectional calls using the
   bundled descriptors. HTTP/2 loopback tests interleave messages in both directions for
@@ -311,6 +312,10 @@ the local Node oracle.
 - The default WebSocket keepalive uses the .NET stack. `SignalNetworkOptions.WebSocketIdle` adds
   independent client and peer inactivity deadlines. Chat can observe a GOAWAY frame on the
   shared HTTP/2 connection and close the chat session while the generic HTTP/2 streams drain.
+- Typed chat operations enforce the connection's authentication mode. A slow event consumer
+  applies backpressure to the WebSocket reader. Registration retries after an abrupt socket
+  disconnect and keeps the separate request deadline. HTTP 440 delivery failures default
+  omitted reason and permanence fields.
 
 ### Stage 7b follow-up
 

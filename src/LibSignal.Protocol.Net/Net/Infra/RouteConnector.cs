@@ -59,7 +59,7 @@ internal static class RouteConnector
         CancellationToken cancellationToken, Func<Exception, bool>? isFatal = null,
         RouteHistory.RouteKey service = default, RouteHistory? serviceHistory = null,
         Func<Exception, bool>? coolDownService = null, bool preconnecting = false,
-        bool diagnoseUntrustedCertificate = false) where T : IAsyncDisposable
+        bool diagnoseUntrustedCertificate = false, bool continueOnInterfaceChange = false) where T : IAsyncDisposable
     {
         using var attemptCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CancellationToken token = attemptCancellation.Token;
@@ -107,7 +107,7 @@ internal static class RouteConnector
                         serviceSucceeded = true;
                         return connection;
                     }
-                    catch (Exception error) when (IsRouteFailure(error) && error is not RouteInterfaceChangedException &&
+                    catch (Exception error) when (IsRouteFailure(error) && (continueOnInterfaceChange || error is not RouteInterfaceChangedException) &&
                         isFatal?.Invoke(error) != true)
                     {
                         if (diagnoseUntrustedCertificate && attempt.Started < certificateFailureStart &&

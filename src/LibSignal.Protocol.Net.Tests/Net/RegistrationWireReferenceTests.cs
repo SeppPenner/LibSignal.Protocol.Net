@@ -22,6 +22,21 @@ namespace LibSignal.Protocol.Net.Tests.Net;
 
 public sealed partial class RegistrationServiceTests
 {
+    /// <summary>Applies the HTTP 440 defaults while rejecting wrongly typed fields.</summary>
+    [TestMethod]
+    [DataRow("{}", "", false, true)]
+    [DataRow("""{"reason":"x"}""", "x", false, true)]
+    [DataRow("""{"permanentFailure":true}""", "", true, true)]
+    [DataRow("""{"reason":null}""", "", false, false)]
+    [DataRow("""{"permanentFailure":"true"}""", "", false, false)]
+    public void RegistrationCodeDeliveryDefaults(string json, string reason, bool permanent, bool classified)
+    {
+        var response = new ChatResponse(440, null, ["content-type: application/json"], Encoding.UTF8.GetBytes(json));
+        var error = RegistrationErrors.ForSession(response, null, HttpMethod.Post, verificationCode: true);
+        Assert.AreEqual(classified ? RegistrationError.CodeNotDeliverable : (RegistrationError?)null, error.Error);
+        Assert.AreEqual(classified ? new VerificationCodeDeliveryFailure(reason, permanent) : null, error.DeliveryFailure);
+    }
+
     private const string OriginalSessionId = "aaabbbcccdddeee";
     private const string OriginalRegistrationNumber = "+18005550101";
     private const string OriginalRegistrationPassword = "encoded account password";
