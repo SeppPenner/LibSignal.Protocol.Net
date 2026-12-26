@@ -5,7 +5,9 @@
 
 using System;
 using System.Net;
+using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace LibSignal.Net;
 
@@ -42,6 +44,7 @@ public sealed class SignalNetworkOptions
         LazyInitializer.EnsureInitialized(ref preconnected, () => new(TimeProvider));
 
     internal Func<IPAddress, IPAddress> PreferredChatInterface { get; init; } = RouteInterfaceMonitor.PreferredAddress;
+    internal Func<Socket, IPEndPoint, CancellationToken, ValueTask>? ConnectSocketAsync { get; init; }
 
     internal void NotifyNetworkChanged()
     {

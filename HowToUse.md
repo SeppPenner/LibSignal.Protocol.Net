@@ -361,6 +361,8 @@ Use `AccountRegistrationMethod.RedeemReceipt` to register without a phone number
 
 Use `ChatDiagnostics` to mask chat identifiers in application logs. Reserve `FormatPublicBytes` for explicitly public data.
 
+`ChatResponse.GetHeaderValues` reads a header case-insensitively and preserves repeated values in wire order. On a failed upgrade, `SignalUpgradeException` exposes the HTTP status, response receipt time and any confirmed retry delay. A route that disconnects during the upgrade gives the remaining routes a chance to connect.
+
 Use `ChatKeyTransparency` with an unauthenticated connection and the same environment's `KeyTransparency` verifier. Call `CheckAsync` with the account identifiers and expected identity key. Persist the returned account and distinguished tree head for the next check.
 
 Use `CreateGrpcClient` for the HTTP/2 APIs. The generated protobuf service descriptors work with `CallAsync` and `CallServerStreamingAsync`.

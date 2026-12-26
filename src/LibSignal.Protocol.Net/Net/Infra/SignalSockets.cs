@@ -139,14 +139,15 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             : handler;
     }
 
-    internal Task<HttpRoute> ConnectHttpRoutesAsync(Uri service, string? userAgent,
+    internal async Task<HttpRoute> ConnectHttpRoutesAsync(Uri service, string? userAgent,
         IEnumerable<SignalCensorshipRoutes.Route> routes, bool http2, CancellationToken cancellationToken)
     {
+        var tlsHandshake = new SemaphoreSlim(1);
         var interfaceMonitor = new RouteInterfaceMonitor(options.TimeProvider, options.Routes);
         var providers = routes.Select(route =>
             (Func<CancellationToken, Task<RouteConnector.Candidate<HttpRoute>[]>>)(stop => Resolve(route, stop))).ToArray();
-        return RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, cancellationToken,
-            diagnoseUntrustedCertificate: true);
+        return await RouteConnector.RaceAsync(providers, options.TimeProvider, options.Routes, cancellationToken,
+            diagnoseUntrustedCertificate: true).ConfigureAwait(false);
 
         async Task<RouteConnector.Candidate<HttpRoute>[]> Resolve(SignalCensorshipRoutes.Route route, CancellationToken token)
         {
@@ -158,14 +159,14 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             async Task<HttpRoute> ConnectAsync(Peer peer, CancellationToken attempt)
             {
                 TlsConnection connection = await ForPeer(peer).ConnectServiceTlsAsync(route, service, userAgent,
-                    http2, false, attempt).ConfigureAwait(false);
+                    http2, false, attempt, tlsHandshake).ConfigureAwait(false);
                 return new HttpRoute(route, connection.Stream);
             }
         }
     }
 
     internal SocketsHttpHandler CreateHandler(SignalCensorshipRoutes.Route? route = null, Uri? service = null,
-        string? userAgent = null, bool http2 = false, bool usePreconnect = false)
+        string? userAgent = null, bool http2 = false, bool usePreconnect = false, SemaphoreSlim? tlsHandshake = null)
     {
         var connect = CreateTransportConnector(route, service, userAgent);
         return new SocketsHttpHandler
@@ -178,7 +179,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             ConnectCallback = service is null
                 ? (context, token) => connect(context.DnsEndPoint, token)
                 : async (_, token) => (await ConnectServiceTlsAsync(route ?? new(), service, connect,
-                    http2, usePreconnect, token).ConfigureAwait(false)).Stream,
+                    http2, usePreconnect, token, tlsHandshake).ConfigureAwait(false)).Stream,
             PlaintextStreamFilter = (context, _) =>
             {
                 if (context.PlaintextStream is SslStream tls)
@@ -216,11 +217,12 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     }
 
     internal ValueTask<TlsConnection> ConnectServiceTlsAsync(SignalCensorshipRoutes.Route route, Uri service,
-        string? userAgent, bool http2, bool usePreconnect, CancellationToken token) =>
-        ConnectServiceTlsAsync(route, service, CreateTransportConnector(route, service, userAgent), http2, usePreconnect, token);
+        string? userAgent, bool http2, bool usePreconnect, CancellationToken token, SemaphoreSlim? tlsHandshake = null) =>
+        ConnectServiceTlsAsync(route, service, CreateTransportConnector(route, service, userAgent), http2, usePreconnect, token, tlsHandshake);
 
     private async ValueTask<TlsConnection> ConnectServiceTlsAsync(SignalCensorshipRoutes.Route route, Uri service,
-        Func<DnsEndPoint, CancellationToken, ValueTask<Stream>> connect, bool http2, bool usePreconnect, CancellationToken token)
+        Func<DnsEndPoint, CancellationToken, ValueTask<Stream>> connect, bool http2, bool usePreconnect, CancellationToken token,
+        SemaphoreSlim? tlsHandshake)
     {
         bool requireHttp2 = route.UseHttp2(http2);
         TlsConnection connected = usePreconnect && fixedAddress is not null
@@ -238,7 +240,7 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
             Stream transport = await connect(destination, stop).ConfigureAwait(false);
             SslStream tls = await AuthenticateWithTimeoutAsync(transport, route.Trust(options.Tls),
                 route.TlsName(service), requireHttp2 ? SslApplicationProtocol.Http2 : SslApplicationProtocol.Http11,
-                started, stop, requireHttp2).ConfigureAwait(false);
+                started, stop, requireHttp2, tlsHandshake).ConfigureAwait(false);
             return new TlsConnection(tls, LocalAddress);
         }
     }
@@ -284,13 +286,13 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
         if (fixedAddress is not null)
         {
             Stream connected = await RouteConnector.ConnectTcpAsync(fixedAddress, endpoint.Port, options.TimeProvider, token,
-                options.DisableNagleAlgorithm).ConfigureAwait(false);
+                options.DisableNagleAlgorithm, options.ConnectSocketAsync).ConfigureAwait(false);
             LocalAddress = (((NetworkStream)connected).Socket.LocalEndPoint as IPEndPoint)?.Address;
             return connected;
         }
         IPAddress[] addresses = await resolver.ResolveAsync(endpoint.Host, staticAddresses, token).ConfigureAwait(false);
         return await RouteConnector.RaceTcpAsync(addresses, endpoint.Host, endpoint.Port, options.TimeProvider, options.Routes,
-            token, options.DisableNagleAlgorithm).ConfigureAwait(false);
+            token, options.DisableNagleAlgorithm, options.ConnectSocketAsync).ConfigureAwait(false);
     }
 
     private async ValueTask<Stream> ConnectTransparentAsync(ProxyRoute proxy, CancellationToken token)
@@ -310,13 +312,37 @@ internal sealed class SignalSockets(SignalNetworkOptions options, IReadOnlyList<
     }
 
     private ValueTask<SslStream> AuthenticateWithTimeoutAsync(Stream transport, SignalTlsPolicy trust, string host,
-        SslApplicationProtocol? protocol, long started, CancellationToken token, bool requireAlpn = false)
+        SslApplicationProtocol? protocol, long started, CancellationToken token, bool requireAlpn = false,
+        SemaphoreSlim? tlsHandshake = null)
     {
         TimeProvider clock = options.TimeProvider;
         TimeSpan timeout = RouteConnector.TlsTimeout(clock.GetElapsedTime(started));
-        var connecting = RouteConnector.ConnectWithDeadlineAsync(stop => AuthenticateTlsAsync(transport, trust, host, protocol, stop, requireAlpn),
+        var connecting = RouteConnector.ConnectWithDeadlineAsync(AuthenticateAsync,
             timeout, clock, token, "The TLS handshake timed out.");
         return RouteConnector.ObserveConnectAsync(connecting, TimeSpan.FromSeconds(3), clock, "TLS");
+
+        async ValueTask<SslStream> AuthenticateAsync(CancellationToken stop)
+        {
+            if (tlsHandshake is null)
+                return await AuthenticateTlsAsync(transport, trust, host, protocol, stop, requireAlpn).ConfigureAwait(false);
+            try
+            {
+                await tlsHandshake.WaitAsync(stop).ConfigureAwait(false);
+            }
+            catch
+            {
+                await transport.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+            try
+            {
+                return await AuthenticateTlsAsync(transport, trust, host, protocol, stop, requireAlpn).ConfigureAwait(false);
+            }
+            finally
+            {
+                tlsHandshake.Release();
+            }
+        }
     }
 
     internal static async ValueTask<SslStream> AuthenticateTlsAsync(Stream transport, SignalTlsPolicy trust, string host,

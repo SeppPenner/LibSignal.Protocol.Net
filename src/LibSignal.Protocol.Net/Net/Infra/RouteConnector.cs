@@ -239,22 +239,27 @@ internal static class RouteConnector
         await candidate.Connect(token).ConfigureAwait(false);
 
     internal static Task<Stream> RaceTcpAsync(IEnumerable<IPAddress> addresses, string host, int port,
-        TimeProvider clock, RouteHistory history, CancellationToken token, bool noDelay = false)
+        TimeProvider clock, RouteHistory history, CancellationToken token, bool noDelay = false,
+        Func<Socket, IPEndPoint, CancellationToken, ValueTask>? dial = null)
     {
         return RaceAsync<Stream>([_ => Task.FromResult(addresses.Select(address => new Candidate<Stream>(
-            new RouteHistory.RouteKey(host, port, address.ToString()), stop => ConnectTcpAsync(address, port, clock, stop, noDelay)))
+            new RouteHistory.RouteKey(host, port, address.ToString()), stop => ConnectTcpAsync(address, port, clock, stop, noDelay, dial)))
             .ToArray())], clock, history, token);
     }
 
     internal static async Task<Stream> ConnectTcpAsync(IPAddress address, int port, TimeProvider clock, CancellationToken token,
-        bool noDelay = false)
+        bool noDelay = false, Func<Socket, IPEndPoint, CancellationToken, ValueTask>? dial = null)
     {
         var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = noDelay };
         try
         {
             ValueTask<Stream> connecting = ConnectWithDeadlineAsync<Stream>(async stop =>
             {
-                await socket.ConnectAsync(address, port, stop).ConfigureAwait(false);
+                var endpoint = new IPEndPoint(address, port);
+                if (dial is null)
+                    await socket.ConnectAsync(endpoint, stop).ConfigureAwait(false);
+                else
+                    await dial(socket, endpoint, stop).ConfigureAwait(false);
                 return new NetworkStream(socket, ownsSocket: true);
             }, TimeSpan.FromSeconds(15), clock, token, "The TCP connection timed out.");
             return await ObserveConnectAsync(connecting, TimeSpan.FromSeconds(3), clock, "TCP").ConfigureAwait(false);

@@ -39,6 +39,8 @@ dotnet add package LibSignal.Protocol.Net
 
 [HowToUse.md](HowToUse.md) shows how to connect to chat, acknowledge deliveries, register an account, and open an attested enclave connection. It also covers protocol sessions, provisioning, groups, credentials and username links. Verification and open differences are listed in [Porting.md](Porting.md) and its [upstream test ledger](PortingTests.md).
 
+The chat transport records which route connected and preserves timestamps and confirmed retry delays on upgrade failures. TCP routes can race while TLS handshakes and WebSocket upgrades proceed one at a time.
+
 ## Build and test
 
 Use Node.js 24.18.1 or later and the .NET 11 SDK.

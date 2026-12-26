@@ -55,18 +55,27 @@ internal sealed class LocalSignalWebSocket : IDisposable
         SslApplicationProtocol? alpn = null) =>
         await RunWithSocketAsync((ssl, _, token) => handle(ssl, token), protocol, alpn);
 
-    internal async Task RunWithSocketAsync(Func<SslStream, Socket, CancellationToken, Task> handle,
-        SslProtocols protocol = SslProtocols.Tls13, SslApplicationProtocol? alpn = null)
+    internal Task RunWithSocketAsync(Func<SslStream, Socket, CancellationToken, Task> handle,
+        SslProtocols protocol = SslProtocols.Tls13, SslApplicationProtocol? alpn = null,
+        Func<Socket, CancellationToken, Task>? beforeHandshake = null) =>
+        RunTcpAsync(async (incoming, token) =>
+        {
+            if (beforeHandshake is not null)
+                await beforeHandshake(incoming.Client, token);
+            await using var ssl = new SslStream(incoming.GetStream());
+            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                EnabledSslProtocols = protocol,
+                ServerCertificate = certificate,
+                ApplicationProtocols = alpn is { } offered ? [offered] : null,
+            }, token);
+            await handle(ssl, incoming.Client, token);
+        });
+
+    internal async Task RunTcpAsync(Func<TcpClient, CancellationToken, Task> handle)
     {
         using TcpClient incoming = await listener.AcceptTcpClientAsync(Token);
-        await using var ssl = new SslStream(incoming.GetStream());
-        await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
-        {
-            EnabledSslProtocols = protocol,
-            ServerCertificate = certificate,
-            ApplicationProtocols = alpn is { } offered ? [offered] : null,
-        }, Token);
-        await handle(ssl, incoming.Client, Token);
+        await handle(incoming, Token);
     }
 
     internal static async Task<WebSocket> UpgradeAsync(SslStream ssl, string request, string headers, CancellationToken token)

@@ -606,18 +606,22 @@ public sealed class SignalRouteTests
 
     /// <summary>Continues after a failed WebSocket upgrade and connects on the next route.</summary>
     [TestMethod]
-    public async Task WebSocketUpgradeFallsBack()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task WebSocketUpgradeFallsBack(bool closes)
     {
         using var rejected = new LocalSignalWebSocket();
         using var accepted = new LocalSignalWebSocket();
         var clock = new FakeTimeProvider();
         var options = new SignalNetworkOptions { TimeProvider = clock, UseIpv6 = false, UseDnsOverHttps = false };
         var first = new SignalCensorshipRoutes.Front("localhost", "first.example", "/first", rejected.Trust, rejected.Uri.Port);
-        var second = new SignalCensorshipRoutes.Front("localhost", "second.example", "/second", accepted.Trust, accepted.Uri.Port);
+        var second = new SignalCensorshipRoutes.Front("localhost", "second.example", "/second", accepted.Trust,
+            accepted.Uri.Port, Name: "proxyf");
         Task failure = rejected.RunAsync(async (stream, request, token) =>
         {
             StringAssert.StartsWith(request, "GET /first/v1/websocket/ HTTP/1.1\r\n");
-            await stream.WriteAsync("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), token);
+            if (!closes)
+                await stream.WriteAsync("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), token);
         });
         Task success = accepted.RunAsync(async (stream, request, token) =>
         {
@@ -629,6 +633,7 @@ public sealed class SignalRouteTests
             new SignalSockets(options, []), options, new Dictionary<string, string>(), accepted.Token,
             configuredRoutes: [new(first), new(second)]);
         CollectionAssert.AreEqual(new byte[] { 1 }, (await winner.ReceiveAsync(accepted.Token)).Payload.ToArray());
+        Assert.AreEqual("proxyf", winner.ConnectionInfo!.Route);
         Assert.AreEqual(TimeSpan.Zero, options.Routes.Now);
         await Task.WhenAll(failure, success);
     }
@@ -686,7 +691,7 @@ public sealed class SignalRouteTests
         var key = new RouteHistory.RouteKey(service.IdnHost, service.Port, "");
         Task server = local.RunAsync(async (stream, _, token) =>
             await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
-                $"HTTP/1.1 {status} Rejected\r\nx-signal-timestamp: 1\r\nContent-Length: 0\r\n\r\n"), token));
+                $"HTTP/1.1 {status} Rejected\r\nx-signal-timestamp:\r\nContent-Length: 0\r\n\r\n"), token));
         Assert.AreEqual(TimeSpan.Zero, options.Services.Delay(key, options.Services.Now));
         var error = await Assert.ThrowsExactlyAsync<SignalUpgradeException>(() => SignalWebSocket.ConnectAsync(service,
             new SignalSockets(options, []), options, new Dictionary<string, string>(), local.Token, useHttp2: true,
@@ -762,12 +767,13 @@ public sealed class SignalRouteTests
     /// <summary>Uses the greater of service and route cooldowns before adding address spacing.</summary>
     [TestMethod]
     [DataRow(1)]
+    [DataRow(3)]
     [DataRow(4)]
     public async Task ServiceAndRouteCooldowns(int routeFailures)
     {
         var service = new RouteHistory.RouteKey("example", 443, "");
-        var first = service with { Address = "192.0.2.1" };
-        var second = service with { Address = "192.0.2.2" };
+        var first = service with { Address = "192.0.2.2" };
+        var second = service with { Address = "192.0.2.1" };
         var setupClock = new FakeTimeProvider();
         var setupHistory = new RouteHistory(setupClock);
         setupHistory.Record(Enumerable.Repeat(new RouteHistory.Outcome(second, TimeSpan.Zero, false), routeFailures).ToArray());
@@ -806,8 +812,8 @@ public sealed class SignalRouteTests
     {
         var clock = new FakeTimeProvider();
         var history = new RouteHistory(clock);
-        var bad = new RouteHistory.RouteKey("example", 443, "192.0.2.1");
-        var good = bad with { Address = "192.0.2.2" };
+        var bad = new RouteHistory.RouteKey("example", 443, "192.0.2.1", TlsName: "fail");
+        var good = bad with { TlsName = "fake-sni" };
         int failures = 0;
         int successes = 0;
         Func<CancellationToken, Task<RouteConnector.Candidate<Stream>[]>>[] providers =

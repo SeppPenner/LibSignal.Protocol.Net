@@ -66,6 +66,18 @@ public sealed class ChatConnectionOptions
 /// <param name="Body">The response payload, if present.</param>
 public sealed record ChatResponse(int StatusCode, string? Message, IReadOnlyList<string> Headers, ReadOnlyMemory<byte>? Body)
 {
+    /// <summary>Returns the trimmed values for a case-insensitive header name in wire order.</summary>
+    public IEnumerable<string> GetHeaderValues(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        foreach (string header in Headers)
+        {
+            int colon = header.IndexOf(':');
+            if (colon > 0 && header.AsSpan(0, colon).Equals(name, StringComparison.OrdinalIgnoreCase))
+                yield return header[(colon + 1)..].Trim();
+        }
+    }
+
     /// <summary>Throws an exception carrying the response if its status is outside the 2xx range.</summary>
     public void EnsureSuccess()
     {
@@ -456,14 +468,13 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 {
                     if (!response.HasId || !pending.TryGetValue(response.Id, out var waiter))
                         continue;
-                    if (response.Status is < 100 or > 999 || response.Headers.Any(header => !IsValidHeader(header)))
+                    try
                     {
-                        waiter.TrySetException(new InvalidDataException("Invalid chat response envelope."));
+                        waiter.TrySetResult(ParseResponse(response));
                     }
-                    else
+                    catch (InvalidDataException error)
                     {
-                        waiter.TrySetResult(new ChatResponse((int)response.Status, response.HasMessage ? response.Message : null,
-                            Array.AsReadOnly(response.Headers.ToArray()), response.HasBody ? response.Body.Memory : (ReadOnlyMemory<byte>?)null));
+                        waiter.TrySetException(error);
                     }
                 }
                 else if (packet.Type == WebSocketMessage.Types.Type.Request && packet.Response is null &&
@@ -565,6 +576,14 @@ public sealed partial class ChatConnection : IAsyncDisposable
                 value = number;
         }
         return value;
+    }
+
+    internal static ChatResponse ParseResponse(WebSocketResponseMessage response)
+    {
+        if (response.Status is < 100 or > 999 || response.Headers.Any(header => !IsValidHeader(header)))
+            throw new InvalidDataException("Invalid chat response envelope.");
+        return new ChatResponse((int)response.Status, response.HasMessage ? response.Message : null,
+            Array.AsReadOnly(response.Headers.ToArray()), response.HasBody ? response.Body.Memory : (ReadOnlyMemory<byte>?)null);
     }
 
     private static IEnumerable<string> SplitAlerts(string value)

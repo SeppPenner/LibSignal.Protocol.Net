@@ -31,6 +31,8 @@ Change history
 
   Complete the WebSocket close handshake before releasing the chat transport. End chat when a request or acknowledgment write fails, when HTTP/2 begins draining, or when the oldest tracked request stalls after a network interface change.
 
+  Serialize TLS handshakes and WebSocket upgrades while racing TCP routes. Try the remaining routes when an upgrade disconnects, expose the upgrade response time and preserve repeated chat response headers.
+
   Offer explicit direct-first and proxy-first route ordering. Preserve the separate DNS, TLS and HTTP identities of route candidates.
 
   Require a Self recipient when completing message backup validation. Verify frame identity, completion and global chat item ordering in both backup processing modes.

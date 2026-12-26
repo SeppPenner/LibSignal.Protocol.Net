@@ -884,30 +884,30 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `proto_into_response_works_with_valid_data` | open | Body comparison pending. |
-| `proto_into_response_works_with_valid_data_and_no_body` | open | Body comparison pending. |
-| `proto_into_response_works_and_headers_parsed_correctly` | open | Body comparison pending. |
-| `proto_into_response_fails_for_invalid_data` | open | Body comparison pending. |
-| `html_status_tests` | open | Body comparison pending. |
-| `preconnect_same_route` | open | Body comparison pending. |
+| `proto_into_response_works_with_valid_data` | ported | `ChatResponseTransportReferenceTests.OriginalChatResponseEnvelope` checks HTTP 200, the original uppercase HOST header and the exact `content` body. |
+| `proto_into_response_works_with_valid_data_and_no_body` | ported | `ChatResponseTransportReferenceTests.OriginalChatResponseEnvelope` checks HTTP 200 and the original HOST value with an absent body. |
+| `proto_into_response_works_and_headers_parsed_correctly` | ported | `ChatResponseTransportReferenceTests.OriginalChatResponseHeaderValues` preserves the two Forwarded values in order, the empty User-Agent value and the trimmed Host value. |
+| `proto_into_response_fails_for_invalid_data` | ported | `ChatResponseTransportReferenceTests.OriginalInvalidChatResponseEnvelope` rejects the original out-of-range and missing statuses and all four malformed header lines. |
+| `html_status_tests` | ported | `ChatResponseTransportReferenceTests.OriginalChatHttpUpgradeStatuses` checks all six original 403, 499, 429 and 500 responses over loopback TLS, including absent confirmation and the exact 20-second retry delay. |
+| `preconnect_same_route` | ported | `TlsPreconnectTests.OriginalChatPreconnectSameRoute` checks the saved TLS socket, exactly one remaining dial on failure and the distinct counts for a later non-preconnected attempt. |
 
 ### `rust/net/src/connect_state.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `connect_ws_successful` | open | Body comparison pending. |
-| `connect_ws_timeout` | open | Body comparison pending. |
-| `service_wide_error_is_recorded` | open | Body comparison pending. |
-| `ws_rejected_status_controls_service_wide_backoff` | open | Body comparison pending. |
-| `client_abort_transport_error_is_fatal` | open | Body comparison pending. |
-| `self_signed_cert_is_reported_as_dedicated_error` | open | Body comparison pending. |
-| `cooldowns_reset_on_network_change_even_during_connect` | open | Body comparison pending. |
-| `service_level_cooldowns_are_applied_too` | open | Body comparison pending. |
-| `service_level_cooldowns_do_not_stack_with_route_cooldowns` | open | Body comparison pending. |
-| `connect_h2_successful` | open | Body comparison pending. |
-| `client_abort_transport_error_is_fatal_for_h2` | open | Body comparison pending. |
-| `outcome_processing_long_term_vs_short_term` | open | Body comparison pending. |
-| `preconnect_records_outcomes` | open | Body comparison pending. |
+| `connect_ws_successful` | ported | `SignalRouteTests.WebSocketUpgradeFallsBack` closes the first transport during upgrade and verifies the binary reply and winning `proxyf` front without a same-route reconnect. |
+| `connect_ws_timeout` | ported | `ChatConnectTimingReferenceTests.OriginalConnectStateDeadline` leaves the route transports pending and asserts the exact 31-second overall timeout. `SignalRouteTests.WebSocketUpgradeDeadline` checks the same deadline after TLS. |
+| `service_wide_error_is_recorded` | covered | `SignalRouteTests.ServiceCooldownSurvivesInterfaceReset` checks two service failures, the exact cooldown curve and unaffected per-route history. `ConfirmedUpgradeRejectionRecordsServiceCooldown` checks expiry at five minutes. |
+| `ws_rejected_status_controls_service_wide_backoff` | ported | `SignalRouteTests.ConfirmedUpgradeRejectionRecordsServiceCooldown` checks all five original statuses with an empty confirmation header and expires their cooldown at five minutes. |
+| `client_abort_transport_error_is_fatal` | covered | `SignalRouteTests.ClientAbortStopsSharedRace` propagates the underlying local abort immediately, with no second route and no route or service cooldown. WebSocket connect uses that race. |
+| `self_signed_cert_is_reported_as_dedicated_error` | covered | `SignalRouteTests.UntrustedCertificateAsFallback` checks that the original typed certificate error is returned after route failures and loses to success or a fatal abort. `LiveSignalTests.RejectUntrustedCertificate` uses a local TLS peer and checks the certificate diagnostic. |
+| `cooldowns_reset_on_network_change_even_during_connect` | covered | `SignalRouteTests.NetworkChangeReschedulesQueuedRoutes` resets the history while two addresses are queued and checks that they start at 500 and 800 ms. |
+| `service_level_cooldowns_are_applied_too` | ported | `SignalRouteTests.ServiceAndRouteCooldowns` checks the two IPv4 routes with three prior failures on the bad route, exact time for the service delay and the additional bad-route delay. |
+| `service_level_cooldowns_do_not_stack_with_route_cooldowns` | covered | `SignalRouteTests.ServiceAndRouteCooldowns` checks one prior failure per scope and a second attempt exactly 300 ms after the first. |
+| `connect_h2_successful` | open | `SignalGrpcTests.BidirectionalStreaming` verifies fallback after a failed ALPN negotiation. The original injects a failed HTTP/2 handshake after transport setup. Managed routing currently selects the TLS winner before the HTTP/2 preface is sent. |
+| `client_abort_transport_error_is_fatal_for_h2` | covered | `SignalRouteTests.ClientAbortStopsSharedRace` checks the same shared scheduler used by HTTP/2 route selection, including early abort and the absence of fallback or cooldown. |
+| `outcome_processing_long_term_vs_short_term` | covered | `SignalRouteTests.ClassifiesDirectAndProxiedOutcomes` checks all six original direct/front success and failure sequences and their long-term cooldown classification. |
+| `preconnect_records_outcomes` | ported | `SignalRouteTests.PreconnectionRecordsOutcomes` checks the exact failed and successful attempt counts before and after preconnection, with distinct SNI values on the same address. |
 
 ### `rust/net/src/env.rs`
 
@@ -1004,7 +1004,7 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `classify_errors` | open | Body comparison pending. |
+| `classify_errors` | ported | `ChatResponseTransportReferenceTests.OriginalWebSocketUpgradeClassifications` sends a TCP reset or HTTP 400 over TLS, checks the original five confirmation permutations and verifies the rejection receipt time. |
 
 ### `rust/net/tests/cdsi_connect.rs`
 
@@ -1016,15 +1016,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `all_routes_connect_hangs_forever` | open | Body comparison pending. |
-| `only_proxies_are_reachable` | open | Body comparison pending. |
-| `direct_connect_fails_after_30s_but_proxies_reachable` | open | Body comparison pending. |
-| `transport_connects_but_websocket_never_responds` | open | Body comparison pending. |
-| `connect_again_skips_timed_out_routes` | open | Body comparison pending. |
-| `runs_one_tls_handshake_at_a_time` | open | Body comparison pending. |
-| `first_tls_hangs_then_fallback_succeeds` | open | Body comparison pending. |
-| `custom_dns_failure` | open | Body comparison pending. |
-| `slow_dns` | open | Body comparison pending. |
+| `all_routes_connect_hangs_forever` | ported | `ChatConnectTimingReferenceTests.OriginalAllChatRoutesTimeOut` holds all three TCP dials, checks the original stagger and asserts 16.5 seconds overall. |
+| `only_proxies_are_reachable` | ported | `ChatConnectTimingReferenceTests.OriginalChatFrontReachability` holds the direct dial and verifies the first front wins at 500 ms over TLS and WebSocket. |
+| `direct_connect_fails_after_30s_but_proxies_reachable` | ported | `ChatConnectTimingReferenceTests.OriginalChatFrontReachability` schedules direct refusal after 30 seconds and verifies the front wins at 500 ms. |
+| `transport_connects_but_websocket_never_responds` | ported | `ChatConnectTimingReferenceTests.OriginalChatUpgradeSilence` completes TLS on all three paths, verifies that only the direct route starts its WebSocket upgrade and asserts the original 60-second timeout. |
+| `connect_again_skips_timed_out_routes` | ported | `ChatConnectTimingReferenceTests.OriginalChatFrontReachability` makes two consecutive connections with only fronts reachable and checks that both succeed in exactly 500 ms, as in the original. |
+| `runs_one_tls_handshake_at_a_time` | ported | `ChatConnectTimingReferenceTests.OriginalChatSerialTls` checks the three TCP start times, no ClientHello on either other socket and a direct win at 2,999 ms. |
+| `first_tls_hangs_then_fallback_succeeds` | ported | `ChatConnectTimingReferenceTests.OriginalChatSerialTls` stalls the direct ClientHello and verifies the first front wins at the original 3,000 ms deadline. |
+| `custom_dns_failure` | ported | `ChatConnectTimingReferenceTests.OriginalChatDnsFailure` checks both original 3- and 7-second DNS failures and the absence of TCP attempts. |
+| `slow_dns` | ported | `ChatConnectTimingReferenceTests.OriginalChatSlowDnsSuccess` checks the direct route opens at three seconds. `OriginalAllChatRoutesTimeOut` checks the 19.5-second combined DNS and TCP result. |
 
 ### `rust/net/tests/dns_lookup.rs`
 

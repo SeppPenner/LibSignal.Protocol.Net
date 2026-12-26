@@ -33,6 +33,7 @@ internal sealed class SignalDns
     private static readonly byte[] Dns64Prefix = Convert.FromHexString("0064ff9b0000000000000000");
     private bool useIpv6;
     private readonly bool useDoh;
+    private readonly TimeSpan systemTimeout;
     private readonly TimeProvider clock;
     private readonly long timeOrigin;
     private readonly Func<string, CancellationToken, Task<IPAddress[]>> lookupSystem;
@@ -50,10 +51,11 @@ internal sealed class SignalDns
 
     internal SignalDns(bool useIpv6, bool useDoh, TimeProvider clock,
         Func<string, CancellationToken, Task<IPAddress[]>>? lookupSystem = null,
-        Func<string, ushort, CancellationToken, Task<DohAnswer>>? lookupDoh = null)
+        Func<string, ushort, CancellationToken, Task<DohAnswer>>? lookupDoh = null, TimeSpan? systemTimeout = null)
     {
         this.useIpv6 = useIpv6;
         this.useDoh = useDoh;
+        this.systemTimeout = systemTimeout ?? SystemTimeout;
         this.clock = clock;
         timeOrigin = clock.GetTimestamp();
         this.lookupSystem = lookupSystem ?? Dns.GetHostAddressesAsync;
@@ -163,7 +165,7 @@ internal sealed class SignalDns
 
     private async Task<LookupResult> ResolveCoreAsync(string host, bool ipv6Enabled, long lookupGeneration)
     {
-        using (var system = new CancellationTokenSource(SystemTimeout, clock))
+        using (var system = new CancellationTokenSource(systemTimeout, clock))
         {
             try
             {

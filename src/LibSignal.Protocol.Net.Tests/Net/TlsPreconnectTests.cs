@@ -4,8 +4,11 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
 using LibSignal.Net;
@@ -174,5 +177,53 @@ public sealed class TlsPreconnectTests
         await upgraded.Task.WaitAsync(server.Token);
         done.TrySetResult();
         await listener;
+    }
+
+    /// <summary>Consumes a stale preconnection once and verifies subsequent route dials are opened afresh.</summary>
+    [TestMethod]
+    public async Task OriginalChatPreconnectSameRoute()
+    {
+        using var remote = new LocalSignalWebSocket();
+        using var fallback = new LocalSignalWebSocket();
+        var clock = new FakeTimeProvider();
+        var dials = new List<int>();
+        var options = new SignalNetworkOptions
+        {
+            TimeProvider = clock,
+            Tls = remote.Trust,
+            UseIpv6 = false,
+            UseDnsOverHttps = false,
+            ConnectSocketAsync = async (socket, endpoint, token) =>
+            {
+                dials.Add(endpoint.Port);
+                if (dials.Count == 1)
+                    await socket.ConnectAsync(endpoint, token);
+                else
+                    throw new SocketException((int)SocketError.ConnectionRefused);
+            },
+        };
+        var routes = new SignalCensorshipRoutes.Route[]
+        {
+            new(Direct: new("localhost", "localhost", remote.Uri.Port, remote.Trust, false)),
+            new(Direct: new("localhost", "localhost", fallback.Uri.Port, fallback.Trust, false)),
+        };
+        Task stale = remote.RunTlsAsync((_, _) => Task.CompletedTask);
+        var sockets = new SignalSockets(options, []);
+        await SignalWebSocket.PreconnectAsync(remote.Uri, sockets, options, "test", false, remote.Token, routes);
+        await stale;
+        CollectionAssert.AreEqual(new[] { remote.Uri.Port }, dials);
+        var auth = new ChatConnectionOptions
+        {
+            Credentials = new SignalCredentials("00000000-0000-0000-0000-000000000000", "****"),
+            ReceiveStories = true,
+        };
+        Task<SignalWebSocket> Connect() => SignalWebSocket.ConnectAsync(remote.Uri, sockets, options, auth.Headers(),
+            remote.Token, configuredRoutes: routes, usePreconnect: true);
+        await Assert.ThrowsExactlyAsync<WebSocketException>(Connect);
+        CollectionAssert.AreEqual(new[] { remote.Uri.Port, fallback.Uri.Port }, dials);
+        // Expire the former attempt's per-route cooldowns before retrying both resolved transports.
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await Assert.ThrowsExactlyAsync<WebSocketException>(Connect);
+        CollectionAssert.AreEqual(new[] { remote.Uri.Port, fallback.Uri.Port, remote.Uri.Port, fallback.Uri.Port }, dials);
     }
 }

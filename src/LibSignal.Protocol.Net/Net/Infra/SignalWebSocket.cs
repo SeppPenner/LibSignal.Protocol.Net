@@ -49,6 +49,8 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 
         using var deadline = new CancellationTokenSource(network.ConnectTimeout, network.TimeProvider);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var tlsHandshake = new SemaphoreSlim(1);
+        var upgrade = new SemaphoreSlim(1);
         var interfaceMonitor = new RouteInterfaceMonitor(network.TimeProvider, network.Routes);
         var providers = (configuredRoutes ?? SignalCensorshipRoutes.ForService(uri, network,
             () => RandomNumberGenerator.GetInt32(int.MaxValue))).Select(route =>
@@ -87,10 +89,41 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             async Task<SignalWebSocket> ConnectAsync(SignalSockets.Peer peer, CancellationToken attempt)
             {
                 SignalSockets sockets = routes.ForPeer(peer);
-                SignalWebSocket connected = await ConnectSingleAsync(connectUri,
-                    sockets.CreateHandler(route, uri, userAgent, useHttp2, usePreconnect), network, connectHeaders, attempt,
-                    useHttp2: route.UseHttp2(useHttp2),
-                    requireConfirmation: requireConfirmation ?? useHttp2).ConfigureAwait(false);
+                SocketsHttpHandler handler = sockets.CreateHandler(route, uri, userAgent, useHttp2, usePreconnect, tlsHandshake);
+                var connectTransport = handler.ConnectCallback!;
+                int upgradeState = 0;
+                int upgradeAttempts = 0;
+                handler.ConnectCallback = async (context, stop) =>
+                {
+                    if (Volatile.Read(ref upgradeState) != 2 && Interlocked.Increment(ref upgradeAttempts) != 1)
+                        throw new IOException("The transport disconnected during the WebSocket upgrade.");
+                    Stream stream = await connectTransport(context, stop).ConfigureAwait(false);
+                    if (Volatile.Read(ref upgradeState) != 0)
+                        return stream;
+                    try
+                    {
+                        await upgrade.WaitAsync(stop).ConfigureAwait(false);
+                        if (Interlocked.CompareExchange(ref upgradeState, 1, 0) != 0)
+                            upgrade.Release();
+                        return stream;
+                    }
+                    catch
+                    {
+                        await stream.DisposeAsync().ConfigureAwait(false);
+                        throw;
+                    }
+                };
+                SignalWebSocket connected;
+                try
+                {
+                    connected = await ConnectSingleAsync(connectUri, handler, network, connectHeaders, attempt,
+                        useHttp2: route.UseHttp2(useHttp2), requireConfirmation: requireConfirmation ?? useHttp2).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (Interlocked.Exchange(ref upgradeState, 2) == 1)
+                        upgrade.Release();
+                }
                 connected.IsDirect = (network.Proxy is null || route.BypassExplicitProxy) &&
                     route.Reflector is null && route.DomainFront is null;
                 connected.ConnectionInfo = sockets.Describe(route, peer);
@@ -107,6 +140,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
     {
         using var deadline = new CancellationTokenSource(network.ConnectTimeout, network.TimeProvider);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var tlsHandshake = new SemaphoreSlim(1);
         var monitor = new RouteInterfaceMonitor(network.TimeProvider, network.Routes);
         var providers = (configuredRoutes ?? SignalCensorshipRoutes.ForService(uri, network,
             () => RandomNumberGenerator.GetInt32(int.MaxValue))).Select(route =>
@@ -135,7 +169,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             async Task<Preconnection> OpenAsync(SignalSockets.Peer peer, CancellationToken connect)
             {
                 var connection = await sockets.ForPeer(peer)
-                    .ConnectServiceTlsAsync(route, uri, userAgent, useHttp2, true, connect).ConfigureAwait(false);
+                    .ConnectServiceTlsAsync(route, uri, userAgent, useHttp2, true, connect, tlsHandshake).ConfigureAwait(false);
                 var savedRoute = new SignalSockets.TlsRoute(sockets.RouteKey(uri, route, peer), route.UseHttp2(useHttp2));
                 return new Preconnection(savedRoute, connection, network.TimeProvider.GetTimestamp());
             }
@@ -188,7 +222,7 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
             socket.Dispose();
             invoker.Dispose();
             if (status is not (0 or HttpStatusCode.SwitchingProtocols or HttpStatusCode.OK))
-                throw new SignalUpgradeException(status, responseHeaders, error, requireConfirmation);
+                throw new SignalUpgradeException(status, responseHeaders, error, requireConfirmation, network.TimeProvider.GetUtcNow());
             throw;
         }
     }
@@ -247,9 +281,10 @@ internal sealed class SignalWebSocket(ClientWebSocket socket, HttpMessageInvoker
 public sealed class SignalUpgradeException : IOException
 {
     internal SignalUpgradeException(HttpStatusCode statusCode, IReadOnlyDictionary<string, IEnumerable<string>>? headers,
-        Exception inner, bool requireConfirmation) : base($"The WebSocket upgrade failed with HTTP {(int)statusCode}.", inner)
+        Exception inner, bool requireConfirmation, DateTimeOffset? receivedAt = null) : base($"The WebSocket upgrade failed with HTTP {(int)statusCode}.", inner)
     {
         StatusCode = statusCode;
+        ReceivedAt = receivedAt ?? DateTimeOffset.UtcNow;
         Headers = headers ?? new Dictionary<string, IEnumerable<string>>();
         IsServerRejection = !requireConfirmation ||
             Headers.Keys.Any(name => name.Equals(SignalServiceEndpoint.ChatConfirmationHeader, StringComparison.OrdinalIgnoreCase));
@@ -260,6 +295,9 @@ public sealed class SignalUpgradeException : IOException
 
     /// <summary>The peer's HTTP response headers.</summary>
     public IReadOnlyDictionary<string, IEnumerable<string>> Headers { get; }
+
+    /// <summary>The configured clock time at which the upgrade response was observed.</summary>
+    public DateTimeOffset ReceivedAt { get; }
 
     /// <summary>Whether the upgrade error met the service's response confirmation rule.</summary>
     public bool IsServerRejection { get; }
