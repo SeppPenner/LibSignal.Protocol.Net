@@ -774,17 +774,17 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `oneshot_broadcast_completes_for_multiple_receivers` | open | Body comparison pending. |
-| `oneshot_broadcast_can_be_used_multiple_times` | open | Body comparison pending. |
-| `oneshot_broadcast_completes_receiver_cloned_after_completion` | open | Body comparison pending. |
-| `oneshot_broadcast_sender_error_if_no_receivers` | open | Body comparison pending. |
-| `oneshot_broadcast_receiver_error_if_sender_dropped` | open | Body comparison pending. |
+| `oneshot_broadcast_completes_for_multiple_receivers` | covered | `SignalDnsTests.DnsSharesPendingLookupOnly` starts three pending consumers and checks they all receive the one shared lookup's answer. |
+| `oneshot_broadcast_can_be_used_multiple_times` | covered | `SignalDnsTests.DnsSharesPendingLookupOnly` repeatedly awaits the original completed lookup and verifies the result is retained. |
+| `oneshot_broadcast_completes_receiver_cloned_after_completion` | covered | `SignalDnsTests.DnsSharesPendingLookupOnly` obtains a second reference to the original completed task and verifies it immediately returns the same answer. |
+| `oneshot_broadcast_sender_error_if_no_receivers` | not applicable | Rust watch::Sender.send returns the rejected value 42 after all cloned receiver handles drop. The managed pending lookup is represented by a Task and completing that task has no receiver-count ownership contract. |
+| `oneshot_broadcast_receiver_error_if_sender_dropped` | not applicable | Drops the Rust watch producer before sending and checks RecvError in its receiver. There is no separate managed producer handle whose destruction fails a Task. |
 
 ### `rust/net/infra/src/utils.rs`
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `sleep_and_catch_up_showcase` | open | Body comparison pending. |
+| `sleep_and_catch_up_showcase` | not applicable | Compares pending spawned-task execution after Tokio sleep, clock advance and sleep_and_catch_up on a paused runtime. Managed tests drive timers and synchronize their continuations explicitly. The library exposes no equivalent scheduler drain operation. |
 
 ### `rust/net/infra/src/ws/attested.rs`
 

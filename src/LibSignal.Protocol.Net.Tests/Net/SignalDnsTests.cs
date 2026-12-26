@@ -249,6 +249,9 @@ public sealed class SignalDnsTests
         clock.Advance(TimeSpan.FromSeconds(1));
         foreach (IPAddress[] result in await Task.WhenAll(first, second, third).WaitAsync(TimeSpan.FromSeconds(5)))
             CollectionAssert.AreEqual(new[] { V4 }, result);
+        CollectionAssert.AreEqual(new[] { V4 }, await first);
+        Task<IPAddress[]> lateObserver = first;
+        CollectionAssert.AreEqual(new[] { V4 }, await lateObserver);
 
         Task<IPAddress[]> fresh = resolver.ResolveAsync(Host, [], default);
         Assert.AreEqual(2, calls);
