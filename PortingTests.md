@@ -401,11 +401,11 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `spawned_task_exits_after_inactivity` | open | Body comparison pending. |
-| `spawned_chat_disconnect_results_in_failed_request` | open | Body comparison pending. |
-| `send_request_retries_connect_on_transient_failure` | open | Body comparison pending. |
-| `send_request_fails_on_timeout` | open | Body comparison pending. |
-| `request_sent_to_task_cancelled_before_send` | open | Body comparison pending. |
+| `spawned_task_exits_after_inactivity` | ported | `RegistrationServiceTests.OriginalRegistrationInactivity` establishes a connection without any request bytes and sees a close at exactly 90 virtual seconds. |
+| `spawned_chat_disconnect_results_in_failed_request` | ported | `RegistrationServiceTests.OriginalRegistrationDisconnect` closes before and after the first request becomes observable, then verifies a new connection and resubmission without a false success from the first connection. |
+| `send_request_retries_connect_on_transient_failure` | ported | `RegistrationServiceTests.OriginalRegistrationConnectRetry` injects the original two connect timeouts and checks the third attempt and its successful reply. |
+| `send_request_fails_on_timeout` | ported | `RegistrationServiceTests.OriginalRegistrationResponseTimeout` checks a request times out at 30 virtual seconds once sent and that connection establishment has a separate lifetime. |
+| `request_sent_to_task_cancelled_before_send` | ported | `RegistrationServiceTests.OriginalRegistrationCancelBeforeSend` queues a second request behind the first, cancels it, finishes the first and sees only the idle close. |
 
 ### `rust/net/chat/src/registration.rs`
 

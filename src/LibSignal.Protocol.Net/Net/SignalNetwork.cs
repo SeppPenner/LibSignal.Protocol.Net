@@ -19,6 +19,7 @@ public sealed class SignalNetwork
 {
     private readonly SignalEnvironment environment;
     private readonly SignalNetworkOptions options;
+    internal TimeProvider TimeProvider => options.TimeProvider;
 
     internal SignalEnvironment Environment => environment;
 

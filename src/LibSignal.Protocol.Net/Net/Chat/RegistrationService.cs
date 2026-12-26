@@ -59,6 +59,7 @@ public sealed class RegistrationService : IAsyncDisposable
 {
     private const string SessionPath = "/v1/verification/session";
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -67,7 +68,8 @@ public sealed class RegistrationService : IAsyncDisposable
     private readonly SemaphoreSlim operations = new(1, 1);
     private readonly CancellationTokenSource stop = new();
     private readonly CancellationToken stopped;
-    private readonly Timer idleTimer;
+    private readonly TimeProvider clock;
+    private readonly ITimer idleTimer;
     private ChatConnection? connection;
     private RegistrationSession? session;
     private long idleSince;
@@ -75,18 +77,22 @@ public sealed class RegistrationService : IAsyncDisposable
 
     /// <summary>Creates a registration service that obtains unauthenticated chat connections from the selected environment.</summary>
     public RegistrationService(SignalNetwork network, string userAgent = "LibSignal.Protocol.Net")
-        : this(token => network.ConnectChatAsync(new ChatConnectionOptions { UserAgent = userAgent }, token))
-    {
-        ArgumentNullException.ThrowIfNull(network);
-    }
+        : this(token => network.ConnectChatAsync(new ChatConnectionOptions { UserAgent = userAgent }, token),
+            (network ?? throw new ArgumentNullException(nameof(network))).TimeProvider)
+    { }
 
     /// <summary>Creates a registration service using the specified unauthenticated connection factory.</summary>
     public RegistrationService(Func<CancellationToken, Task<ChatConnection>> connect)
+        : this(connect, TimeProvider.System)
+    { }
+
+    internal RegistrationService(Func<CancellationToken, Task<ChatConnection>> connect, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(connect);
         this.connect = connect;
+        this.clock = clock;
         stopped = stop.Token;
-        idleTimer = new Timer(state => _ = ExpireIdleConnectionAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        idleTimer = clock.CreateTimer(state => _ = ExpireIdleConnectionAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>The most recent validated session state for this registration workflow.</summary>
@@ -315,46 +321,48 @@ public sealed class RegistrationService : IAsyncDisposable
         Dictionary<string, string>? headers, CancellationToken token)
     {
         if (body is null)
-            return chat.SendAsync(method, path, headers: headers, cancellationToken: token);
+            return chat.SendAsync(method, path, null, headers, RequestTimeout, token);
         headers ??= new Dictionary<string, string>();
         headers["content-type"] = "application/json";
-        return chat.SendAsync(method, path, JsonSerializer.SerializeToUtf8Bytes(body, Json), headers, token);
+        return chat.SendAsync(method, path, JsonSerializer.SerializeToUtf8Bytes(body, Json), headers, RequestTimeout, token);
     }
 
     private async Task<T> WithConnectionAsync<T>(Func<ChatConnection, CancellationToken, Task<T>> action, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopped);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopped);
+        await operations.WaitAsync(lifetime.Token).ConfigureAwait(false);
         try
         {
-            await operations.WaitAsync(limit.Token).ConfigureAwait(false);
-            try
+            while (true)
             {
                 if (connection is not null && (!connection.IsConnected || IsIdle()))
                 {
                     await connection.DisposeAsync().ConfigureAwait(false);
                     connection = null;
                 }
-                connection ??= await OpenAsync(limit.Token).ConfigureAwait(false);
-                // Once sent the server may have applied the operation. Only retry connection establishment.
-                return await action(connection, limit.Token).ConfigureAwait(false);
-            }
-            finally
-            {
-                idleSince = Environment.TickCount64;
-                if (Volatile.Read(ref disposed) == 0)
-                    idleTimer.Change(IdleTimeout, Timeout.InfiniteTimeSpan);
-                operations.Release();
+                connection ??= await OpenAsync(lifetime.Token).ConfigureAwait(false);
+                try
+                {
+                    return await action(connection, lifetime.Token).ConfigureAwait(false);
+                }
+                catch (ChatDisconnectedException error) when (error.Kind == ChatFailureKind.Closed)
+                {
+                    await connection.DisposeAsync().ConfigureAwait(false);
+                    connection = null;
+                }
             }
         }
-        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && !stopped.IsCancellationRequested)
+        finally
         {
-            throw new TimeoutException("The registration request timed out.", error);
+            idleSince = clock.GetTimestamp();
+            if (Volatile.Read(ref disposed) == 0)
+                idleTimer.Change(IdleTimeout, Timeout.InfiniteTimeSpan);
+            operations.Release();
         }
     }
 
-    private bool IsIdle() => Environment.TickCount64 - idleSince >= IdleTimeout.TotalMilliseconds;
+    private bool IsIdle() => clock.GetElapsedTime(idleSince) >= IdleTimeout;
 
     private async Task ExpireIdleConnectionAsync()
     {
@@ -377,18 +385,27 @@ public sealed class RegistrationService : IAsyncDisposable
 
     private async Task<ChatConnection> OpenAsync(CancellationToken token)
     {
-        int delay = 200;
+        int failures = 0;
+        long? previousFailure = null;
         while (true)
         {
+            token.ThrowIfCancellationRequested();
             try
             {
                 return await connect(token).ConfigureAwait(false);
             }
             catch (Exception error) when (error is TimeoutException or WebSocketException or IOException &&
-                error is not SignalUpgradeException { IsServerRejection: true } && !token.IsCancellationRequested)
+                error is not SignalUpgradeException { IsFatal: true } && !token.IsCancellationRequested)
             {
-                await Task.Delay(delay, token).ConfigureAwait(false);
-                delay = Math.Min(5_000, delay * 2);
+                long now = clock.GetTimestamp();
+                float age = previousFailure is { } previous
+                    ? (float)Math.Clamp(clock.GetElapsedTime(previous, now).TotalMinutes, 0, 1)
+                    : 1;
+                float countFactor = (MathF.Pow(10, failures / 5f) - 1) / 9;
+                float ageFactor = (1.5f - MathF.Pow(1.5f, age)) / 0.5f;
+                previousFailure = now;
+                failures = Math.Min(5, failures + 1);
+                await Task.Delay(TimeSpan.FromSeconds(30 * ageFactor * countFactor), clock, token).ConfigureAwait(false);
             }
         }
     }
