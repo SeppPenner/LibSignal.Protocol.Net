@@ -455,15 +455,15 @@ The script retains the existing review entries by source path and function.
 
 | Upstream test function | Disposition | C# evidence or reason |
 |---|---|---|
-| `test_sealed_send` | open | Body comparison pending. |
-| `test_sealed_send_using_group_token` | open | Body comparison pending. |
-| `test_sealed_send_unrestricted_access` | open | Body comparison pending. |
-| `test_individual_story_send` | open | Body comparison pending. |
-| `test_unsealed_send` | open | Body comparison pending. |
-| `test_sync_send` | open | Body comparison pending. |
-| `test_story` | open | Body comparison pending. |
-| `test_group_send` | open | Body comparison pending. |
-| `test_get_upload_form` | open | Body comparison pending. |
+| `test_sealed_send` | ported | `LiveSignalTests.OriginalSingleMessageReplies` verifies the authenticated delivery key, ciphertext data, destination, status, mismatch, retry and challenge cases. |
+| `test_sealed_send_using_group_token` | ported | `LiveSignalTests.OriginalSingleMessageReplies` checks the exact group-send token and anonymous single-recipient success and error replies. |
+| `test_sealed_send_unrestricted_access` | ported | `LiveSignalTests.OriginalSingleMessageReplies` checks the unrestricted delivery header and original anonymous recipient reply cases. |
+| `test_individual_story_send` | ported | `LiveSignalTests.OriginalSingleMessageReplies` checks the story query, sealed payload and original individual reply matrix. |
+| `test_unsealed_send` | ported | `LiveSignalTests.OriginalSingleMessageReplies` checks authenticated encrypted delivery, its exact body and original status, mismatch, retry and challenge variants. |
+| `test_sync_send` | ported | `LiveSignalTests.OriginalSingleMessageReplies` routes to the linked sender identity with the original payload and response variants. |
+| `test_story` | ported | `LiveSignalTests.OriginalMultiRecipientReplies` checks the multi-recipient story query, content type, binary body, and status and recipient mismatches. |
+| `test_group_send` | ported | `LiveSignalTests.OriginalMultiRecipientReplies` checks the exact group token, binary body, group errors and successful response recipient lists. |
+| `test_get_upload_form` | open | `LiveSignalTests.OriginalAttachmentUploadReplies` checks statuses 413 and 500 and the exact successful form using HTTPS. The native success fixture uses plaintext HTTP, which the managed upload form parser rejects. |
 
 ### `rust/net/chat/src/ws/profiles.rs`
 
